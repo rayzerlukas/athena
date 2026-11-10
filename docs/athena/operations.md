@@ -25,6 +25,11 @@ Semester files are mounted from `athena/semesters/`, downloads go to `./data`. `
 optional for Compose (missing values use the defaults). Images are tagged
 `olymp-athena:local`; set `ATHENA_IMAGE` to use another tag, e.g. a released image from GHCR.
 
+The development database (`docker-compose.dev.yml`, project `olymp-dev`) and this stack
+(project `olymp`) use separate volumes. Before November 2026 both shared the volume
+`olymp_postgres-data`; it now belongs to this stack only, and the development database
+starts empty (`docker volume ls` shows both).
+
 ## Option B: directly with uv (development)
 
 ```bash

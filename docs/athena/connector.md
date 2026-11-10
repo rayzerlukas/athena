@@ -14,7 +14,7 @@ All tools are read-only (`readOnlyHint`).
 | `read_document` | `file_id`, `first_page?` (default 1), `last_page?` | Page texts, at most `ATHENA_MCP_MAX_PAGES` per call, plus a `note` telling Claude how to continue |
 | `list_modules` | `semester?` | Modules with ECTS, number of files and open exercise sheets |
 | `list_files` | `module`, `semester?`, `path_contains?` | Documents of a module (newest first) with `file_id`, page count, sheet number |
-| `open_assignments` | – | Exercise sheets not marked as submitted, and upcoming exams, sorted by deadline |
+| `open_assignments` | `semester?`, `include_overdue?` | Open exercise sheets (same rules as `/offen`, see [telegram.md](telegram.md#commands); all of them, not only the next per module) and upcoming exams; overdue sheets only with `include_overdue`, marked `overdue` |
 
 The server also sends instructions telling Claude to search first, then read the
 relevant pages, and to cite sources as `<path>, p. <page>`.

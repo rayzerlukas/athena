@@ -62,6 +62,7 @@ modules:
 | `ilias_ref` | no | ILIAS course `ref_id` (the number in the course URL, `…ref_id=123456`). Only modules with it are crawled |
 | `lectures`, `exercises` | no | Weekly slots: `weekday` (`mon`…`sun`), `time` (`"HH:MM"`), `duration_min` (default 90), `room` |
 | `sheets` | no | Exercise-sheet rhythm, see below |
+| `track_sheets` | no | Default `true`. `false`: the module's exercise sheets never count as open (e.g. a course that only contains old material) |
 | `admission` | no | Exam admission rules: `min_points_percent`, `min_presentations`, `notes` |
 | `exam` | no | `date` (date or date-time), `registration_deadline` (date), `room` |
 

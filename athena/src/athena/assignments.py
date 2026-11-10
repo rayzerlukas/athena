@@ -5,7 +5,7 @@ functions are easy to test.
 """
 
 import datetime as dt
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from decimal import Decimal
 from zoneinfo import ZoneInfo
 
@@ -38,6 +38,11 @@ class OpenSheet:
     number: int | None
     due_at: dt.datetime | None
     files: int
+    item_id: int = 0
+    semester: str = ""
+    overdue: bool = False
+    more: int = 0
+    """In `/offen`: how many further open sheets this module has."""
 
 
 @dataclass(frozen=True)
@@ -64,6 +69,85 @@ class Overview:
     deadlines: list[Deadline] = field(default_factory=list)
 
 
+async def open_sheets(
+    session: AsyncSession,
+    now: dt.datetime,
+    semester_id: str | None = None,
+    max_age_days: int = 14,
+    include_overdue: bool = False,
+) -> list[OpenSheet]:
+    """Exercise sheets that still need work. Shared by the bot and the connector.
+
+    A sheet is open if it is not submitted, not cancelled, its module tracks sheets
+    (`track_sheets`, default true) and
+    - it has a deadline that is not over (or `include_overdue`; then marked `overdue`), or
+    - it has no known deadline and appeared at most `max_age_days` ago.
+    Sorted by deadline (unknown last), then module and number.
+    """
+    files = (
+        select(func.count(File.id)).where(File.item_id == Item.id).correlate(Item).scalar_subquery()
+    )
+    stmt = (
+        select(Item, Module, files)
+        .join(Module, Module.id == Item.module_id)
+        .where(
+            Item.kind == ItemKind.EXERCISE_SHEET,
+            Item.cancelled.is_(False),
+            Item.submitted.is_not(True),
+        )
+        .order_by(Item.due_at.asc().nulls_last(), Module.key, Item.number)
+    )
+    if semester_id is not None:
+        stmt = stmt.where(Module.semester_id == semester_id)
+    cutoff = now - dt.timedelta(days=max_age_days)
+    result = []
+    for item, module, n_files in (await session.execute(stmt)).all():
+        if not (module.config or {}).get("track_sheets", True):
+            continue
+        if item.due_at is None:
+            if item.created_at < cutoff:
+                continue
+            overdue = False
+        else:
+            overdue = item.due_at < now
+            if overdue and not include_overdue:
+                continue
+        result.append(
+            OpenSheet(
+                module.key,
+                module.name,
+                item.number,
+                item.due_at,
+                n_files,
+                item_id=item.id,
+                semester=module.semester_id,
+                overdue=overdue,
+            )
+        )
+    return result
+
+
+def next_per_module(sheets: list[OpenSheet]) -> list[OpenSheet]:
+    """One sheet per module: the earliest deadline, or (no deadline) the highest number.
+
+    `more` counts the module's other open sheets. Keeps the deadline order.
+    """
+    by_module: dict[str, list[OpenSheet]] = {}
+    for sheet in sheets:
+        by_module.setdefault(sheet.module, []).append(sheet)
+    chosen = []
+    for group in by_module.values():
+        with_deadline = [s for s in group if s.due_at is not None]
+        pick = (
+            min(with_deadline, key=lambda s: s.due_at)
+            if with_deadline
+            else max(group, key=lambda s: s.number or 0)
+        )
+        chosen.append(replace(pick, more=len(group) - 1))
+    far_future = dt.datetime.max.replace(tzinfo=dt.UTC)
+    return sorted(chosen, key=lambda s: (s.due_at or far_future, s.module))
+
+
 async def open_overview(
     session: AsyncSession,
     semester_id: str,
@@ -72,36 +156,19 @@ async def open_overview(
     tz: ZoneInfo,
     expected_days: int = 7,
     deadline_days: int = 14,
+    max_age_days: int = 14,
 ) -> Overview:
     """What `/offen` shows.
 
-    - released sheets (known to athena) not marked as submitted whose deadline is not over
-      (or unknown),
+    - per module the next open sheet (see `open_sheets` / `next_per_module`),
     - per module the next expected sheet from the rhythm, if it is released within
       `expected_days` and not known yet,
     - exam registration deadlines and exams within `deadline_days`.
     """
     overview = Overview()
-    files = (
-        select(func.count(File.id)).where(File.item_id == Item.id).correlate(Item).scalar_subquery()
+    overview.open_sheets = next_per_module(
+        await open_sheets(session, now, semester_id, max_age_days=max_age_days)
     )
-    rows = (
-        await session.execute(
-            select(Item, Module, files)
-            .join(Module, Module.id == Item.module_id)
-            .where(
-                Module.semester_id == semester_id,
-                Item.kind == ItemKind.EXERCISE_SHEET,
-                Item.cancelled.is_(False),
-                Item.submitted.is_not(True),
-                (Item.due_at.is_(None)) | (Item.due_at >= now),
-            )
-            .order_by(Item.due_at.asc().nulls_last(), Module.key, Item.number)
-        )
-    ).all()
-    overview.open_sheets = [
-        OpenSheet(m.key, m.name, item.number, item.due_at, n_files) for item, m, n_files in rows
-    ]
 
     known = {
         (key, number)
@@ -117,6 +184,8 @@ async def open_overview(
     sem = next((s for s in semesters if s.id == semester_id), None)
     if sem is not None:
         for mod in sem.modules:
+            if not mod.track_sheets:
+                continue
             upcoming = [
                 p
                 for p in spec.sheet_schedule(sem, mod, tz)

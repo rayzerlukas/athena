@@ -47,7 +47,12 @@ async def offen_text(
         if sem is None:
             return NO_SEMESTER
         overview = await open_overview(
-            session, sem.id, load_semesters(settings.semesters_dir), now, tz
+            session,
+            sem.id,
+            load_semesters(settings.semesters_dir),
+            now,
+            tz,
+            max_age_days=settings.open_sheet_max_age_days,
         )
     return text.offen(overview, now, tz, sem.label)
 

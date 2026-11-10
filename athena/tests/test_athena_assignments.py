@@ -4,9 +4,12 @@ from zoneinfo import ZoneInfo
 
 import pytest
 from athena.assignments import (
+    OpenSheet,
     UnknownModule,
     current_semester,
+    next_per_module,
     open_overview,
+    open_sheets,
     semester_status,
     submit_sheet,
 )
@@ -14,7 +17,7 @@ from athena.db.models import Event, Item, ItemKind
 from athena.indexer import index_files
 from athena.semester import Semester
 from athena.sync import apply_sheet_schedules, sync_semesters
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 TZ = ZoneInfo("Europe/Berlin")
 # Wednesday, 22 Oct 2025, 08:00 local
@@ -82,10 +85,10 @@ async def test_open_overview(session, tmp_path):
     sem = await setup(session, tmp_path)
     overview = await open_overview(session, "ws25", [sem], NOW, TZ)
 
-    assert [(s.module, s.number) for s in overview.open_sheets] == [
-        ("os", 1),  # due today 23:59
-        ("os", 2),  # due next Wednesday
-        ("la", 1),  # no deadline known -> last
+    # only the next sheet per module; os has one more (sheet 2, due next Wednesday)
+    assert [(s.module, s.number, s.more) for s in overview.open_sheets] == [
+        ("os", 1, 1),  # due today 23:59
+        ("la", 1, 0),  # no deadline known -> last
     ]
     assert overview.open_sheets[0].files == 1
     # sheet 3 is expected on Tue 28.10. (within 7 days)
@@ -126,3 +129,62 @@ async def test_semester_status(session, tmp_path):
     assert os_status.percent == pytest.approx(62.5)
     assert os_status.min_points_percent == 50
     assert statuses["la"].percent is None
+
+
+async def test_open_sheets_rules(session, tmp_path):
+    sem = await setup(session, tmp_path)
+    # la sheet 1 has no deadline and appeared "now" -> open for max_age_days
+    later = NOW + dt.timedelta(days=1)
+    open_now = await open_sheets(session, later, "ws25", max_age_days=14)
+    assert ("la", 1) in [(s.module, s.number) for s in open_now]
+    assert ("os", 1) not in [(s.module, s.number) for s in open_now]  # deadline passed
+
+    # overdue sheets only on request, and marked
+    with_overdue = await open_sheets(session, later, "ws25", include_overdue=True)
+    os1 = next(s for s in with_overdue if (s.module, s.number) == ("os", 1))
+    assert os1.overdue
+
+    # sheets without deadline expire after max_age_days
+    await session.execute(
+        update(Item)
+        .where(Item.due_at.is_(None), Item.kind == ItemKind.EXERCISE_SHEET)
+        .values(created_at=NOW - dt.timedelta(days=30))
+    )
+    await session.commit()
+    stale = await open_sheets(session, later, "ws25", max_age_days=14)
+    assert ("la", 1) not in [(s.module, s.number) for s in stale]
+
+    # modules can opt out of sheet tracking
+    opted_out = sem.model_copy(
+        update={
+            "modules": [
+                m.model_copy(update={"track_sheets": False}) if m.id == "os" else m
+                for m in sem.modules
+            ]
+        }
+    )
+    await sync_semesters(session, [opted_out], TZ)
+    assert [s for s in await open_sheets(session, NOW, "ws25") if s.module == "os"] == []
+    overview = await open_overview(session, "ws25", [opted_out], NOW, TZ)
+    assert [e for e in overview.expected if e.module == "os"] == []
+
+
+def test_next_per_module():
+    def sheet(module, number, due_days):
+        due = NOW + dt.timedelta(days=due_days) if due_days is not None else None
+        return OpenSheet(module, module.upper(), number, due, 1)
+
+    picked = next_per_module(
+        [
+            sheet("os", 3, 9),
+            sheet("os", 2, 2),
+            sheet("dt", 5, None),
+            sheet("dt", 11, None),
+            sheet("la", 1, 5),
+        ]
+    )
+    assert [(s.module, s.number, s.more) for s in picked] == [
+        ("os", 2, 1),  # earliest deadline
+        ("la", 1, 0),
+        ("dt", 11, 1),  # no deadline: newest sheet, sorted last
+    ]

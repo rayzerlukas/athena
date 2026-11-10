@@ -88,6 +88,7 @@ def _serve_mcp(settings: Settings) -> None:
         token=token,
         host=settings.mcp_host,
         max_pages=settings.mcp_max_pages,
+        open_sheet_max_age_days=settings.open_sheet_max_age_days,
     )
     if not token:
         log.warning("MCP connector runs WITHOUT authentication (localhost only)")

@@ -75,3 +75,12 @@ def test_bot_ignores_other_chats(indexed, telegram):
     telegram.wait_for_reply(0)
     assert telegram.messages(999) == []
     assert all(m["chat_id"] == OWNER_CHAT for m in telegram.messages())
+
+
+def test_bot_token_never_logged(indexed, telegram):
+    """Regression: httpx logged Bot API URLs including the token."""
+    telegram.reset()
+    telegram.send("/hilfe")
+    telegram.wait_for_reply(0)
+    logs = compose("logs", "--no-color", "athena-bot", "athena-worker", env=indexed["env"]).stdout
+    assert "123456:E2E-TEST" not in logs

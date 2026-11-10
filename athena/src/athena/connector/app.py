@@ -49,13 +49,16 @@ def create_app(
     token: str | None,
     host: str = "0.0.0.0",
     max_pages: int = 20,
+    open_sheet_max_age_days: int = 14,
 ) -> ASGIApp:
     """Build the ASGI app. Without a token, only localhost binding is allowed."""
     if not token and host not in LOCAL_HOSTS:
         raise ValueError(
             "ATHENA_MCP_TOKEN is required when the connector listens on a non-local address"
         )
-    server = build_server(sessions, max_pages=max_pages)
+    server = build_server(
+        sessions, max_pages=max_pages, open_sheet_max_age_days=open_sheet_max_age_days
+    )
 
     @server.custom_route("/health", methods=["GET"])
     async def health(_: Request) -> Response:

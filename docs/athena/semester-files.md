@@ -68,6 +68,12 @@ modules:
 
 ### Sheet rhythm (`sheets`)
 
+Deadlines of published sheets come from ILIAS or the sheet text first
+([sheet deadlines](ilias-crawler.md#sheet-deadlines)); the rhythm fills in where those
+have nothing and predicts sheets that are not published yet. `/offen` marks deadlines
+that only come from the rhythm as *geschätzt*.
+
+
 | Key | Default | Description |
 |---|---|---|
 | `release_weekday` | – | Weekday a new sheet appears. Without it (and without `dates`) there is no rhythm: sheets only show up once found in ILIAS, without a deadline |

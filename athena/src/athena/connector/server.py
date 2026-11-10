@@ -90,6 +90,11 @@ class Assignment(BaseModel):
     )
     due_at: dt.datetime | None = Field(None, description="Submission / registration deadline")
     overdue: bool = Field(False, description="Deadline has passed (only with include_overdue)")
+    due_source: str | None = Field(
+        None,
+        description="Where the deadline comes from: ilias, text (sheet PDF) or rhythm "
+        "(estimated from the semester file)",
+    )
     file_ids: list[int] = []
 
 
@@ -358,6 +363,7 @@ def build_server(
                 starts_at=items[s.item_id].starts_at,
                 due_at=s.due_at,
                 overdue=s.overdue,
+                due_source=s.due_source,
                 file_ids=sorted(file_ids.get(s.item_id, [])),
             )
             for s in sheets

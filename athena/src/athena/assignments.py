@@ -54,6 +54,8 @@ class OpenSheet:
     overdue: bool = False
     more: int = 0
     """In `/offen`: how many further open sheets this module has."""
+    due_source: str | None = None
+    """`ilias`, `text` or `rhythm` (estimated from the semester file)."""
 
 
 @dataclass(frozen=True)
@@ -135,6 +137,7 @@ async def open_sheets(
                 item_id=item.id,
                 semester=module.semester_id,
                 overdue=overdue,
+                due_source=item.due_source,
             )
         )
     return result

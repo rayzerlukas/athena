@@ -15,6 +15,7 @@ from PFERD.pferd import Pferd
 
 from athena.config import Settings
 from athena.ilias.auth import CredentialsAuthenticator, TotpAuthenticator
+from athena.ilias.exercises import DUMP_DIR
 from athena.semester import Semester
 
 CREDENTIALS_TYPE = "athena-credentials"
@@ -99,6 +100,8 @@ def build_config(settings: Settings, targets: list[CrawlTarget]) -> ConfigParser
             "tasks": "1",
             "downloads": "1",
             "task_delay": "1",  # be polite to ILIAS
+            # Save crawled pages: athena reads exercise deadlines from them (exercises.py).
+            "dump_pages": DUMP_DIR,
         }
     return parser
 

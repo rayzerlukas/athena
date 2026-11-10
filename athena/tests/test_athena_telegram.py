@@ -93,6 +93,19 @@ def test_offen_text_lists_everything():
     assert "Rechnerorg: Klausur Mo 03.11.\n" in message + "\n"  # no 00:00 for a date only
 
 
+def test_offen_marks_estimated_deadlines():
+    due = dt.datetime(2025, 10, 24, 23, 59, tzinfo=TZ)
+    overview = Overview(
+        open_sheets=[
+            OpenSheet("os", "OS", 1, due, 1, due_source="rhythm"),
+            OpenSheet("ro", "RO", 2, due, 1, due_source="ilias"),
+        ]
+    )
+    message = text.offen(overview, NOW, TZ, "WS25/26")
+    assert "<b>OS</b> Blatt 1: Abgabe Fr 24.10. 23:59 (in 2 Tagen, geschätzt)" in message
+    assert "<b>RO</b> Blatt 2: Abgabe Fr 24.10. 23:59 (in 2 Tagen)" in message
+
+
 def test_offen_text_when_nothing_is_open():
     message = text.offen(Overview(), NOW, TZ, "WS25/26")
     assert "Keine offenen Blätter" in message

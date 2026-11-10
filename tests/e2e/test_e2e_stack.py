@@ -1,9 +1,11 @@
 """End-to-end: worker, connector and bot from the real images, talking to each other."""
 
+import datetime as dt
 import json
+from zoneinfo import ZoneInfo
 
 import httpx
-from conftest import MCP_URL, OWNER_CHAT, compose, mcp_client, result
+from conftest import MCP_URL, OWNER_CHAT, TODAY, compose, mcp_client, result
 
 
 def test_services_are_running(stack):
@@ -35,12 +37,15 @@ async def test_worker_indexed_and_connector_searches(indexed):
         assert "TLB" in doc["pages"][1]["text"]
 
 
-async def test_sheet_rhythm_sets_deadlines(indexed):
+async def test_sheet_deadline_from_sheet_text(indexed):
     async with mcp_client() as client:
         items = result(await client.call_tool("open_assignments", {}))
     sheet = next(a for a in items if a["kind"] == "exercise_sheet")
     assert (sheet["module"], sheet["number"]) == ("os", 1)
-    assert sheet["due_at"] is not None  # from the rhythm in the semester file
+    # "Abgabe bis <date>, 12:00 Uhr" in the sheet wins over the semester-file rhythm
+    assert sheet["due_source"] == "text"
+    due = dt.datetime.fromisoformat(sheet["due_at"]).astimezone(ZoneInfo("Europe/Berlin"))
+    assert (due.date(), due.hour) == (TODAY + dt.timedelta(days=4), 12)
     assert any(a["kind"] == "exam" for a in items)
 
 

@@ -76,8 +76,11 @@ modules:
             ]
         )
     )
+    due = TODAY + dt.timedelta(days=4)
     (os_dir / "Blatt01.pdf").write_bytes(
-        make_pdf(["Aufgabe 1: Implementieren Sie einen Scheduler"])
+        make_pdf(
+            [f"Abgabe bis {due:%d.%m.%Y}, 12:00 Uhr\nAufgabe 1: Implementieren Sie einen Scheduler"]
+        )
     )
     (workdir / "data" / "e2e" / "la").mkdir()
     for path in [workdir / "data", *(workdir / "data").rglob("*")]:

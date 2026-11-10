@@ -167,8 +167,13 @@ async def apply_sheet_schedule(
         p = planned.get(item.number) if item.number is not None else None
         if p is None:
             continue
-        released = dt.datetime.combine(p.released_on, dt.time(0, 0), tzinfo=tz)
-        if _set(item, {"starts_at": released, "due_at": p.due_at}):
+        values: dict[str, object] = {
+            "starts_at": dt.datetime.combine(p.released_on, dt.time(0, 0), tzinfo=tz)
+        }
+        # Deadlines from ILIAS or the sheet text are more reliable than the rhythm.
+        if item.due_source in (None, "rhythm"):
+            values |= {"due_at": p.due_at, "due_source": "rhythm"}
+        if _set(item, values):
             updated += 1
     return updated
 

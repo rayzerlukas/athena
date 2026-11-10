@@ -149,3 +149,7 @@ def test_relative_data_dir_is_not_nested(tmp_path, monkeypatch):
     pferd._load_crawlers()
     resolved = pferd._crawlers["crawl:ws25-os"]._output_dir._root
     assert resolved == expected
+    # crawled pages are saved below the data dir (hidden), where exercises.py reads them
+    dump_dir = pferd._crawlers["crawl:ws25-os"]._dump_dir
+    assert dump_dir.parent.parent == tmp_path.resolve() / "data" / ".pferd-pages"
+    assert dump_dir.parent.name == "ws25-os"

@@ -16,6 +16,10 @@ pay-per-token API, whereas questions about the material go through the
 Every day at `ATHENA_TELEGRAM_DAILY_TIME` (default 07:30) the bot sends the `/offen`
 overview, **also when nothing is open**.
 
+Deadlines that only come from the semester-file rhythm (not from ILIAS or the sheet
+itself, see [sheet deadlines](ilias-crawler.md#sheet-deadlines)) are marked
+"(…, geschätzt)".
+
 Example:
 
 ```

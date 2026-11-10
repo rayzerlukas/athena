@@ -52,8 +52,9 @@ def offen(overview: Overview, now: dt.datetime, tz: ZoneInfo, semester_label: st
         lines.append("")
         for s in overview.open_sheets:
             sheet = f"Blatt {s.number}" if s.number is not None else "Blatt"
+            estimated = ", geschätzt" if s.due_source == "rhythm" else ""
             due = (
-                f"Abgabe {fmt_date(s.due_at, tz)} ({relative_days(s.due_at, now, tz)})"
+                f"Abgabe {fmt_date(s.due_at, tz)} ({relative_days(s.due_at, now, tz)}{estimated})"
                 if s.due_at
                 else "Abgabe unbekannt"
             )

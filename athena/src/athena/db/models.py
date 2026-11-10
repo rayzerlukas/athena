@@ -124,6 +124,8 @@ class Item(TimestampMixin, Base):
     ends_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
     due_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), index=True)
     """Submission deadline (sheets) or registration deadline (exams)."""
+    due_source: Mapped[str | None] = mapped_column(String(16))
+    """Where a sheet's deadline comes from: `ilias`, `text` (sheet PDF) or `rhythm`."""
     room: Mapped[str | None] = mapped_column(String(100))
     cancelled: Mapped[bool] = mapped_column(default=False)
 

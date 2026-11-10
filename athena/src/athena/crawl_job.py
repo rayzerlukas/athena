@@ -1,5 +1,7 @@
-"""One crawl cycle: download from ILIAS (PFERD), index files, extract their text."""
+"""One crawl cycle: download from ILIAS (PFERD), index files, extract their text, set
+sheet deadlines (ILIAS assignments, sheet text, semester-file rhythm)."""
 
+import datetime as dt
 from dataclasses import dataclass
 from zoneinfo import ZoneInfo
 
@@ -7,8 +9,10 @@ from olymp_shared.logging import get_logger
 
 from athena.config import Settings
 from athena.db.session import create_engine, create_sessionmaker
+from athena.deadlines import DeadlineReport, apply_deadlines
 from athena.extract import ExtractReport, extract_pending
 from athena.ilias.crawl import crawl_targets, run_pferd
+from athena.ilias.exercises import read_exercise_deadlines
 from athena.indexer import IndexReport, index_files
 from athena.semester import load_semesters
 from athena.sync import apply_sheet_schedules
@@ -41,12 +45,19 @@ async def crawl_once(
             if not download_ok:
                 log.error("some ILIAS crawlers failed, indexing what was downloaded")
 
+    tz = ZoneInfo(settings.timezone)
+    # all crawler names of the semester files, also for `--index-only` runs
+    crawler_modules = {
+        t.name: (t.semester_id, t.module_id) for t in crawl_targets(semesters, settings.data_dir)
+    }
+    exercises = read_exercise_deadlines(settings.data_dir, tz, dt.datetime.now(tz).date())
     engine = create_engine(settings.database_url)
     try:
         async with create_sessionmaker(engine)() as session:
             report = await index_files(session, settings.data_dir)
-            await apply_sheet_schedules(session, semesters, ZoneInfo(settings.timezone))
             extracted = await extract_pending(session, settings.data_dir)
+            deadlines = await apply_deadlines(session, exercises, crawler_modules, tz)
+            await apply_sheet_schedules(session, semesters, tz)
     finally:
         await engine.dispose()
 
@@ -63,7 +74,16 @@ async def crawl_once(
     for d in report.unknown_dirs:
         log.warning("directory does not match a module in the semester YAML", dir=d)
     log_extract_report(extracted)
+    log_deadline_report(deadlines)
     return CrawlResult(index=report, download_ok=download_ok)
+
+
+def log_deadline_report(report: DeadlineReport) -> None:
+    log.info("deadlines", from_ilias=report.from_ilias, from_text=report.from_text)
+    for change in report.changed:
+        log.info("deadline set", sheet=change)
+    for title in report.unmatched:
+        log.warning("ILIAS assignment without a sheet number", assignment=title)
 
 
 def log_extract_report(report: ExtractReport) -> None:

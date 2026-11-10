@@ -50,6 +50,25 @@ improved rule also fixes files indexed earlier (`reassigned` in the `files index
 Sheets the crawler created that no file belongs to any more and that carry no personal
 state (submitted, points, notes, …) are then deleted (`sheets_removed`).
 
+## Sheet deadlines
+
+Every crawl sets the deadline of each exercise sheet from the most reliable source
+available (`items.due_source`):
+
+| Priority | Source | How |
+|---|---|---|
+| 1 | `ilias` | ILIAS exercise assignments carry a deadline. PFERD ignores it, but saves every crawled page (`dump_pages`) to `<data_dir>/.pferd-pages/<crawler>/<run>/`. athena reads the assignment pages (`ass_id=` in the URL) of the newest run, finds the title and a labelled deadline ("Abgabetermin", "Ende der Bearbeitungszeit", "Deadline", "Edit Until", …; ILIAS formats like `16. Nov 2026, 09:00` or `Heute, 23:59`) and deletes older runs. The title gives the sheet number (`Übungsblatt 3` → sheet 3); sheets announced in ILIAS before any file exists are created |
+| 2 | `text` | The first two pages of the sheet itself: "Abgabe bis 12.11.2026, 23:59 Uhr", "Abgabetermin: 16. November 2026, 9:00", "Deadline: Monday, November 16th, 2026 - 09:00", "Due: 2026-11-16 09:00", … A date without a year is placed after the sheet's release, one without a time gets the module's `due_time`. Solutions and own submissions are not searched |
+| 3 | `rhythm` | The [sheet rhythm](semester-files.md#sheet-rhythm-sheets) of the semester file, as a fallback and for sheets that are expected but not published yet |
+
+A deadline that changes (e.g. extended in ILIAS) is updated and logged as a
+`deadline_changed` event; ILIAS assignments whose title names no sheet number are reported
+in the log. Rule-based only, no AI: if no source matches, the deadline stays unknown.
+
+The ILIAS page parser is tolerant on purpose (labels and dates in the visible text), but
+it is based on the documented ILIAS layout, not on recorded KIT pages. If deadlines are
+missing after a real crawl, the saved pages in `.pferd-pages/` show what ILIAS delivered.
+
 ## KIT 2FA (TOTP)
 
 athena needs the **secret** of an authenticator token, not a one-time code. Recommended:

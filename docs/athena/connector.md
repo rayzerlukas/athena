@@ -14,7 +14,7 @@ All tools are read-only (`readOnlyHint`).
 | `read_document` | `file_id`, `first_page?` (default 1), `last_page?` | Page texts, at most `ATHENA_MCP_MAX_PAGES` per call, plus a `note` telling Claude how to continue |
 | `list_modules` | `semester?` | Modules with ECTS, number of files and open exercise sheets |
 | `list_files` | `module`, `semester?`, `path_contains?` | Documents of a module (newest first) with `file_id`, page count, sheet number |
-| `open_assignments` | `semester?`, `include_overdue?` | Open exercise sheets (same rules as `/offen`, see [telegram.md](telegram.md#commands); all of them, not only the next per module) and upcoming exams; overdue sheets only with `include_overdue`, marked `overdue`. An exam's `starts_at` is a plain date (`2027-03-08`) if the semester file gives no time |
+| `open_assignments` | `semester?`, `include_overdue?` | Open exercise sheets (same rules as `/offen`, see [telegram.md](telegram.md#commands); all of them, not only the next per module) and upcoming exams; overdue sheets only with `include_overdue`, marked `overdue`. `due_source` says where a deadline comes from: `ilias`, `text` (sheet PDF) or `rhythm` (estimated) An exam's `starts_at` is a plain date (`2027-03-08`) if the semester file gives no time |
 
 An unknown `file_id`, module or semester is an error whose message names the valid ids
 (e.g. `Unknown module 'dt'. … valid module ids: la, os.`), so Claude can correct itself

@@ -86,6 +86,7 @@ async def test_search_and_read(sessions, tmp_path, pdf):
         hit = hits[0]
         assert (hit["path"], hit["page"], hit["module"]) == ("ws25/os/VL03_Speicher.pdf", 2, "os")
         assert "**Seitentabellen**" in hit["snippet"]
+        assert hit["other_pages"] == []
 
         doc = structured(await client.call_tool("read_document", {"file_id": hit["file_id"]}))
         assert doc["page_count"] == 25

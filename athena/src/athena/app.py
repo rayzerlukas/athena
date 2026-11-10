@@ -73,7 +73,10 @@ async def _search(settings: Settings, query: str, module: str | None, limit: int
         print("no results")
     for hit in hits:
         snippet = " ".join(hit.snippet.split())
-        print(f"[{hit.rank:.3f}] {hit.path} (page {hit.page}/{hit.page_count})\n    {snippet}")
+        more = f", also pages {', '.join(map(str, hit.other_pages))}" if hit.other_pages else ""
+        print(
+            f"[{hit.rank:.3f}] {hit.path} (page {hit.page}/{hit.page_count}{more})\n    {snippet}"
+        )
 
 
 def _serve_mcp(settings: Settings) -> None:

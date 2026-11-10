@@ -22,6 +22,9 @@ How to use it:
 - To answer questions about course content, call search_documents first (German and
   English both work; it matches word stems), then read_document on the most relevant
   pages for full context. Prefer reading a few pages around a hit over guessing.
+  Each file appears at most twice; other_pages lists its further matching pages.
+  To find an exercise sheet, search for it by number ("Blatt 2", "Übungsblatt 2 Aufgabe 3"),
+  whatever it is called in the file name.
 - Use list_modules to see the courses, list_files to browse a course's documents, and
   open_assignments for exercise sheets that are not marked as submitted yet and for
   upcoming exams.
@@ -41,6 +44,9 @@ class SearchResult(BaseModel):
     module_name: str | None
     semester: str | None
     snippet: str = Field(description="Matching text, matches wrapped in **")
+    other_pages: list[int] = Field(
+        [], description="Further matching pages of the same file, folded into this hit"
+    )
 
 
 class Page(BaseModel):
@@ -141,7 +147,12 @@ def build_server(
         semester: str | None = None,
         limit: int = 10,
     ) -> list[SearchResult]:
-        """Full-text search over all course documents, ranked by relevance, one hit per page.
+        """Full-text search over all course documents, ranked by relevance.
+
+        One hit per page; a file appears at most twice, its further matching pages are
+        listed in other_pages. Lecture material ranks above very long documents and
+        background folders (related work, literature). A query like "Blatt 2" or
+        "Übungsblatt 2 Aufgabe 3" searches the files of that exercise sheet.
 
         Args:
             query: Search terms. Supports "exact phrases", OR, and -excluded words.
@@ -164,6 +175,7 @@ def build_server(
                 module_name=h.module_name,
                 semester=h.semester_id,
                 snippet=" ".join(h.snippet.split()),
+                other_pages=list(h.other_pages),
             )
             for h in hits
         ]

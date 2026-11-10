@@ -42,8 +42,33 @@ Query syntax (Postgres `websearch_to_tsquery`):
 | `paging or segmentation` | either word |
 | `scheduling -linux` | without "linux" |
 
-Results are individual pages, ranked (`ts_rank_cd`), with a snippet where matches are
-wrapped in `**`. Filters: module (id or part of the name) and semester.
+Results are individual pages with a snippet where matches are wrapped in `**`.
+Filters: module (id or part of the name) and semester.
+
+### Ranking
+
+Postgres ranks the matching pages (`ts_rank_cd`) and returns the best 200; athena then
+re-scores and folds them (`athena/search.py`):
+
+| Rule | Why |
+|---|---|
+| the rank saturates: `rank / (rank + 0.5)` | a paper that says "fork" on every line is not ten times as relevant as the slide that explains it |
+| documents over 100 pages: × `(pages / 100) ^ -0.75` (1,772 pages → × 0.12) | manuals and whole books (Intel SDM) must not push the slides away |
+| a folder like `Related Work`, `Literatur`, `Papers`, `Further Reading`, `Zusatzmaterial`, `Archiv`: × 0.3 | background material comes after the lecture |
+| identical files (same hash, e.g. `blatt07.pdf` in two folders) appear once | duplicates |
+| identical page texts (the same deck as `03_Scheduling` and `03_1_Scheduling`) appear once | duplicates |
+| at most 2 hits per file; further matching pages, and pages next to a hit (animation steps of one slide), are folded into the hit as `other_pages` | one document must not fill the result list |
+
+A query that names an exercise sheet by number (`Übungsblatt 2`, `Blatt 02`, `Sheet 2`,
+`assignment 2`) searches the files attached to that sheet (see
+[sheet detection](ilias-crawler.md#exercise-sheet-detection)), so it works whatever the
+sheet is called in its file name (OS: `Assignment 2.pdf`). Without further words the
+result is the first page of each of the sheet's files; with words
+(`Blatt 2 Deadlock`) they are searched within the sheet, falling back to its first pages.
+If the sheet is unknown, the query is a normal full-text search.
+
+The relevance set in `athena/tests/test_athena_search_relevance.py` holds the queries
+from real use that ranked badly; add a case there when a query ranks badly again.
 
 ```bash
 uv run python -m athena search "seitentabelle" --module os --limit 5

@@ -1,0 +1,128 @@
+import datetime as dt
+from decimal import Decimal
+from zoneinfo import ZoneInfo
+
+import pytest
+from athena.assignments import (
+    UnknownModule,
+    current_semester,
+    open_overview,
+    semester_status,
+    submit_sheet,
+)
+from athena.db.models import Event, Item, ItemKind
+from athena.indexer import index_files
+from athena.semester import Semester
+from athena.sync import apply_sheet_schedules, sync_semesters
+from sqlalchemy import select
+
+TZ = ZoneInfo("Europe/Berlin")
+# Wednesday, 22 Oct 2025, 08:00 local
+NOW = dt.datetime(2025, 10, 22, 8, 0, tzinfo=TZ)
+
+
+def semester() -> Semester:
+    return Semester.model_validate(
+        {
+            "id": "ws25",
+            "label": "WS25/26",
+            "start": "2025-10-13",
+            "end": "2026-02-13",
+            "modules": [
+                {
+                    "id": "os",
+                    "name": "Betriebssysteme",
+                    "ects": 6,
+                    # Tue release, due Wed one week later 23:59
+                    "sheets": {"release_weekday": "tue", "due_weekday": "wed"},
+                    "admission": {"min_points_percent": 50},
+                    "exam": {"date": "2025-11-01T10:00", "registration_deadline": "2025-10-30"},
+                },
+                {"id": "la", "name": "Lineare Algebra"},
+            ],
+        }
+    )
+
+
+async def setup(session, tmp_path):
+    sem = semester()
+    await sync_semesters(session, [sem], TZ)
+    for name in ["Blatt01.pdf", "Blatt02.pdf"]:  # sheets 1 and 2 released on ILIAS
+        path = tmp_path / "ws25" / "os" / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(name.encode())
+    (tmp_path / "ws25" / "la").mkdir(parents=True)
+    (tmp_path / "ws25" / "la" / "Blatt1.pdf").write_bytes(b"la")
+    await index_files(session, tmp_path)
+    await apply_sheet_schedules(session, [sem], TZ)
+    return sem
+
+
+async def test_schedule_sets_release_and_due_on_crawled_sheets(session, tmp_path):
+    await setup(session, tmp_path)
+    sheets = (
+        await session.scalars(
+            select(Item).where(Item.kind == ItemKind.EXERCISE_SHEET).order_by(Item.title)
+        )
+    ).all()
+    by_title = {s.title: s for s in sheets}
+    os1 = by_title["Betriebssysteme sheet 1"]
+    assert os1.starts_at.astimezone(TZ).date() == dt.date(2025, 10, 14)
+    assert os1.due_at == dt.datetime(2025, 10, 22, 23, 59, tzinfo=TZ)
+    assert by_title["Lineare Algebra sheet 1"].due_at is None  # no rhythm
+
+
+async def test_current_semester(session, tmp_path):
+    await setup(session, tmp_path)
+    assert (await current_semester(session, dt.date(2025, 11, 1))).id == "ws25"
+    assert (await current_semester(session, dt.date(2025, 1, 1))).id == "ws25"  # only one
+
+
+async def test_open_overview(session, tmp_path):
+    sem = await setup(session, tmp_path)
+    overview = await open_overview(session, "ws25", [sem], NOW, TZ)
+
+    assert [(s.module, s.number) for s in overview.open_sheets] == [
+        ("os", 1),  # due today 23:59
+        ("os", 2),  # due next Wednesday
+        ("la", 1),  # no deadline known -> last
+    ]
+    assert overview.open_sheets[0].files == 1
+    # sheet 3 is expected on Tue 28.10. (within 7 days)
+    (expected,) = overview.expected
+    assert (expected.module, expected.number) == ("os", 3)
+    assert expected.released_on == dt.date(2025, 10, 28)
+    assert [d.what for d in overview.deadlines] == ["exam_registration", "exam"]
+
+    # submitted sheets and sheets past their deadline disappear
+    await submit_sheet(session, "ws25", "os", 2)
+    later = dt.datetime(2025, 10, 23, 8, 0, tzinfo=TZ)
+    overview = await open_overview(session, "ws25", [sem], later, TZ)
+    assert [(s.module, s.number) for s in overview.open_sheets] == [("la", 1)]
+
+
+async def test_submit_sheet_creates_updates_and_logs(session, tmp_path):
+    await setup(session, tmp_path)
+    module, item = await submit_sheet(session, "ws25", "OS", 1, Decimal("18"), Decimal("20"))
+    assert module.key == "os" and item.submitted and item.points == 18
+
+    _, new = await submit_sheet(session, "ws25", "la", 7)  # not crawled yet
+    assert new.number == 7 and new.submitted
+    events = (await session.scalars(select(Event).where(Event.action == "sheet_submitted"))).all()
+    assert len(events) == 2
+
+    with pytest.raises(UnknownModule, match="Module: la, os"):
+        await submit_sheet(session, "ws25", "xyz", 1)
+
+
+async def test_semester_status(session, tmp_path):
+    await setup(session, tmp_path)
+    await submit_sheet(session, "ws25", "os", 1, Decimal("18"), Decimal("20"))
+    await submit_sheet(session, "ws25", "os", 2, Decimal("7"), Decimal("20"))
+    statuses = {s.module: s for s in await semester_status(session, "ws25")}
+
+    os_status = statuses["os"]
+    assert (os_status.released, os_status.submitted) == (2, 2)
+    assert os_status.percent == pytest.approx(62.5)
+    assert os_status.min_points_percent == 50
+    assert statuses["la"].percent is None

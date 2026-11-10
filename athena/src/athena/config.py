@@ -1,3 +1,4 @@
+import datetime as dt
 from pathlib import Path
 
 from olymp_shared.config import BaseAppSettings
@@ -41,3 +42,15 @@ class Settings(BaseAppSettings):
     mcp_port: int = 8080
     mcp_max_pages: int = 20
     """Maximum pages returned by one read_document call."""
+
+    # --- Telegram bot (see docs/athena/telegram.md) ---
+    telegram_bot_token: SecretStr | None = None
+    """Token from @BotFather."""
+    telegram_chat_id: int | None = None
+    """The only chat the bot answers and writes to. Unset: /start replies with your id."""
+    telegram_daily_time: dt.time = dt.time(7, 30)
+    """Local time of the daily /offen message."""
+
+    @property
+    def telegram_configured(self) -> bool:
+        return self.telegram_bot_token is not None and self.telegram_chat_id is not None

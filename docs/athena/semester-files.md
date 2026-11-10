@@ -26,8 +26,10 @@ modules:
       - { weekday: mon, time: "10:00", duration_min: 90, room: "HS 1" }
     exercises:
       - { weekday: thu, time: "14:00" }
-    sheets:
-      due_weekday: wed
+    sheets:                  # weekly rhythm (optional)
+      release_weekday: tue   # a new sheet every Tuesday
+      due_weekday: wed       # due on Wednesday ...
+      due_weeks_after: 1     # ... one week after the release
       due_time: "23:59"
     admission:
       min_points_percent: 50
@@ -59,9 +61,26 @@ modules:
 | `ects` | no | Credit points |
 | `ilias_ref` | no | ILIAS course `ref_id` (the number in the course URL, `…ref_id=123456`). Only modules with it are crawled |
 | `lectures`, `exercises` | no | Weekly slots: `weekday` (`mon`…`sun`), `time` (`"HH:MM"`), `duration_min` (default 90), `room` |
-| `sheets` | no | `due_weekday`, `due_time` (default `23:59`). Release rhythm for `/offen` is planned |
+| `sheets` | no | Exercise-sheet rhythm, see below |
 | `admission` | no | Exam admission rules: `min_points_percent`, `min_presentations`, `notes` |
 | `exam` | no | `date` (date or date-time), `registration_deadline` (date), `room` |
+
+### Sheet rhythm (`sheets`)
+
+| Key | Default | Description |
+|---|---|---|
+| `release_weekday` | – | Weekday a new sheet appears. Without it there is no rhythm: sheets only show up once found in ILIAS, without a deadline |
+| `first_release` | first `release_weekday` on/after `start` | Release date of sheet 1 |
+| `due_weekday` | – | Deadline weekday |
+| `due_weeks_after` | `1` | Weeks between release and deadline; the date then moves forward to `due_weekday` |
+| `due_time` | `23:59` | Deadline time |
+
+Sheet *n* is expected on the *n*-th release day, skipping lecture-free days. Example:
+release Tuesday, `due_weekday: wed`, `due_weeks_after: 1` → due on Wednesday of the
+following week (8 days). With `due_weeks_after: 0` it is due the next day.
+
+The deadline is set on every sheet athena knows (found in ILIAS or marked via
+`/abgabe`) with the same number, and `/offen` lists the next expected sheet.
 
 ## What the sync does
 
@@ -72,6 +91,8 @@ On every worker start (and `python -m athena sync-semesters`):
 - lectures and tutorials are generated from the weekly slots, skipping `no_lectures`,
   numbered chronologically, timezone-aware (DST-safe),
 - the exam becomes an item (`due_at` = registration deadline, 23:59),
+- release and deadline from the sheet rhythm are applied to known exercise sheets
+  (also after every crawl),
 - personal state on items (submitted, points, notes, …) is **never** overwritten,
 - sessions that disappear from the schedule are deleted, or marked `cancelled` if they
   already carry personal state,

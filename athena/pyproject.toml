@@ -11,6 +11,7 @@ dependencies = [
     "pferd==3.10.1",
     "pyotp>=2.10.0",
     "pypdf>=7.0.1",
+    "python-telegram-bot[job-queue]>=22.8",
     "pyyaml>=6.0.3",
     "sqlalchemy[asyncio]>=2.0",
     "tzdata>=2026.6",

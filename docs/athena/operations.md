@@ -19,6 +19,7 @@ Services (`docker-compose.yml`):
 | `postgres` | database (volume `postgres-data`) |
 | `athena-worker` | `athena run`: migrate, sync semesters, crawl/index/extract every interval |
 | `athena-mcp` | `athena mcp`: connector on `127.0.0.1:8080` |
+| `athena-bot` | `athena bot`: Telegram bot ([telegram.md](telegram.md)) |
 
 Semester files are mounted from `athena/semesters/`, downloads go to `./data`.
 
@@ -29,6 +30,7 @@ docker compose -f docker-compose.dev.yml up -d   # only Postgres
 cp .env.example .env
 uv run python -m athena run                      # worker (Ctrl+C to stop)
 uv run python -m athena mcp                      # connector, in a second terminal
+uv run python -m athena bot                      # Telegram bot, in a third terminal
 ```
 
 ## First start checklist
@@ -40,6 +42,7 @@ uv run python -m athena mcp                      # connector, in a second termin
 4. Check the result: `uv run python -m athena search "<a word from the slides>"`.
 5. Set `ATHENA_MCP_TOKEN`, start the connector and try it with Claude Code
    ([connector.md](connector.md)).
+6. Create the Telegram bot and get your chat id ([telegram.md](telegram.md#setup)).
 
 ## CLI reference
 
@@ -52,6 +55,7 @@ uv run python -m athena mcp                      # connector, in a second termin
 | `athena extract [--force]` | extract text from new/changed files (or all) |
 | `athena search QUERY [--module M] [--limit N]` | full-text search from the terminal |
 | `athena mcp` | serve the MCP connector |
+| `athena bot` | run the Telegram bot |
 
 Run them as `uv run python -m athena …` locally or
 `docker compose exec athena-worker python -m athena …` in Docker.
@@ -76,3 +80,5 @@ PFERD prints its own progress and a summary of added/changed files.
 | Connector returns 401 | Missing/wrong `Authorization: Bearer` header in the client |
 | Connector refuses to start | `ATHENA_MCP_TOKEN` missing while listening on a non-local address |
 | Permission denied writing `/data/files` | Host directory not writable by uid 1000: `sudo chown 1000:1000 data` |
+| Bot doesn't answer | Wrong `ATHENA_TELEGRAM_CHAT_ID` (the bot ignores other chats), or the bot process isn't running |
+| `/offen` shows no deadlines | No `release_weekday` in the module's `sheets` rhythm |

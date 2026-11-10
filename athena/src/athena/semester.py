@@ -44,7 +44,18 @@ class Slot(_Model):
 
 
 class SheetRules(_Model):
+    """Weekly exercise-sheet rhythm.
+
+    With `release_weekday`, sheet n is expected on the n-th release day of the semester
+    (starting at `first_release`, skipping lecture-free days). Its deadline is
+    `due_weeks_after` weeks after the release, moved forward to `due_weekday`.
+    """
+
+    release_weekday: Weekday | None = None
+    first_release: dt.date | None = None
+    """Release date of sheet 1; default: first `release_weekday` on/after the semester start."""
     due_weekday: Weekday | None = None
+    due_weeks_after: Annotated[int, Field(ge=0, le=8)] = 1
     due_time: dt.time = dt.time(23, 59)
 
 
@@ -154,6 +165,39 @@ def planned_sessions(semester: Semester, slots: list[Slot], tz: ZoneInfo) -> lis
         PlannedSession(number=i, starts_at=start, ends_at=end, room=room)
         for i, (start, end, room) in enumerate(sessions, start=1)
     ]
+
+
+class PlannedSheet(_Model):
+    number: int
+    released_on: dt.date
+    due_at: dt.datetime
+
+
+def sheet_due(rules: SheetRules, released_on: dt.date, tz: ZoneInfo) -> dt.datetime:
+    """Deadline for a sheet released on `released_on`."""
+    day = released_on + dt.timedelta(weeks=rules.due_weeks_after)
+    if rules.due_weekday is not None:
+        day += dt.timedelta(days=(rules.due_weekday.index - day.weekday()) % 7)
+    return dt.datetime.combine(day, rules.due_time, tzinfo=tz)
+
+
+def sheet_schedule(semester: Semester, module: Module, tz: ZoneInfo) -> list[PlannedSheet]:
+    """Expected exercise sheets (number, release day, deadline); empty without a rhythm."""
+    rules = module.sheets
+    if rules is None or rules.release_weekday is None:
+        return []
+    day = rules.first_release or semester.start
+    day += dt.timedelta(days=(rules.release_weekday.index - day.weekday()) % 7)
+    sheets: list[PlannedSheet] = []
+    while day <= semester.end:
+        if not semester.is_lecture_free(day):
+            sheets.append(
+                PlannedSheet(
+                    number=len(sheets) + 1, released_on=day, due_at=sheet_due(rules, day, tz)
+                )
+            )
+        day += dt.timedelta(weeks=1)
+    return sheets
 
 
 def load_semester(path: Path, semester_id: str | None = None) -> Semester:

@@ -8,6 +8,12 @@ athena as a **custom connector (MCP)**, which uses the personal subscription. A 
 with Claude inside Telegram would need the pay-per-token API, so Telegram is limited to
 fixed commands (`/offen`, `/abgabe`, `/semester`).
 
+### Telegram bot with polling and change-only alerts
+Long polling needs no public endpoint. The worker alerts only when the crawl status
+changes (failing / working again), so a persisting problem causes one message instead of
+one every cycle. The daily `/offen` message is sent even when nothing is open, as a
+reliable morning routine and implicit sign of life.
+
 ### Bearer token for the connector
 Claude connects to custom connectors from Anthropic's cloud, so the connector must be
 reachable from the internet. Custom connectors can send fixed request headers, so a long

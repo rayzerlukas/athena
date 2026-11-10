@@ -33,7 +33,12 @@ class CrawlTarget:
 def crawl_targets(
     semesters: list[Semester], data_dir: Path, modules: set[str] | None = None
 ) -> list[CrawlTarget]:
-    """All modules with an `ilias_ref`, optionally limited to the given module ids."""
+    """All modules with an `ilias_ref`, optionally limited to the given module ids.
+
+    Output directories are absolute: PFERD joins relative paths onto its `working_dir`,
+    which would turn `data` into `data/data/...`.
+    """
+    data_dir = data_dir.resolve()
     return [
         CrawlTarget(
             name=f"{sem.id}-{mod.id}",
@@ -51,7 +56,7 @@ def crawl_targets(
 def build_config(settings: Settings, targets: list[CrawlTarget]) -> ConfigParser:
     parser = ConfigParser(interpolation=None)
     parser[parser.default_section] = {
-        "working_dir": str(settings.data_dir),
+        "working_dir": str(settings.data_dir.resolve()),
         "check_for_updates": "no",
         "share_cookies": "yes",
         "status": "no",  # no progress bars in logs

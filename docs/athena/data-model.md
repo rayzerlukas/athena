@@ -6,7 +6,7 @@ worker starts. A test fails if models and migrations drift apart.
 | Table | Contents | Written by |
 |---|---|---|
 | `semesters` | id, label, start/end date | semester sync |
-| `modules` | key (`os`), name, ECTS, `ilias_ref`, full YAML definition in `config` | semester sync |
+| `modules` | key (`os`), name, ECTS, `ilias_ref` (the first course if there are several), full YAML definition in `config` | semester sync |
 | `items` | things you attend, hand in or sit: `lecture`, `tutorial`, `exercise_sheet`, `exam`; dates (`starts_at`, `ends_at`, `due_at`), room, `cancelled`, and personal state (`attended`, `submitted`, `presented`, `points`, `max_points`, `grade`, `notes`) | sync (schedule, sheet deadlines), indexer (sheets), Telegram bot (`/abgabe`: submitted, points) |
 | `files` | downloaded documents: path relative to the data dir, SHA-256, size, MIME type, link to module and item, extraction status (`text_sha256`, `page_count`, `extraction_error`) | indexer, extractor |
 | `document_pages` | text per page with a generated `search` tsvector (German + English, GIN index) | extractor |

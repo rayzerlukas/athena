@@ -43,20 +43,55 @@ class Slot(_Model):
     room: str | None = None
 
 
-class SheetRules(_Model):
-    """Weekly exercise-sheet rhythm.
+class SheetDate(_Model):
+    """Release and deadline of one sheet, for irregular sheets."""
 
-    With `release_weekday`, sheet n is expected on the n-th release day of the semester
-    (starting at `first_release`, skipping lecture-free days). Its deadline is
-    `due_weeks_after` weeks after the release, moved forward to `due_weekday`.
+    release: dt.date
+    # `date` first: a plain date gets `due_time`, a date-time is taken as it is.
+    due: dt.date | dt.datetime
+
+    @model_validator(mode="after")
+    def _check_order(self) -> Self:
+        due_day = self.due.date() if isinstance(self.due, dt.datetime) else self.due
+        if due_day < self.release:
+            raise ValueError(f"sheet is due before its release: {self.due} < {self.release}")
+        return self
+
+
+class SheetRules(_Model):
+    """Exercise-sheet rhythm.
+
+    With `release_weekday`, a sheet is expected every `every_weeks` weeks on that weekday
+    (starting at `first_release`, until `last_release` or the end of the lectures,
+    skipping lecture-free days); sheet n is the n-th of these. Its deadline is
+    `due_weeks_after` weeks after the release, moved forward to `due_weekday`, and with
+    `move_due_out_of_breaks` moved on by whole weeks while it falls on a lecture-free day.
+
+    Irregular sheets are listed in `dates` instead (sheet n = n-th entry).
     """
 
     release_weekday: Weekday | None = None
+    every_weeks: Annotated[int, Field(ge=1, le=8)] = 1
     first_release: dt.date | None = None
     """Release date of sheet 1; default: first `release_weekday` on/after the semester start."""
+    last_release: dt.date | None = None
+    """No sheet is released after this day; default: the last day of lectures."""
     due_weekday: Weekday | None = None
     due_weeks_after: Annotated[int, Field(ge=0, le=8)] = 1
     due_time: dt.time = dt.time(23, 59)
+    move_due_out_of_breaks: bool = False
+    dates: list[SheetDate] = []
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        if self.dates and self.release_weekday is not None:
+            raise ValueError("sheets: use either release_weekday (a rhythm) or dates, not both")
+        if self.first_release and self.last_release and self.last_release < self.first_release:
+            raise ValueError(
+                f"sheets: last_release {self.last_release} is before first_release "
+                f"{self.first_release}"
+            )
+        return self
 
 
 class Admission(_Model):
@@ -75,11 +110,24 @@ class Exam(_Model):
     room: str | None = None
 
 
+class IliasCourse(_Model):
+    """One ILIAS course of a module that has several."""
+
+    ref: int
+    folder: Annotated[str, Field(pattern=r"^[^/\\.][^/\\]*$")] | None = None
+    """Subfolder for this course's files; default: the ref id."""
+
+    @property
+    def folder_name(self) -> str:
+        return self.folder or str(self.ref)
+
+
 class Module(_Model):
     id: Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9-]*$")]
     name: str
     ects: Annotated[float, Field(gt=0)] | None = None
-    ilias_ref: int | None = None
+    ilias_ref: int | list[int | IliasCourse] | None = None
+    """One ILIAS course ref_id, or a list of courses (each gets its own subfolder)."""
     lectures: list[Slot] = []
     exercises: list[Slot] = []
     sheets: SheetRules | None = None
@@ -87,6 +135,24 @@ class Module(_Model):
     """False: exercise sheets of this module never show up as open (e.g. old material)."""
     admission: Admission | None = None
     exam: Exam | None = None
+
+    @model_validator(mode="after")
+    def _check_courses(self) -> Self:
+        if isinstance(self.ilias_ref, list):
+            if not self.ilias_ref:
+                raise ValueError(f"module {self.id}: ilias_ref is an empty list")
+            folders = [c.folder_name for c in self.ilias_courses]
+            if len(set(folders)) != len(folders):
+                raise ValueError(f"module {self.id}: ILIAS courses need distinct folders")
+        return self
+
+    @property
+    def ilias_courses(self) -> list[IliasCourse]:
+        """The module's ILIAS courses (empty without `ilias_ref`)."""
+        if self.ilias_ref is None:
+            return []
+        refs = self.ilias_ref if isinstance(self.ilias_ref, list) else [self.ilias_ref]
+        return [r if isinstance(r, IliasCourse) else IliasCourse(ref=r) for r in refs]
 
 
 class DateRange(_Model):
@@ -177,30 +243,53 @@ class PlannedSheet(_Model):
     due_at: dt.datetime
 
 
-def sheet_due(rules: SheetRules, released_on: dt.date, tz: ZoneInfo) -> dt.datetime:
-    """Deadline for a sheet released on `released_on`."""
+def sheet_due(
+    rules: SheetRules, released_on: dt.date, tz: ZoneInfo, semester: Semester | None = None
+) -> dt.datetime:
+    """Deadline for a sheet released on `released_on` (rhythm rules)."""
     day = released_on + dt.timedelta(weeks=rules.due_weeks_after)
     if rules.due_weekday is not None:
         day += dt.timedelta(days=(rules.due_weekday.index - day.weekday()) % 7)
+    if rules.move_due_out_of_breaks and semester is not None:
+        for _ in range(52):  # a break never lasts a year; guards against odd files
+            if not semester.is_lecture_free(day):
+                break
+            day += dt.timedelta(weeks=1)
     return dt.datetime.combine(day, rules.due_time, tzinfo=tz)
 
 
+def _explicit_due(rules: SheetRules, due: dt.date | dt.datetime, tz: ZoneInfo) -> dt.datetime:
+    if isinstance(due, dt.datetime):
+        return due if due.tzinfo else due.replace(tzinfo=tz)
+    return dt.datetime.combine(due, rules.due_time, tzinfo=tz)
+
+
 def sheet_schedule(semester: Semester, module: Module, tz: ZoneInfo) -> list[PlannedSheet]:
-    """Expected exercise sheets (number, release day, deadline); empty without a rhythm."""
+    """Expected exercise sheets (number, release day, deadline); empty without rules."""
     rules = module.sheets
-    if rules is None or rules.release_weekday is None:
+    if rules is None:
+        return []
+    if rules.dates:
+        return [
+            PlannedSheet(number=n, released_on=d.release, due_at=_explicit_due(rules, d.due, tz))
+            for n, d in enumerate(rules.dates, start=1)
+        ]
+    if rules.release_weekday is None:
         return []
     day = rules.first_release or semester.start
     day += dt.timedelta(days=(rules.release_weekday.index - day.weekday()) % 7)
+    last = min(semester.end, rules.last_release or semester.end)
     sheets: list[PlannedSheet] = []
-    while day <= semester.end:
+    while day <= last:
         if not semester.is_lecture_free(day):
             sheets.append(
                 PlannedSheet(
-                    number=len(sheets) + 1, released_on=day, due_at=sheet_due(rules, day, tz)
+                    number=len(sheets) + 1,
+                    released_on=day,
+                    due_at=sheet_due(rules, day, tz, semester),
                 )
             )
-        day += dt.timedelta(weeks=1)
+        day += dt.timedelta(weeks=rules.every_weeks)
     return sheets
 
 

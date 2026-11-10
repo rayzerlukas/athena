@@ -4,14 +4,15 @@ athena downloads course material from KIT ILIAS on a schedule and indexes it.
 
 ## How it works
 
-1. For every module with an `ilias_ref`, athena configures one
+1. For every ILIAS course of a module (`ilias_ref`, one or a list), athena configures one
    [PFERD](https://github.com/Garmelon/PFERD) crawler (`kit-ilias-web`) and runs it as a
    library. PFERD handles the KIT Shibboleth login, the course structure and downloads.
 2. athena replaces PFERD's interactive prompts with its own authenticators
    (`athena/ilias/auth.py`): username and password come from the settings, and the
    6-digit TOTP code is generated from `ATHENA_ILIAS_TOTP_SECRET` (pyotp). Wrong
    credentials raise an error instead of prompting.
-3. Files land in `<data_dir>/<semester>/<module>/<ILIAS folder structure>`. PFERD keeps
+3. Files land in `<data_dir>/<semester>/<module>/<ILIAS folder structure>` (with several
+   courses: `<data_dir>/<semester>/<module>/<course folder>/…`). PFERD keeps
    cookies and reports in hidden files there; they are ignored by the indexer.
 4. The **indexer** (`athena/indexer.py`) walks the data directory, stores each file with
    its SHA-256 in `files`, and logs new and changed files as one `files_indexed` event.

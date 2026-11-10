@@ -1,0 +1,25 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+dist/
+build/
+
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Data never lives in git (PDFs, databases, crawler output)
+data/
+*.pdf
+*.sqlite
+*.db
+
+# Editors / OS
+.idea/
+.vscode/
+.DS_Store

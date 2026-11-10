@@ -1,0 +1,30 @@
+name: athena image
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "athena/**"
+      - "shared/**"
+      - "pyproject.toml"
+      - "uv.lock"
+      - ".github/workflows/_build-image.yml"
+      - ".github/workflows/athena-image.yml"
+  pull_request:
+    paths:
+      - "athena/**"
+      - "shared/**"
+      - "pyproject.toml"
+      - "uv.lock"
+      - ".github/workflows/_build-image.yml"
+      - ".github/workflows/athena-image.yml"
+  workflow_dispatch:
+
+jobs:
+  image:
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/_build-image.yml
+    with:
+      app: athena

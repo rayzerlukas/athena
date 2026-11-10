@@ -1,0 +1,30 @@
+name: apollo image
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "apollo/**"
+      - "shared/**"
+      - "pyproject.toml"
+      - "uv.lock"
+      - ".github/workflows/_build-image.yml"
+      - ".github/workflows/apollo-image.yml"
+  pull_request:
+    paths:
+      - "apollo/**"
+      - "shared/**"
+      - "pyproject.toml"
+      - "uv.lock"
+      - ".github/workflows/_build-image.yml"
+      - ".github/workflows/apollo-image.yml"
+  workflow_dispatch:
+
+jobs:
+  image:
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/_build-image.yml
+    with:
+      app: apollo

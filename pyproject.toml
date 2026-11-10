@@ -1,0 +1,28 @@
+[project]
+name = "olymp"
+version = "0.0.0"
+description = "Monorepo for personal self-hosted projects (apollo, athena)."
+requires-python = ">=3.13"
+dependencies = []
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3",
+    "ruff>=0.11",
+]
+
+[tool.uv]
+package = false
+
+[tool.uv.workspace]
+members = ["shared", "apollo", "athena"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py313"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF"]
+
+[tool.pytest.ini_options]
+testpaths = ["shared/tests", "apollo/tests", "athena/tests"]

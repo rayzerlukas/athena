@@ -1,0 +1,15 @@
+[project]
+name = "athena"
+version = "0.1.0"
+description = "ATHENA - university study tracker and ILIAS crawler."
+requires-python = ">=3.13"
+dependencies = [
+    "olymp-shared",
+]
+
+[tool.uv.sources]
+olymp-shared = { workspace = true }
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"

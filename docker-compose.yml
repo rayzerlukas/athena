@@ -10,7 +10,10 @@ x-athena: &athena
   build:
     context: .
     dockerfile: athena/Dockerfile
-  env_file: .env
+  image: ${ATHENA_IMAGE:-olymp-athena:local}
+  env_file:
+    - path: .env
+      required: false
   environment: &athena-env
     ATHENA_DATABASE_URL: postgresql+asyncpg://athena:athena@postgres:5432/athena
     ATHENA_DATA_DIR: /data/files
@@ -52,6 +55,10 @@ services:
       ATHENA_MCP_PORT: "8080"
     ports:
       - "127.0.0.1:8080:8080"  # local only; expose publicly via Tailscale Funnel
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health')"]
+      interval: 5s
+      retries: 20
     depends_on:
       postgres:
         condition: service_healthy

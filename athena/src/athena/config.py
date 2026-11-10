@@ -50,6 +50,16 @@ class Settings(BaseAppSettings):
     """The only chat the bot answers and writes to. Unset: /start replies with your id."""
     telegram_daily_time: dt.time = dt.time(7, 30)
     """Local time of the daily /offen message."""
+    telegram_api_url: str = "https://api.telegram.org"
+    """Bot API server. Only changed for tests (fake Telegram) or a self-hosted Bot API."""
+
+    @property
+    def telegram_base_url(self) -> str:
+        return self.telegram_api_url.rstrip("/") + "/bot"
+
+    @property
+    def telegram_base_file_url(self) -> str:
+        return self.telegram_api_url.rstrip("/") + "/file/bot"
 
     @property
     def telegram_configured(self) -> bool:

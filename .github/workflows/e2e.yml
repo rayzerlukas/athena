@@ -1,0 +1,37 @@
+# End-to-end tests: builds the real images, starts postgres + worker + connector + bot
+# + fake Telegram with docker compose and tests them from the outside (tests/e2e).
+name: E2E
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      E2E_KEEP: "1"  # keep the stack after the tests so logs can be collected below
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
+        with:
+          version: "0.11.32"
+          enable-cache: true
+      - run: uv sync --all-packages --locked
+      - run: uv run pytest tests/e2e -v
+      - name: Container logs
+        if: failure()
+        run: docker compose -p olymp-e2e logs --no-color --tail 300
+      - name: Stop stack
+        if: always()
+        run: docker compose -p olymp-e2e down -v --remove-orphans || true

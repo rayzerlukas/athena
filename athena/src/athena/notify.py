@@ -39,7 +39,11 @@ async def send(settings: Settings, text: str) -> bool:
         return False
     assert settings.telegram_bot_token is not None and settings.telegram_chat_id is not None
     try:
-        async with Bot(settings.telegram_bot_token.get_secret_value()) as bot:
+        async with Bot(
+            settings.telegram_bot_token.get_secret_value(),
+            base_url=settings.telegram_base_url,
+            base_file_url=settings.telegram_base_file_url,
+        ) as bot:
             await bot.send_message(settings.telegram_chat_id, text, parse_mode=ParseMode.HTML)
         return True
     except Exception:

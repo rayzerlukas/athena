@@ -8,4 +8,5 @@
 .env
 .env.*
 data
+**/_*.yaml
 *.pdf

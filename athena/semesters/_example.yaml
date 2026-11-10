@@ -1,0 +1,34 @@
+# Template for a semester definition. Copy to e.g. ws25.yaml (the file name
+# is the semester id) and adjust. Files starting with "_" are ignored.
+#
+# This file holds the static info you define once per semester. Dynamic
+# state (attended, submitted, points, ...) lives in the database and is
+# updated by the crawler and the Telegram bot. Re-importing this file never
+# overwrites that state.
+label: WS25/26
+start: 2025-10-13            # first day of lectures
+end: 2026-02-13              # last day of lectures
+no_lectures:                 # holidays / breaks, single days or ranges
+  - 2025-11-01
+  - { from: 2025-12-22, to: 2026-01-06 }
+
+modules:
+  - id: os                   # short id, used in the bot ("/status os")
+    name: Betriebssysteme
+    ects: 6
+    ilias_ref: 123456        # ILIAS course ref_id (from the course URL)
+    lectures:
+      - { weekday: mon, time: "10:00", duration_min: 90, room: "HS 1" }
+      - { weekday: wed, time: "12:00", duration_min: 90, room: "HS 1" }
+    exercises:
+      - { weekday: thu, time: "14:00", duration_min: 90, room: "SR 2" }
+    sheets:
+      due_weekday: wed
+      due_time: "23:59"
+    admission:               # requirements for exam admission
+      min_points_percent: 50
+      min_presentations: 1
+    exam:
+      date: null             # e.g. 2026-02-20T10:00 once announced
+      registration_deadline: null
+      room: null

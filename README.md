@@ -34,6 +34,10 @@ uv run ruff format .          # format
 uv run python -m apollo       # run an app locally
 ```
 
+Database tests need Postgres. Start it with
+`docker compose -f docker-compose.dev.yml up -d` and copy `.env.example` to `.env`;
+without `ATHENA_TEST_DATABASE_URL` those tests are skipped (CI always runs them).
+
 Configuration comes from environment variables or a local `.env`
 (see [`.env.example`](.env.example)). Each app uses its own prefix (`APOLLO_`, `ATHENA_`).
 

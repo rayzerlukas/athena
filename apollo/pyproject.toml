@@ -1,6 +1,6 @@
 [project]
 name = "apollo"
-version = "0.1.0"
+version = "0.0.0"  # real version = git tag "apollo-vX.Y.Z", see README
 description = "APOLLO - stock watcher and news bot."
 requires-python = ">=3.13"
 dependencies = [

@@ -19,9 +19,10 @@ RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --frozen --no-dev --package athena --no-editable
 
 FROM python:3.13-slim
+ARG APP_VERSION=dev
 RUN useradd --create-home --uid 1000 app
 COPY --from=builder /app/.venv /app/.venv
-ENV PATH="/app/.venv/bin:$PATH" PYTHONUNBUFFERED=1
+ENV PATH="/app/.venv/bin:$PATH" PYTHONUNBUFFERED=1 APP_VERSION=${APP_VERSION}
 USER app
 WORKDIR /home/app
 CMD ["python", "-m", "athena"]

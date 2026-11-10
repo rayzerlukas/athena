@@ -25,15 +25,29 @@ forums (unless `ATHENA_CRAWL_VIDEOS=true`), links ignored, `on_conflict = no-del
 
 ## Exercise-sheet detection
 
-File names like these are attached to an `exercise_sheet` item with that number
-(created if missing):
+Files that belong to an exercise sheet are attached to an `exercise_sheet` item with
+that number (created if missing). The rules (`athena/indexer.py`, `sheet_number`) look
+at the path below the module folder, in this order:
 
-`Blatt05.pdf`, `blatt_5_loesung.pdf`, `Übungsblatt 12.pdf`, `uebungsblatt-03.pdf`,
-`Sheet 7.pdf`, `exercise_02.pdf`, `OS_UE04.pdf`, `Übung Nr. 9.pdf`
+| Rule | Examples |
+|---|---|
+| the file name names a sheet (`Blatt`, `Übungsblatt`, `Aufgabenblatt`, `Sheet`, `Exercise`, `Assignment`, `asst`, `ex` + number) | `Blatt05.pdf`, `blatt_5_loesung.pdf`, `Übungsblatt 12.pdf`, `Sheet 7.pdf`, `asst01-templates.tar.gz` |
+| the file name is a numbered solution | `loesung01.pdf`, `Lösung 3.pdf`, `solution_02.pdf` |
+| a folder names a sheet (innermost wins) | `Übungsblatt 03/Aufgaben.pdf`, `Assignment 2/main.c` |
+| a number directly inside a sheet folder (`Übungsblätter`, `Blätter`, `Sheets`, `Exercises`, `Assignments`) | `Übungsblätter/03.pdf`, `Übungsblätter/UE04.pdf` |
 
-Not matched: words that merely contain a keyword (`Index 2.pdf`), lecture files
-(`Vorlesung 05.pdf`), numbers with more than two digits (`Blatt 2025.pdf`).
-Solutions (`Lösung`, `solution`) are attached to the same sheet.
+Never sheets: words that merely contain a keyword (`Index 2.pdf`), lecture files
+(`Vorlesung 05.pdf`), numbers with more than two digits (`Blatt 2025.pdf`), tutors'
+material and info sheets (`tutorial-03-….pdf`, `tutoren03-www.pdf`, `Merkblatt-….pdf`),
+exams (`Klausur…`), and a bare `Übung`/`UE` + number outside a sheet folder, because those
+are usually the slides of the exercise class (`Übung 1 - Zahlendarstellung.pdf`).
+File names are compared after Unicode normalisation; doubled extensions
+(`Blatt 3.pdf.pdf`) are ignored. Solutions are attached to the same sheet.
+
+The rules are applied to every file on every index run, not only to new ones, so an
+improved rule also fixes files indexed earlier (`reassigned` in the `files indexed` log).
+Sheets the crawler created that no file belongs to any more and that carry no personal
+state (submitted, points, notes, …) are then deleted (`sheets_removed`).
 
 ## KIT 2FA (TOTP)
 

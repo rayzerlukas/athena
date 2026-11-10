@@ -55,6 +55,8 @@ async def crawl_once(
         added=len(report.added),
         changed=len(report.changed),
         sheets_created=report.sheets_created,
+        reassigned=len(report.reassigned),
+        sheets_removed=report.sheets_removed,
     )
     for path in report.added:
         log.info("new file", path=path)

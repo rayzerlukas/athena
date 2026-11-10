@@ -3,10 +3,14 @@
 **Status: design only.** This document defines the workflow and architecture so it can be
 implemented step by step. Nothing here is built yet. See [Roadmap](#roadmap).
 
-hephaistos is the automated development pipeline for this monorepo: an idea written as a
-GitHub issue becomes a specified, implemented, independently validated and released change,
-without manual work in between, and with stricter validation than an interactive session.
-Humans decide only where the risk requires it.
+hephaistos is the automated development pipeline for this monorepo: an idea (a GitHub issue,
+a Telegram message or an alert) becomes a specified, implemented, independently validated and
+released change, without manual work in between, and with stricter validation than an
+interactive session. Humans decide only where the risk requires it.
+
+It runs as an **orchestrator service on the home server (Umbrel)**. GitHub holds the state
+and the code; GitHub Actions runs the deterministic checks as an independent referee that the
+agents cannot influence.
 
 Named after the smith of the gods who forged their tools. Its roles:
 
@@ -25,8 +29,9 @@ Named after the smith of the gods who forged their tools. Its roles:
 - [State machine](#state-machine)
 - [Validation layers](#validation-layers)
 - [Risk classes and the gate](#risk-classes-and-the-gate)
+- [Intake](#intake)
 - [Architecture](#architecture)
-- [Orchestration modes](#orchestration-modes)
+- [Agent sandbox](#agent-sandbox)
 - [Agent contracts](#agent-contracts)
 - [Configuration](#configuration)
 - [Security and guardrails](#security-and-guardrails)
@@ -49,18 +54,20 @@ Named after the smith of the gods who forged their tools. Its roles:
 5. **GitHub is the source of truth.** State lives in labels, specs in issue comments, code in
    PRs, verdicts in reviews, logs in workflow runs. Everything is visible and can be taken
    over by hand at any point.
-6. **The core is independent of the conductor.** State transitions, the gate, budgets and
-   notifications live in a small Python library; agent instructions live in Markdown files.
-   GitHub Actions and a future orchestrator both use the same core
-   ([Orchestration modes](#orchestration-modes)).
-7. **Claude via the owner's subscription.** Agents run Claude Code authenticated with an OAuth
+6. **One orchestrator, independent referee.** The orchestrator on the home server drives the
+   whole flow and runs the agents. The deterministic checks run in GitHub Actions, outside
+   the orchestrator's control, so an agent can never make its own change pass.
+7. **Logic separate from integrations.** State machine, gate, budgets and parsing are pure
+   Python behind small interfaces (ports) to GitHub, the agent runtime and Telegram, so they
+   are testable with fakes and integrations can be swapped.
+8. **Claude via the owner's subscription.** Agents run Claude Code authenticated with an OAuth
    token from the subscription (`claude setup-token`), never with a pay-per-token API key.
 
 ## Workflow
 
 ```
-  owner: issue + label "auto"
-        │
+  intake: issue + label "auto" · Telegram /idee · status page · alert / nightly failure
+        │   (orchestrator creates the issue if needed)
         ▼
  ① Daidalos ─── spec, acceptance criteria, plan, affected areas  → issue comment
         │        (questions? → label needs-human, stop)
@@ -68,7 +75,7 @@ Named after the smith of the gods who forged their tools. Its roles:
  ② Hephaistos ─ branch auto/<issue>-<slug>: code, tests, docs → pull request
         │
         ▼
- ③ CI ───────── deterministic validation (layers A)            red → ② fix (max 3)
+ ③ CI ───────── deterministic validation in GitHub Actions     red → ② fix (max 3)
         │
         ▼
  ④ Argos ────── review · acceptance · attack (risky only)      findings → ② fix (max 3)
@@ -94,8 +101,8 @@ that the next stage, and a human, can pick up from there.
 ## State machine
 
 State is stored as labels (prefix `forge:`) on the issue and its PR. Exactly one state label
-is set at a time; transitions are done only by the core library (`state.py`), never by hand
-in workflow YAML.
+is set at a time; transitions are done only by the orchestrator (`state.py`). The owner may
+set a state label by hand to resume or redirect a run.
 
 | State | Set by | Next |
 |---|---|---|
@@ -173,104 +180,108 @@ Risk rules (`risk.yml`, highest matching class wins):
 
 A change to the pipeline itself is always made by a human.
 
+## Intake
+
+| Source | How | Result |
+|---|---|---|
+| GitHub issue | owner adds label `auto` (template: problem, value, idea) | run starts |
+| Telegram | `/idee <text>` to the owner's bot; `/status`, `/stop <nr>`, `/weiter <nr>` | orchestrator creates the issue (label `auto`) and replies with the link |
+| Status page | form "new idea" on the orchestrator's web UI (tailnet only) | issue created |
+| Alerts | production health checks, nightly checks, dependency advisories | bug issue; label `auto` only for classes allowed in `hephaistos.yml` |
+
+Every run is anchored to an issue, so history, spec, PR and decisions stay in one place.
+
 ## Architecture
+
+### Overview
+
+```
+               ┌──────────────────────────── GitHub ─────────────────────────────┐
+               │ issues · labels · comments · branches · PRs · reviews · merge     │
+               │ GitHub Actions: deterministic checks (independent referee),       │
+               │                 release workflow, image build → GHCR              │
+               └──────▲───────────────────────────┬────────────────────────────────┘
+          REST/GraphQL │ (GitHub App token)         │ polling (no inbound connection)
+                       │                            ▼
+┌──────────────────────┴──────── Umbrel: hephaistos ──────────────────────────────────┐
+│                                                                                      │
+│  intake ──▶ poller ──▶ event queue ──▶ scheduler ──▶ worker ──▶ agent sandbox       │
+│  (Telegram,  (GitHub     (Postgres)     (priorities,   (one job    (container per    │
+│   web UI)    changes)                    budget,        at a time)  run: repo        │
+│                                          limits)                    checkout, tools, │
+│                                                                     Claude Code      │
+│                                              │                      headless)        │
+│                                              ▼                                       │
+│                     core: state · gate (Talos) · verdict · budget · prompts          │
+│                                              │                                       │
+│                     notify (Hermes) ──▶ Telegram      web UI (status, history)       │
+│                                                                                      │
+│  separate from: athena (own containers, own database, no shared secrets)             │
+└──────────────────────────────────────────────────────────────────────────────────────┘
+```
 
 ### Components
 
-```
-┌──────────────────────────── conductor (replaceable) ─────────────────────────────┐
-│  Mode A: GitHub Actions workflows        Mode B: orchestrator service            │
-│  (events: issues, labels, PRs, checks)   (queue, scheduler, webhooks/polling)     │
-└──────────────┬───────────────────────────────────────────────┬───────────────────┘
-               │ calls                                          │ calls
-┌──────────────▼───────────────────────────────────────────────▼───────────────────┐
-│                         hephaistos core (Python library + CLI)                   │
-│                                                                                   │
-│  state      transitions, attempt counters, stop switch                            │
-│  gate       Talos: risk class + checks + verdicts → decision                     │
-│  verdict    parse agent outputs (VERDICT lines, acceptance checklists)            │
-│  budget     runs per day/issue, usage accounting                                   │
-│  notify     Hermes: Telegram                                                       │
-│  prompts    render agent instructions from .github/agents/*.md + context           │
-│  config     hephaistos.yml, risk.yml                                               │
-└──────────────┬────────────────────────────┬──────────────────────────┬───────────┘
-               │ ports (interfaces)         │                          │
-     ┌─────────▼─────────┐       ┌──────────▼──────────┐     ┌─────────▼──────────┐
-     │ ForgeStore        │       │ AgentRunner         │     │ Notifier           │
-     │ GitHub API:       │       │ A: claude-code-     │     │ Telegram           │
-     │ issues, labels,   │       │    action@v1        │     │ (later: others)    │
-     │ PRs, checks       │       │ B: Claude Code      │     └────────────────────┘
-     └───────────────────┘       │    headless (CLI)   │
-                                 └─────────────────────┘
-```
+| Component | Responsibility |
+|---|---|
+| **poller** | Every 1-2 minutes reads changes from GitHub (issues, labels, comments, PRs, reviews, check runs) for the configured repos and turns them into events. Polling instead of webhooks: no public endpoint needed, works behind any network |
+| **intake** | Telegram commands and the web form create issues and control runs (`/stop`, `/weiter`) |
+| **event queue** | Events and jobs in Postgres (`SKIP LOCKED`); survives restarts; deduplicates |
+| **scheduler** | Decides the next job per issue from the state machine; applies priorities (bugs before features, fixes before new work) and the usage budget |
+| **worker** | Runs one job at a time (configurable): prepares an agent sandbox, renders the role's instructions, runs the agent, collects its output, applies the transition |
+| **agent sandbox** | Disposable container per job, see [Agent sandbox](#agent-sandbox) |
+| **core** | Pure logic: `state` (transitions, counters, stop), `gate` (Talos), `risk`, `verdict` (parse agent outputs), `budget`, `prompts` |
+| **notify (Hermes)** | Telegram messages via the owner's bot |
+| **web UI** | Status of all runs, queue, budget, history; "new idea" form; reachable only via Tailscale |
 
 ### Ports
 
-The core talks to the outside only through small interfaces, so each side can be swapped:
+The core talks to the outside only through small interfaces, so it is testable with fakes and
+integrations can be swapped:
 
-| Port | Responsibility | Implementations |
+| Port | Responsibility | Implementation |
 |---|---|---|
-| `ForgeStore` | read/write issues, labels, comments, PRs, check results; merge | GitHub REST/GraphQL (only one planned) |
-| `AgentRunner` | run a role with a prompt, a working directory and a tool allowlist; return its output | A: inside Actions via `anthropics/claude-code-action@v1`; B: `claude -p` (headless) in a container |
-| `Notifier` | send short messages | Telegram (reuses the owner's bot) |
-| `Clock`, `Budget` | time and usage limits | real / fake for tests |
-
-The core contains no GitHub Actions specifics and no network code outside the adapters, so
-it is unit-testable with fakes.
+| `ForgeStore` | read changes; write labels, comments, branches, PRs; merge | GitHub REST/GraphQL with a GitHub App installation token |
+| `AgentRunner` | run a role with instructions, a checkout and a tool allowlist; return output and usage | Docker container with Claude Code in headless mode (`claude -p`), authenticated with the subscription token |
+| `Notifier` | short messages | Telegram |
+| `Clock`, `Budget` | time and limits | real / fakes in tests |
 
 ### Data
 
-No separate database. Everything that matters is in GitHub:
-
 | What | Where |
 |---|---|
-| state | `forge:*` labels |
+| run state | `forge:*` labels on GitHub (source of truth) |
 | spec, criteria, plan | issue comment by Daidalos (marked with a hidden HTML tag for parsing) |
 | code, tests, docs | PR on branch `auto/<issue>-<slug>` |
 | verdicts and evidence | PR reviews/comments by Argos |
 | gate decisions | PR comment by Talos with reasons |
-| run logs | workflow runs (Mode A) / orchestrator log (Mode B) |
+| queue, job history, usage, agent transcripts | orchestrator's Postgres (operational data; can be rebuilt from GitHub except history) |
 
-## Orchestration modes
+If the server is off, nothing is lost: runs pause and continue from the labels when it is
+back.
 
-### Mode A: GitHub-native (first)
+### Why GitHub Actions stays the referee
 
-Each stage is a workflow triggered by a GitHub event; the core decides what happens next.
+The orchestrator and its agents write the code; the checks that decide whether it is
+correct must run somewhere the agents cannot change. Required checks on `main` (ruff, types,
+tests, E2E, security) run in GitHub Actions on every push to an `auto/*` branch, and branch
+protection makes them mandatory for every merge, including the orchestrator's.
 
-| Workflow | Trigger | Runs |
-|---|---|---|
-| `forge-spec.yml` | issue labeled `auto` (by the owner) | Daidalos |
-| `forge-build.yml` | label `forge:spec-ready` / `forge:fixing` | Hephaistos |
-| `ci.yml`, `e2e.yml`, `security.yml` | pull request | deterministic checks |
-| `forge-review.yml` | CI completed successfully on an `auto/*` PR | Argos |
-| `forge-gate.yml` | review submitted / checks completed | Talos |
-| `release.yml` | merge to `main` with releasable commits | release |
-| `nightly.yml` | schedule | mutation tests, live smoke tests |
+## Agent sandbox
 
-Pros: no server, logs in GitHub, works today. Limits: job time limits, event chaining
-pitfalls (see below), no global queue across repos.
+Each agent job runs in a fresh container that is removed afterwards:
 
-### Mode B: orchestrator service (later)
-
-A small Python service on the home server, using the same core:
-
-```
-GitHub webhooks / polling ──▶ event queue (Postgres) ──▶ scheduler ──▶ workers
-                                                             │            │
-                                         budget & priorities ┘            ├─ AgentRunner B:
-                                                                          │  container with repo
-                                                                          │  checkout + claude -p
-                                                                          └─ results → ForgeStore
-```
-
-Adds: a global queue and priorities (e.g. bugs before features), longer agent runs, runs
-across several repos (olymp, APOLLO), a status page, and agents that can use the server's
-local services in staging. Deterministic CI stays in GitHub Actions in both modes; Mode B
-replaces only the conductor and the agent runner.
-
-Switching from A to B per stage is possible because state lives in GitHub and transitions
-live in the core: a stage handled by the orchestrator simply stops being handled by its
-workflow.
+- **Contents:** a checkout of the branch, the repo's toolchain (uv, Python, Postgres
+  service for tests), Claude Code; nothing else.
+- **Credentials:** the Claude subscription token and, for the implementer only, a
+  short-lived GitHub App token limited to the repo and to `contents`/`pull-requests` (never
+  `workflows`, never admin). No athena, Telegram or server secrets.
+- **Isolation:** own Docker network, no Docker socket, no access to other containers or the
+  host filesystem except the job directory; CPU/memory/time limits; outbound network limited
+  to what the job needs (GitHub, package registries, Anthropic).
+- **Tools:** per-role allowlist passed to Claude Code (e.g. Argos may read and run tests but
+  not edit files).
+- **Transcript:** the full agent transcript is stored with the job for later inspection.
 
 ## Agent contracts
 
@@ -294,50 +305,59 @@ Malformed output counts as `changes-requested`.
 `hephaistos.yml` (planned):
 
 ```yaml
+repos: [rayzerlukas/olymp]  # later more, e.g. APOLLO
+poll_interval_seconds: 90
 trigger_label: auto
 owner_only: true            # only issues/comments by the repo owner start runs
+auto_issues_from_alerts: [bug]   # alert issues that may start a run automatically
 limits:
   fix_rounds: 3
   runs_per_day: 6
   runs_per_issue: 10
-  concurrent_issues: 1
+  concurrent_jobs: 1
+  job_timeout_minutes: 60
 gate:
   diff_coverage_min: 90
   require_argos_for: [medium, high]
 notify:
-  telegram: true            # needs secrets TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID
+  telegram: true
 agents:
   model: default            # model selection via claude_args; subscription limits apply
 ```
 
 Risk rules live in `.github/risk.yml` (see [Risk classes](#risk-classes-and-the-gate)).
+Secrets (GitHub App key, Claude token, Telegram token) live in the orchestrator's env file on
+the server, never in the repo.
 
 ## Security and guardrails
 
-- **Triggers:** only issues, labels and comments by the repository owner start agent runs
-  (checked in every workflow and in the core). Content from documents, ILIAS, web pages or
+- **Triggers:** only issues, labels and comments by the repository owner (and the
+  orchestrator's own alert issues) start agent runs. Content from documents, ILIAS, web pages or
   other users is data, never instructions.
 - **Least privilege:** each role has its own token permissions and tool allowlist.
   Reviewers cannot write; the implementer cannot touch `main`, `.github/` or secrets.
-- **Pipeline is immutable for agents:** pushes changing `.github/workflows/**` are rejected
-  by GitHub without the `workflows` permission, which agents never get; other forbidden
-  paths are enforced by Talos.
+- **Pipeline is immutable for agents:** the GitHub App has no `workflows` permission, so
+  pushes changing `.github/workflows/**` are rejected by GitHub; other forbidden paths
+  (agents' instructions, risk rules, the orchestrator itself) are enforced by Talos.
+- **No inbound exposure:** the orchestrator polls GitHub and uses Telegram long polling;
+  its web UI is reachable only via Tailscale.
+- **Sandboxed agents:** see [Agent sandbox](#agent-sandbox).
 - **Branch protection:** `main` requires PRs, the required checks and linear history; no
   force pushes. Auto-merge is only enabled by Talos.
-- **Event chaining pitfall:** pushes made with the default `GITHUB_TOKEN` do not trigger
-  other workflows. Agents push with the Claude GitHub App token (or a dedicated app token)
-  so CI runs on their commits. Must be verified during implementation.
+- **GitHub identity:** a dedicated GitHub App (installed only on the configured repos) with
+  minimal permissions. Its pushes trigger CI normally, unlike the default `GITHUB_TOKEN`.
 - **Limits and stop switch:** fix rounds, runs per day and per issue are capped; label
-  `stop` (or `forge:stopped`) halts everything for that issue; disabling the workflows halts
-  the whole pipeline.
+  `stop` / `forge:stopped` or Telegram `/stop <nr>` halts an issue; `/stop all` or stopping
+  the container halts the whole pipeline.
 - **Secrets:** agents never receive ILIAS, Telegram or connector secrets. End-to-end tests
   use fakes; live smoke tests run in a separate, non-agent workflow.
-- **Audit:** every decision is a comment or a workflow log; nothing happens outside PRs.
+- **Audit:** every decision is a GitHub comment, every agent run has a stored transcript;
+  nothing reaches `main` outside PRs.
 
 ## Usage budget
 
-Agents run on the owner's subscription (`CLAUDE_CODE_OAUTH_TOKEN` from `claude setup-token`),
-so they share its usage limits with the Claude apps. The budget module enforces the daily
+Agents run on the owner's subscription (token from `claude setup-token`), so they share its
+usage limits with the Claude apps. The budget module enforces the daily
 and per-issue limits from `hephaistos.yml` and pauses (label `forge:needs-human`, Hermes
 message) instead of exhausting the subscription. Deterministic checks cost nothing.
 
@@ -345,30 +365,29 @@ message) instead of exhausting the subscription. Deterministic checks cost nothi
 
 - **Hermes messages:** needs human (with reason and link), stuck (limits reached), merged,
   released, deployed, failed in production, nightly checks failed.
-- **Per-issue timeline:** the issue and PR history *is* the run log.
-- **Metrics (later, Mode B):** lead time per stage, fix rounds, auto-merge rate, findings per
-  reviewer, escaped bugs (issues created by production alerts).
+- **Per-issue timeline:** the issue and PR history, plus job history and transcripts in the
+  web UI.
+- **Metrics:** lead time per stage, fix rounds, auto-merge rate, findings per reviewer,
+  usage per run, escaped bugs (issues created by production alerts).
 
 ## Planned layout
 
 ```
 olymp/
-├── hephaistos/                     # workspace member (Python): the core
+├── hephaistos/                     # workspace member (Python), deployed on the server
 │   ├── README.md                   # this document
 │   ├── pyproject.toml
+│   ├── Dockerfile                  # orchestrator image
+│   ├── sandbox/Dockerfile          # agent sandbox image (toolchain + Claude Code)
 │   ├── src/hephaistos/
-│   │   ├── state.py                # state machine, counters, stop switch
-│   │   ├── gate.py                 # Talos
-│   │   ├── risk.py                 # path rules → risk class
-│   │   ├── verdict.py              # parse agent outputs
-│   │   ├── budget.py               # usage limits
-│   │   ├── notify.py               # Hermes
-│   │   ├── prompts.py              # render .github/agents/*.md
+│   │   ├── core/                   # state.py, gate.py, risk.py, verdict.py, budget.py, prompts.py
 │   │   ├── ports.py                # ForgeStore, AgentRunner, Notifier interfaces
-│   │   ├── adapters/github.py      # ForgeStore via GitHub API
-│   │   ├── adapters/claude_cli.py  # AgentRunner B (headless Claude Code)
-│   │   ├── cli.py                  # `python -m hephaistos gate|transition|notify ...`
-│   │   └── orchestrator/           # Mode B service (later)
+│   │   ├── adapters/github.py      # ForgeStore (GitHub App)
+│   │   ├── adapters/sandbox.py     # AgentRunner (Docker + headless Claude Code)
+│   │   ├── adapters/telegram.py    # Notifier + intake commands
+│   │   ├── poller.py, queue.py, scheduler.py, worker.py
+│   │   ├── web/                    # status page
+│   │   └── db/                     # models + migrations (queue, jobs, usage)
 │   └── tests/
 ├── hephaistos.yml                  # pipeline configuration
 └── .github/
@@ -376,7 +395,7 @@ olymp/
     │                               # argos-acceptance.md, argos-attack.md
     ├── risk.yml
     ├── ISSUE_TEMPLATE/feature.yml, bug.yml
-    └── workflows/                  # forge-*.yml + ci/e2e/security/nightly/release
+    └── workflows/                  # ci, e2e, security, nightly, release (referee only)
 ```
 
 ## Roadmap
@@ -386,20 +405,22 @@ Each phase is useful on its own; later phases build on earlier ones.
 | Phase | Scope | Done when |
 |---|---|---|
 | 0 | This design | merged |
-| 1 | Deterministic validation (layer A): type checking, diff coverage, property tests, migration test, E2E with docker compose, docs check, security scans | all are required checks on `main`; the two bugs found in the first local test (nested data dir, empty env values) would have been caught |
-| 2 | Core library skeleton: `risk`, `gate`, `verdict`, `state`, `notify` with tests; `risk.yml`; Talos as a PR check (report only) | Talos comments the risk class and decision on every PR |
-| 3 | Argos on every PR (review + acceptance), report only | verdicts appear on PRs; quality evaluated on a few real PRs |
-| 4 | Daidalos and Hephaistos: issue → spec → PR, with fix loops and limits | a small issue labeled `auto` ends as a green PR without manual steps |
-| 5 | Talos enforces: auto-merge for allowed classes, `needs-human` otherwise; Hermes notifications | low-risk changes merge without the owner |
-| 6 | Release automation from commit types; staging, smoke tests, rollback on the server; nightly live checks | releases reach production automatically with rollback |
-| 7 | Mode B orchestrator on the server (if Mode A becomes limiting) | at least one stage runs through the orchestrator using the same core |
+| 1 | Referee: deterministic checks in GitHub Actions (types, diff coverage, property tests, migration test, E2E with docker compose, docs check, security scans) as required checks | the two bugs from the first local test (nested data dir, empty env values) would have been caught |
+| 2 | Core library: `state`, `gate`/`risk`, `verdict`, `budget`, `prompts`, ports and fakes, fully tested; `risk.yml` | the whole flow runs in tests against fake GitHub and fake agents |
+| 3 | Orchestrator skeleton on the server: GitHub App, poller, queue, scheduler, worker, Telegram notifications and `/status`; agent sandbox image | a labeled issue moves through states with a stub agent; Telegram reports it |
+| 4 | Argos (review + acceptance) on PRs, report only | verdicts with evidence appear on real PRs; quality evaluated |
+| 5 | Daidalos + Hephaistos: issue → spec → PR, fix loops, limits; `/idee` intake | a small issue ends as a green PR without manual steps |
+| 6 | Talos enforces auto-merge per risk class; web UI | low-risk changes merge without the owner |
+| 7 | Release automation, staging/smoke/rollback on the server, nightly live checks, alert issues | changes reach production automatically with rollback |
 
 ## Open questions
 
-- Exact behaviour of `claude-code-action` with the subscription token in long agent runs
-  (limits, timeouts) — evaluate in phase 3.
-- Pushing with the Claude GitHub App token vs. a dedicated GitHub App for reliable event
-  chaining — decide in phase 4.
+- Headless Claude Code with the subscription token in a container: authentication, usage
+  limits and long runs — verify in phase 3.
+- Sandbox network policy on Umbrel (egress allowlist) and how Umbrel's app framework
+  handles the orchestrator starting sibling containers — evaluate in phase 3.
+- Server capacity (Intel N150, 16 GB): one agent job at a time plus E2E tests is expected to
+  fit; measure in phase 3.
 - Model choice per role (e.g. a stronger model for Argos attack) within subscription limits.
 - Recorded ILIAS fixtures: how to anonymise course pages reliably.
 - Whether release automation should infer the version bump from Conventional Commits or keep

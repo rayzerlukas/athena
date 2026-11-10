@@ -10,7 +10,7 @@ detailed guides per app.
 |---|---|
 | [`apollo/`](apollo/) | Stock watcher and news bot: watches my portfolio, analyses news and filings with Claude, checks investment theses, alerts via Telegram. |
 | [`athena/`](athena/) | Study tracker and source for Claude: crawls KIT ILIAS, makes lecture material searchable, exposes it to Claude as an MCP connector; Telegram bot for open assignments and submissions. |
-| [`hephaistos/`](hephaistos/) | Automated development pipeline (design only): issue → spec → implementation → independent validation → gated merge → release, with Claude agents on the subscription. |
+| [`hephaistos/`](hephaistos/) | Automated development pipeline (design only): an orchestrator on the home server takes ideas (issues, Telegram) through spec, implementation, independent validation, gated merge and release, with Claude agents on the subscription. |
 | [`shared/`](shared/) | Shared building blocks (`olymp_shared`): config, logging, later Telegram and Claude clients. |
 
 ## Layout

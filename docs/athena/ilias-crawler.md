@@ -69,6 +69,20 @@ The ILIAS page parser is tolerant on purpose (labels and dates in the visible te
 it is based on the documented ILIAS layout, not on recorded KIT pages. If deadlines are
 missing after a real crawl, the saved pages in `.pferd-pages/` show what ILIAS delivered.
 
+## Own submissions
+
+Files you uploaded to an ILIAS exercise are downloaded into its submission folder
+(`…/Submission/Blatt01_Tut13.pdf`; also recognised: `Abgabe(n)/`, `Meine Abgaben/`).
+After each crawl:
+
+- a submission that belongs to a sheet (its name or folder gives the number) marks that
+  sheet as **submitted** (event `sheet_submitted`, source `crawler`). It is never set back
+  to "not submitted" automatically; `/abgabe` stays for points and for submissions outside
+  ILIAS,
+- submissions without a recognisable sheet number are reported in the log,
+- submissions are not course material: search leaves them out unless asked
+  (`include_submissions`), and they are never used to find a sheet's deadline.
+
 ## KIT 2FA (TOTP)
 
 athena needs the **secret** of an authenticator token, not a one-time code. Recommended:

@@ -9,7 +9,7 @@ pay-per-token API, whereas questions about the material go through the
 | Command | Does |
 |---|---|
 | `/offen` | Per module the **next** open exercise sheet (earliest deadline; without a known deadline the newest), with "(+N weitere)" if more are open; the next expected sheet per module from the [sheet rhythm](semester-files.md#sheet-rhythm-sheets); exam registration deadlines and exams within 14 days |
-| `/abgabe <modul> <nr> [punkte]` | Mark a sheet as submitted, optionally with points: `/abgabe os 5`, `/abgabe os 5 18`, `/abgabe os 5 17,5/20`. Works for sheets athena hasn't seen yet. Rejects sheet numbers below 1, negative points and more points than the maximum |
+| `/abgabe <modul> <nr> [punkte]` | Sheets with an own submission in ILIAS are marked as submitted automatically ([own submissions](ilias-crawler.md#own-submissions)); `/abgabe` is for points and for submissions outside ILIAS. Marks a sheet as submitted, optionally with points: `/abgabe os 5`, `/abgabe os 5 18`, `/abgabe os 5 17,5/20`. Works for sheets athena hasn't seen yet. Rejects sheet numbers below 1, negative points and more points than the maximum |
 | `/semester` | Per module: sheets submitted / known, points so far and the admission threshold (✅ / ⚠️) |
 | `/hilfe`, `/start` | Help |
 

@@ -151,6 +151,7 @@ def build_server(
         module: str | None = None,
         semester: str | None = None,
         limit: int = 10,
+        include_submissions: bool = False,
     ) -> list[SearchResult]:
         """Full-text search over all course documents, ranked by relevance.
 
@@ -164,11 +165,18 @@ def build_server(
             module: Optional module id (e.g. "os") or part of the module name.
             semester: Optional semester id (e.g. "ws25").
             limit: Maximum number of hits (1-50).
+            include_submissions: Also search the user's own uploaded submissions
+                (left out by default, they are not course material).
         """
         async with sessions() as session:
             await _check_filters(session, module, semester, by_name=True)
             hits = await search(
-                session, query, module=module, semester=semester, limit=max(1, min(limit, 50))
+                session,
+                query,
+                module=module,
+                semester=semester,
+                limit=max(1, min(limit, 50)),
+                include_submissions=include_submissions,
             )
         return [
             SearchResult(

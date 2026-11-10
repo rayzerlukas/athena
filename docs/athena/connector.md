@@ -10,7 +10,7 @@ All tools are read-only (`readOnlyHint`).
 
 | Tool | Arguments | Returns |
 |---|---|---|
-| `search_documents` | `query`, `module?`, `semester?`, `limit?` (1-50, default 10) | Ranked page hits: `file_id`, `path`, `page`, `page_count`, `module`, `snippet`, `other_pages` (further matching pages of the same file); see [ranking](search.md#ranking) |
+| `search_documents` | `query`, `module?`, `semester?`, `limit?` (1-50, default 10), `include_submissions?` (own uploads, default no) | Ranked page hits: `file_id`, `path`, `page`, `page_count`, `module`, `snippet`, `other_pages` (further matching pages of the same file); see [ranking](search.md#ranking) |
 | `read_document` | `file_id`, `first_page?` (default 1), `last_page?` | Page texts, at most `ATHENA_MCP_MAX_PAGES` per call, plus a `note` telling Claude how to continue |
 | `list_modules` | `semester?` | Modules with ECTS, number of files and open exercise sheets |
 | `list_files` | `module`, `semester?`, `path_contains?` | Documents of a module (newest first) with `file_id`, page count, sheet number |

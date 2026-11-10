@@ -27,6 +27,11 @@ After indexing, every new or changed file is processed (`athena/extract.py`):
 
 ## Search
 
+Own submissions (files in ILIAS submission folders, see
+[ilias-crawler.md](ilias-crawler.md#own-submissions)) are left out unless
+`include_submissions` is set.
+
+
 Postgres full-text search on a generated `tsvector` column with a GIN index. The vector
 combines **German and English** stemming because the material mixes both languages:
 

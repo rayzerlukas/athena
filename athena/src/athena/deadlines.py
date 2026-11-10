@@ -23,6 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from athena.db.models import DocumentPage, Event, File, Item, ItemKind, Module, Source
 from athena.indexer import is_solution, sheet_number
+from athena.submissions import is_submission
 
 if TYPE_CHECKING:
     from athena.ilias.exercises import ExerciseDeadline
@@ -140,7 +141,6 @@ def deadline_from_text(
 
 # --- applying deadlines to sheet items -------------------------------------------------
 
-_SUBMISSION_FOLDER = re.compile(r"^(?:submissions?|abgaben?|meine\s+abgaben?)$", re.IGNORECASE)
 TEXT_PAGES = 2
 """Pages of a sheet searched for its deadline (it is announced at the top)."""
 
@@ -152,11 +152,6 @@ class DeadlineReport:
     changed: list[str] = field(default_factory=list)
     unmatched: list[str] = field(default_factory=list)
     """ILIAS assignments whose title names no sheet number."""
-
-
-def is_submission(path: str) -> bool:
-    """Own uploads (ILIAS submission folders), not material of the course."""
-    return any(_SUBMISSION_FOLDER.match(part.strip()) for part in path.split("/")[:-1])
 
 
 async def _update(

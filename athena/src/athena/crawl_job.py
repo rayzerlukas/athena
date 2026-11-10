@@ -15,6 +15,7 @@ from athena.ilias.crawl import crawl_targets, run_pferd
 from athena.ilias.exercises import read_exercise_deadlines
 from athena.indexer import IndexReport, index_files
 from athena.semester import load_semesters
+from athena.submissions import apply_submissions
 from athena.sync import apply_sheet_schedules
 
 log = get_logger("athena.crawl")
@@ -57,6 +58,7 @@ async def crawl_once(
             report = await index_files(session, settings.data_dir)
             extracted = await extract_pending(session, settings.data_dir)
             deadlines = await apply_deadlines(session, exercises, crawler_modules, tz)
+            submissions = await apply_submissions(session)
             await apply_sheet_schedules(session, semesters, tz)
     finally:
         await engine.dispose()
@@ -75,6 +77,10 @@ async def crawl_once(
         log.warning("directory does not match a module in the semester YAML", dir=d)
     log_extract_report(extracted)
     log_deadline_report(deadlines)
+    for sheet in submissions.marked:
+        log.info("sheet submitted (found own submission)", sheet=sheet)
+    for path in submissions.unmatched:
+        log.warning("own submission without a sheet number", path=path)
     return CrawlResult(index=report, download_ok=download_ok)
 
 

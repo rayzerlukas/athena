@@ -4,7 +4,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 from athena.db.models import Event, Item, ItemKind
-from athena.deadlines import apply_deadlines, deadline_from_text, is_submission
+from athena.deadlines import apply_deadlines, deadline_from_text
 from athena.extract import extract_pending
 from athena.ilias.exercises import (
     DUMP_DIR,
@@ -55,12 +55,6 @@ def test_year_is_inferred_after_the_release():
 def test_default_time_is_configurable():
     when = deadline_from_text("Abgabe bis 20.11.", TZ, REF, default_time=dt.time(12, 0))
     assert when == at(2026, 11, 20, 12, 0)
-
-
-def test_is_submission():
-    assert is_submission("os/Übung/Submission/Blatt01_Tut13.pdf")
-    assert is_submission("tgi/Abgaben/blatt1.pdf")
-    assert not is_submission("os/Übungsblätter/Blatt01.pdf")
 
 
 LIST_PAGE = """

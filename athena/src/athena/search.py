@@ -27,6 +27,7 @@ from sqlalchemy import Select, func, literal_column, or_, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from athena.db.models import DocumentPage, File, Item, ItemKind, Module
+from athena.submissions import SUBMISSION_PATH_SQL
 
 
 @dataclass(frozen=True)
@@ -116,7 +117,11 @@ class _Candidate:
     other_pages: list[int] = field(default_factory=list)
 
 
-def _filtered(stmt: Select, module: str | None, semester: str | None) -> Select:
+def _filtered(
+    stmt: Select, module: str | None, semester: str | None, include_submissions: bool = False
+) -> Select:
+    if not include_submissions:  # own uploads are not course material
+        stmt = stmt.where(File.path.op("!~*")(SUBMISSION_PATH_SQL))
     if module:
         stmt = stmt.where(or_(Module.key == module, Module.name.ilike(f"%{module}%")))
     if semester:
@@ -150,6 +155,7 @@ async def _candidates(
     module: str | None,
     semester: str | None,
     file_ids: list[int] | None = None,
+    include_submissions: bool = False,
 ) -> list[_Candidate]:
     rank = func.ts_rank_cd(DocumentPage.search, tsq)
     stmt = (
@@ -160,7 +166,7 @@ async def _candidates(
     )
     if file_ids is not None:
         stmt = stmt.where(DocumentPage.file_id.in_(file_ids))
-    rows = (await session.execute(_filtered(stmt, module, semester))).all()
+    rows = (await session.execute(_filtered(stmt, module, semester, include_submissions))).all()
     return [_Candidate(*row[:9], score=score(row[9], row[1], row[3])) for row in rows]
 
 
@@ -236,6 +242,7 @@ async def _sheet_search(
     semester: str | None,
     limit: int,
     per_file: int,
+    include_submissions: bool = False,
 ) -> list[SearchHit]:
     """Search within the files of exercise sheet `number`; without terms: their first pages."""
     stmt = (
@@ -244,12 +251,14 @@ async def _sheet_search(
         .join(Module, Module.id == Item.module_id)
         .where(Item.kind == ItemKind.EXERCISE_SHEET, Item.number == number)
     )
-    file_ids = list((await session.scalars(_filtered(stmt, module, semester))).all())
+    file_ids = list(
+        (await session.scalars(_filtered(stmt, module, semester, include_submissions))).all()
+    )
     if not file_ids:
         return []
     if rest:
         tsq = _tsquery(rest)
-        found = await _candidates(session, tsq, module, semester, file_ids)
+        found = await _candidates(session, tsq, module, semester, file_ids, include_submissions)
         if found:
             return await _hits(session, fold(found, limit, per_file), tsq)
 
@@ -257,6 +266,7 @@ async def _sheet_search(
         _pages_select().where(DocumentPage.file_id.in_(file_ids), DocumentPage.page == 1),
         module,
         semester,
+        include_submissions,
     ).order_by(Module.semester_id.desc(), File.path)
     rows = (await session.execute(first_pages)).all()
     candidates = [_Candidate(*row, score=1.0) for row in rows]
@@ -270,18 +280,27 @@ async def search(
     semester: str | None = None,
     limit: int = 10,
     per_file: int = 2,
+    include_submissions: bool = False,
 ) -> list[SearchHit]:
-    """Ranked page hits for `query`; see the module docstring for the ranking rules."""
+    """Ranked page hits for `query`; see the module docstring for the ranking rules.
+
+    Own submissions (files in ILIAS submission folders) are left out unless
+    `include_submissions`.
+    """
     query = query.strip()
     if not query:
         return []
     if (ref := sheet_reference(query)) is not None:
         number, rest = ref
-        hits = await _sheet_search(session, number, rest, module, semester, limit, per_file)
+        hits = await _sheet_search(
+            session, number, rest, module, semester, limit, per_file, include_submissions
+        )
         if hits:
             return hits
     tsq = _tsquery(query)
-    candidates = await _candidates(session, tsq, module, semester)
+    candidates = await _candidates(
+        session, tsq, module, semester, include_submissions=include_submissions
+    )
     return await _hits(session, fold(candidates, limit, max(per_file, 1)), tsq)
 
 

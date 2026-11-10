@@ -29,3 +29,14 @@ def test_app_version(monkeypatch):
     assert app_version() == "dev"
     monkeypatch.setenv("APP_VERSION", "1.2.3")
     assert app_version() == "1.2.3"
+
+
+def test_load_reads_extra_env_file(monkeypatch, tmp_path):
+    env_file = tmp_path / "demo.env"
+    env_file.write_text("DEMO_NAME=from-file\nDEMO_LOG_LEVEL=WARNING\n")
+    monkeypatch.chdir(tmp_path)  # no .env here
+    monkeypatch.setenv("DEMO_ENV_FILE", str(env_file))
+    monkeypatch.setenv("DEMO_LOG_LEVEL", "DEBUG")  # real env vars win over files
+    settings = DemoSettings.load()
+    assert settings.name == "from-file"
+    assert settings.log_level == "DEBUG"

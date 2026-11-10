@@ -1,8 +1,14 @@
 """Base settings that every olymp app extends.
 
-Values come from environment variables or a local `.env` file. Each app
-defines its own subclass with an `env_prefix` (e.g. `APOLLO_`).
+Values come from environment variables, a local `.env` file and, on the
+server, an optional env file named by `<PREFIX>ENV_FILE` (e.g.
+`ATHENA_ENV_FILE=/data/config/athena.env`). Real environment variables win
+over files. Each app defines its own subclass with an `env_prefix`.
 """
+
+import os
+from pathlib import Path
+from typing import Self
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -16,3 +22,11 @@ class BaseAppSettings(BaseSettings):
 
     healthcheck_url: str | None = None
     """Optional ping URL (e.g. healthchecks.io) to signal the app is alive."""
+
+    @classmethod
+    def load(cls) -> Self:
+        """Instantiate settings, also reading the env file named by `<PREFIX>ENV_FILE`."""
+        prefix = cls.model_config.get("env_prefix", "")
+        extra = os.environ.get(f"{prefix}ENV_FILE")
+        files: tuple[Path, ...] = (Path(".env"),) + ((Path(extra),) if extra else ())
+        return cls(_env_file=files)

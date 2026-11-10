@@ -1,0 +1,108 @@
+import pyotp
+import pytest
+from athena.config import Settings
+from athena.ilias.auth import CredentialsAuthenticator, TotpAuthenticator
+from athena.ilias.crawl import (
+    CREDENTIALS_TYPE,
+    TOTP_TYPE,
+    build_config,
+    crawl_targets,
+    register_authenticators,
+)
+from athena.semester import Semester
+from PFERD.auth import AUTHENTICATORS, AuthError
+from PFERD.config import Config
+from PFERD.pferd import Pferd
+
+SECRET = pyotp.random_base32()
+
+
+def make_settings(tmp_path, **overrides) -> Settings:
+    values = {
+        "data_dir": tmp_path,
+        "ilias_username": "uabcd",
+        "ilias_password": "pw",
+        "ilias_totp_secret": SECRET,
+    } | overrides
+    return Settings(_env_file=None, **values)
+
+
+def semester() -> Semester:
+    return Semester.model_validate(
+        {
+            "id": "ws25",
+            "label": "WS25/26",
+            "start": "2025-10-13",
+            "end": "2026-02-13",
+            "modules": [
+                {"id": "os", "name": "Betriebssysteme", "ilias_ref": 111},
+                {"id": "la", "name": "Lineare Algebra", "ilias_ref": 222},
+                {"id": "seminar", "name": "Seminar"},  # no ILIAS course
+            ],
+        }
+    )
+
+
+async def test_totp_authenticator_returns_current_code():
+    auth = TotpAuthenticator("tfa", SECRET.lower())  # case and spaces are tolerated
+    assert await auth.password() == pyotp.TOTP(SECRET).now()
+    with pytest.raises(AuthError):
+        auth.invalidate_password()
+
+
+def test_totp_authenticator_rejects_invalid_secret():
+    with pytest.raises(AuthError, match="base32"):
+        TotpAuthenticator("tfa", "not a secret!")
+
+
+async def test_credentials_authenticator_never_prompts():
+    auth = CredentialsAuthenticator("auth", "uabcd", "pw")
+    assert await auth.credentials() == ("uabcd", "pw")
+    with pytest.raises(AuthError):
+        auth.invalidate_credentials()
+
+
+def test_crawl_targets_only_modules_with_ilias_ref(tmp_path):
+    targets = crawl_targets([semester()], tmp_path)
+    assert [(t.name, t.ilias_ref) for t in targets] == [("ws25-os", 111), ("ws25-la", 222)]
+    assert targets[0].output_dir == tmp_path / "ws25" / "os"
+    assert [t.module_id for t in crawl_targets([semester()], tmp_path, {"la"})] == ["la"]
+
+
+def test_build_config_is_headless_and_polite(tmp_path):
+    settings = make_settings(tmp_path)
+    parser = build_config(settings, crawl_targets([semester()], tmp_path))
+
+    os_section = parser["crawl:ws25-os"]
+    assert os_section["type"] == "kit-ilias-web"
+    assert os_section["target"] == "111"
+    assert os_section["tfa_auth"] == "auth:athena-tfa"
+    assert os_section["on_conflict"] == "no-delete"  # never prompts
+    assert os_section["videos"] == "no"
+    assert parser["auth:athena"]["type"] == CREDENTIALS_TYPE
+    assert parser[parser.default_section]["check_for_updates"] == "no"
+
+
+def test_build_config_without_totp(tmp_path):
+    settings = make_settings(tmp_path, ilias_totp_secret=None)
+    parser = build_config(settings, crawl_targets([semester()], tmp_path))
+    assert "auth:athena-tfa" not in parser
+    assert "tfa_auth" not in parser["crawl:ws25-os"]
+
+
+async def test_pferd_loads_our_config_and_authenticators(tmp_path):
+    settings = make_settings(tmp_path)
+    targets = crawl_targets([semester()], tmp_path)
+    register_authenticators(settings)
+    assert {CREDENTIALS_TYPE, TOTP_TYPE} <= AUTHENTICATORS.keys()
+
+    pferd = Pferd(Config(build_config(settings, targets)), None, None)
+    pferd._load_authenticators()  # what pferd.run() does first, without network access
+    pferd._load_crawlers()
+    assert set(pferd._crawlers) == {"crawl:ws25-os", "crawl:ws25-la"}
+    assert await pferd._authenticators["auth:athena-tfa"].password() == pyotp.TOTP(SECRET).now()
+
+
+def test_register_requires_credentials(tmp_path):
+    with pytest.raises(RuntimeError, match="credentials missing"):
+        register_authenticators(make_settings(tmp_path, ilias_password=None))

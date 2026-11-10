@@ -1,6 +1,7 @@
 from pathlib import Path
 
 from olymp_shared.config import BaseAppSettings
+from pydantic import SecretStr
 from pydantic_settings import SettingsConfigDict
 
 
@@ -12,5 +13,23 @@ class Settings(BaseAppSettings):
     semesters_dir: Path = Path("/config/semesters")
     """Directory with semester definitions (`*.yaml`, files starting with `_` are ignored)."""
 
+    data_dir: Path = Path("/data/files")
+    """Where downloaded documents are stored."""
+
     timezone: str = "Europe/Berlin"
     """Timezone used to interpret times in the semester YAML files."""
+
+    # --- ILIAS (KIT) ---
+    ilias_username: str | None = None
+    """KIT account, e.g. "uxxxx"."""
+    ilias_password: SecretStr | None = None
+    ilias_totp_secret: SecretStr | None = None
+    """Base32 secret of an authenticator (TOTP) token, not a 6-digit code."""
+    crawl_interval_minutes: int = 180
+    """How often the worker crawls ILIAS. 0 disables crawling in `run`."""
+    crawl_videos: bool = False
+    """Also download lecture videos (large!)."""
+
+    @property
+    def ilias_configured(self) -> bool:
+        return bool(self.ilias_username and self.ilias_password)

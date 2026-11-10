@@ -33,6 +33,7 @@ Named after the smith of the gods who forged their tools. Its roles:
 - [Architecture](#architecture)
 - [Agent sandbox](#agent-sandbox)
 - [Agent contracts](#agent-contracts)
+- [Multiple repositories](#multiple-repositories)
 - [Configuration](#configuration)
 - [Security and guardrails](#security-and-guardrails)
 - [Usage budget](#usage-budget)
@@ -289,9 +290,86 @@ results).
 Outputs are machine-readable lines inside human-readable comments, parsed by `verdict.py`.
 Malformed output counts as `changes-requested`.
 
+## Multiple repositories
+
+hephaistos is not specific to olymp. One orchestrator serves any number of repositories;
+olymp is just the first. What is generic and what each repository brings:
+
+| Generic (in hephaistos) | Per repository |
+|---|---|
+| state machine, Talos gate, verdict parsing, budget | `.hephaistos.yml`: enabled, triggers, limits, merge policy |
+| poller, queue, scheduler, worker, sandbox runner | `.hephaistos/risk.yml`: path rules → risk classes |
+| base instructions for Daidalos, Hephaistos, Argos | optional additions in `.hephaistos/agents/*.md` (project conventions; `CLAUDE.md` is read anyway) |
+| Telegram notifications, web UI | **required checks** in its own CI (the referee) |
+| GitHub App (one app, installed per repository) | **sandbox image**: from `.devcontainer/devcontainer.json`, or an image named in `.hephaistos.yml`, so Java, Node or LaTeX projects get their own toolchain |
+
+### Onboarding a repository
+
+1. Install the hephaistos GitHub App on the repository (only on that one).
+2. Add `.hephaistos.yml` (and optionally `risk.yml`, agent additions, a devcontainer).
+3. Make sure the repository has CI with tests; mark the checks as required on the default
+   branch.
+4. Add the repository to the orchestrator's list (`repos:` in the server config).
+
+The orchestrator validates the setup and reports problems on Telegram instead of running.
+
+### Rules that keep repositories apart
+
+- **Minimum checks:** auto-merge only if the repository has required status checks on its
+  default branch and at least the configured minimum (e.g. tests) ran green. A repository
+  without CI never gets past `forge:needs-human`.
+- **Isolation:** each job gets a sandbox and a GitHub token for exactly one repository; no
+  shared caches or workspaces between repositories.
+- **Budget:** one usage budget across all repositories with per-repository shares and
+  priorities (e.g. olymp before experiments).
+- **Who may trigger:** `owner_only: true` by default. Team repositories use an explicit
+  allowlist of GitHub users and **no auto-merge** (`merge: never`), so every change is a PR
+  for the team to review.
+
+### Repository config (`.hephaistos.yml`)
+
+```yaml
+enabled: true
+mode: personal            # personal | team
+triggers:
+  label: auto
+  allowed_users: []       # team mode: GitHub users allowed to start runs
+merge: risk-based         # risk-based | never
+required_checks: [lint-test, e2e]
+sandbox:
+  devcontainer: true      # use .devcontainer/devcontainer.json if present
+  image: null             # or an explicit image
+limits:
+  runs_per_day: 3
+```
+
+### Other forges
+
+Many university projects live on a university GitLab instead of GitHub. All forge access
+goes through the `ForgeStore` port, so a GitLab adapter can be added later (labels,
+merge requests, pipelines map closely). Not planned for the first phases.
+
+### Using it for university projects
+
+Technically the same as for olymp. Before enabling it, check per course:
+
+- **Exam rules:** graded work (exercise sheets, lab projects, theses) usually requires a
+  declaration of independent work, and courses may restrict AI tools. An automated pipeline
+  that writes graded solutions can violate these rules. Personal tools and ungraded
+  projects are usually unproblematic. When in doubt, ask the course.
+- **Team projects:** all members must agree; use `mode: team` (allowlist, no auto-merge).
+- **Course material:** sending course code or tasks to Claude must be allowed by the course.
+
+### Where hephaistos lives
+
+hephaistos will move into its **own repository** before implementation starts: it has its
+own lifecycle (versions, releases, orchestrator image) and serves several repositories, of
+which olymp is one. olymp then only keeps its `.hephaistos.yml`, risk rules and required
+checks. Until then this design stays here.
+
 ## Configuration
 
-`hephaistos.yml` (planned):
+Server-wide configuration of the orchestrator (planned; per-repository settings: see [Multiple repositories](#multiple-repositories)):
 
 ```yaml
 repos: [rayzerlukas/olymp]  # later more, e.g. APOLLO
@@ -412,6 +490,7 @@ Each phase is useful on its own; later phases build on earlier ones.
   limits and long runs — verify in phase 2.
 - Sandbox network policy on Umbrel (egress allowlist) and how Umbrel's app framework
   handles the orchestrator starting sibling containers — evaluate in phase 2.
+- GitLab adapter for university repositories: scope and API mapping.
 - Server capacity (Intel N150, 16 GB): one agent job at a time plus E2E tests is expected to
   fit; measure in phase 2.
 - Model choice per role (e.g. a stronger model for Argos attack) within subscription limits.

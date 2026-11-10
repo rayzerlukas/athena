@@ -2,6 +2,13 @@
 
 Short records of choices that shape the project. Newest first.
 
+### hephaistos serves many repositories and gets its own repository
+The pipeline is generic: repositories bring their own config, risk rules, required checks
+and sandbox image (devcontainer). One orchestrator serves all of them with isolated jobs
+and a shared budget. hephaistos moves into its own repository before implementation; olymp
+becomes one of its users. Team repositories run without auto-merge; use for graded
+university work only where course rules allow it.
+
 ### hephaistos: orchestrator on the home server, GitHub Actions as referee
 The automated pipeline runs as an orchestrator service on the Umbrel: it polls GitHub (no
 inbound exposure), queues jobs in Postgres, runs each agent in a disposable sandbox container

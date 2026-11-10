@@ -13,10 +13,17 @@ After indexing, every new or changed file is processed (`athena/extract.py`):
 - A file is re-extracted whenever its hash changes (`files.text_sha256` ≠ `files.sha256`).
 - Errors (broken or protected PDFs) are stored in `files.extraction_error`; the file is
   retried only after it changes.
+- The text is normalised: umlauts that older LaTeX PDFs store as a separate accent
+  (`f ¨ur`, `L ¨osung`, `ungl¨ucklich`) are recombined (`für`, `Lösung`, `unglücklich`),
+  then Unicode NFKC turns ligatures (`ﬁ`, `ﬂ`, `ﬀ`) and similar characters into plain
+  letters. Whether a gap before such an accent is part of the word (`f ¨ur`) or a word
+  boundary (`ist ¨uber`) is decided per page: if most accents on the page come with a
+  gap, the gap is dropped before lowercase umlauts.
 - Pages without text are kept empty so page numbers stay correct. Files without any
   text are reported in the log; these are usually scans. OCR is not implemented.
-- `python -m athena extract --force` re-extracts everything (e.g. after improving the
-  extractor).
+- `python -m athena extract --force` re-extracts everything. Run it once after an update
+  that improves the extractor (the release notes say so); otherwise only new or changed
+  files get the new text.
 
 ## Search
 

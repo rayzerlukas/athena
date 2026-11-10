@@ -1,5 +1,6 @@
 from zoneinfo import ZoneInfo
 
+import pytest
 from athena.db.models import DocumentPage, File
 from athena.extract import extract_pages, extract_pending
 from athena.indexer import index_files
@@ -19,6 +20,39 @@ def test_extract_text_file_strips_nul(tmp_path):
     path = tmp_path / "notes.md"
     path.write_text("# Notes\r\nline\x00 one   \r\n")
     assert extract_pages(path) == ["# Notes\nline one"]
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        # Real samples from older LaTeX PDFs (TGI/DT/GKI exams): accent as its own glyph.
+        ("f ¨ur die L ¨osung", "für die Lösung"),
+        ("ungl¨ucklich", "unglücklich"),
+        ("Pr ¨ufen Sie, ob m ¨oglich", "Prüfen Sie, ob möglich"),
+        # PDF without spurious gaps: a gap before the accent is a real word boundary.
+        ("Gr¨oße, Schl¨ussel und ist ¨uber", "Größe, Schlüssel und ist über"),
+        # With spurious gaps, an uppercase umlaut after a lowercase letter starts a word.
+        ("die ¨Ubung f ¨ur PR ¨UFUNG", "die Übung für PRÜFUNG"),
+        ("¨Ubungsblatt 3", "Übungsblatt 3"),
+        ("na¨\u0131ve Citro¨en", "naïve Citroën"),
+        # Ligatures and other compatibility characters.
+        ("auﬁg, ﬂach, Stoﬀ, eﬃzient", "aufig, flach, Stoff, effizient"),
+        ("Seite\u00a01", "Seite 1"),
+        # Precomposed and combining umlauts stay umlauts; a stray accent stays as it is.
+        ("Lo\u0308sung über", "Lösung über"),
+        ("x ¨ 3", "x ¨ 3"),
+    ],
+)
+def test_extract_normalizes_umlauts_and_ligatures(tmp_path, raw, expected):
+    path = tmp_path / "exam.txt"
+    path.write_text(raw)
+    assert extract_pages(path) == [expected]
+
+
+def test_extract_recombines_umlauts_in_pdf(tmp_path, pdf):
+    path = tmp_path / "klausur.pdf"
+    path.write_bytes(pdf(["Aufgabe 1: f ¨ur alle L ¨osungen gilt", "unver¨andert"]))
+    assert extract_pages(path) == ["Aufgabe 1: für alle Lösungen gilt", "unverändert"]
 
 
 async def setup(session, tmp_path, pdf):

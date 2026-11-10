@@ -126,9 +126,14 @@ downloaded into its own subfolder of the module, named after `folder` or the ref
     - { ref: 3456789, folder: RO }   # -> <data>/ws25/ti/RO/...
 ```
 
-A single `ilias_ref` keeps downloading directly into the module folder. Files already
-downloaded before switching to a list stay where they are (duplicates are shown once
-in search).
+A single `ilias_ref` keeps downloading directly into the module folder.
+
+**Switching an existing module to a list:** files downloaded before stay directly in the
+module folder (athena never deletes downloads) and are indexed in addition to the new
+copies in the course subfolders. Search shows identical files once, and sheets keep their
+numbers, but the old copies are clutter: every crawl logs them ("left over from before the
+module had several ILIAS courses"). Move them into the matching course folder or delete
+them once.
 
 Exercise sheets are numbered per module: if two courses both publish a "Blatt 1", they
 count as the same sheet. For courses with separate sheet series, keep two modules.

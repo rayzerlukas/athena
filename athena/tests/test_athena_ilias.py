@@ -153,3 +153,31 @@ def test_relative_data_dir_is_not_nested(tmp_path, monkeypatch):
     dump_dir = pferd._crawlers["crawl:ws25-os"]._dump_dir
     assert dump_dir.parent.parent == tmp_path.resolve() / "data" / ".pferd-pages"
     assert dump_dir.parent.name == "ws25-os"
+
+
+def test_stray_paths_after_switching_to_several_courses(tmp_path):
+    from athena.ilias.crawl import stray_paths
+
+    sem = Semester.model_validate(
+        {
+            "id": "ws25",
+            "label": "WS25/26",
+            "start": "2025-10-13",
+            "end": "2026-02-13",
+            "modules": [
+                {
+                    "id": "ti",
+                    "name": "TI",
+                    "ilias_ref": [{"ref": 1, "folder": "DT"}, {"ref": 2, "folder": "RO"}],
+                },
+                {"id": "os", "name": "OS", "ilias_ref": 3},
+            ],
+        }
+    )
+    ti = tmp_path / "ws25" / "ti"
+    for folder in ["DT", "RO", "Vorlesung", ".hidden"]:
+        (ti / folder).mkdir(parents=True)
+    (ti / "Blatt01.pdf").write_bytes(b"old")
+    (tmp_path / "ws25" / "os" / "Vorlesung").mkdir(parents=True)  # single course: fine
+
+    assert stray_paths([sem], tmp_path) == ["ws25/ti/Blatt01.pdf", "ws25/ti/Vorlesung"]

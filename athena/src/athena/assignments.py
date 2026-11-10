@@ -25,10 +25,15 @@ def exam_day(module: Module) -> dt.date | None:
 
     Such exams are stored at local midnight; this tells callers to show the day only.
     """
-    value = ((module.config or {}).get("exam") or {}).get("date")
-    if isinstance(value, str) and len(value) == len("2027-03-08"):
-        return dt.date.fromisoformat(value)
-    return None
+    raw = (module.config or {}).get("exam")
+    if not raw:
+        return None
+    try:
+        value = spec.Exam.model_validate(raw).date
+    except ValueError:
+        return None
+    # datetime is a subclass of date: only a plain date means "no time given"
+    return value if isinstance(value, dt.date) and not isinstance(value, dt.datetime) else None
 
 
 async def current_semester(session: AsyncSession, today: dt.date) -> Semester | None:

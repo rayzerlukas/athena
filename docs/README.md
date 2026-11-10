@@ -5,6 +5,7 @@
 | [architecture.md](architecture.md) | How the pieces fit together: repo, CI/CD, server, data flow |
 | [development.md](development.md) | Local setup, tests, git workflow, releases |
 | [decisions.md](decisions.md) | Key technical decisions and why they were made |
+| [../hephaistos/README.md](../hephaistos/README.md) | hephaistos: design of the automated development pipeline and its orchestrator |
 
 ## athena (study tracker)
 

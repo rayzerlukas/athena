@@ -2,6 +2,13 @@
 
 Short records of choices that shape the project. Newest first.
 
+### hephaistos: automated pipeline with a replaceable conductor
+The pipeline logic (state machine, risk gate, verdict parsing, budgets, notifications) is a
+Python library with ports for GitHub, the agent runner and notifications. GitHub Actions is
+the first conductor; a self-hosted orchestrator can replace it later without changing the
+logic. Deterministic CI decides; AI reviewers only add findings; the risk class comes from
+path rules, never from an agent. Design: [hephaistos/README.md](../hephaistos/README.md).
+
 ### Claude access through the subscription, not the API
 athena is primarily a source for Claude. Questions are asked in the Claude apps with
 athena as a **custom connector (MCP)**, which uses the personal subscription. A chat

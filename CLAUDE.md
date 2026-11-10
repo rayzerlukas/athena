@@ -13,6 +13,8 @@ The owner communicates in German; code, comments, commit messages and docs are i
   hit the real ILIAS. The MCP connector (`athena/connector/`, mcp SDK 2.x `MCPServer`)
   is read-only and protected by a bearer token; Claude is used via the owner's
   subscription, never via the API.
+- `hephaistos/` – automated development pipeline; currently only a design document
+  (`hephaistos/README.md`). Implement it phase by phase as described there.
 - `shared/` – package `olymp_shared`, used by all apps. Put code here only when at least
   two apps need it.
 

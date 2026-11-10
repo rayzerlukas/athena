@@ -2,39 +2,96 @@
 
 Walks `<data_dir>/<semester>/<module>/**`, records every file with its hash and
 links it to the module. New and changed files are logged as events. Files that
-look like exercise sheets ("Blatt 05.pdf", "uebungsblatt_5_loesung.pdf",
-"Sheet 3.pdf", ...) are attached to an `exercise_sheet` item with that number,
-which is created if needed. Hidden files (PFERD's state) are ignored; files
-that disappear on disk stay in the database.
+belong to an exercise sheet are attached to an `exercise_sheet` item with that
+number, which is created if needed (see `sheet_number` for the rules). Hidden
+files (PFERD's state) are ignored; files that disappear on disk stay in the
+database.
 """
 
 import hashlib
 import mimetypes
 import re
+import unicodedata
 from dataclasses import dataclass, field
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from athena.db.models import Event, File, Item, ItemKind, Module, Source
 
+_NUMBER = r"[\s_\-.]*(?:nr\.?|no\.?)?[\s_\-]*0*(\d{1,2})(?!\d)"
+_NOT_IN_WORD = r"(?<![a-zäöüß])"
+# Words that name a sheet on their own: `Blatt05`, `Übungsblatt 12`, `Assignment 2`,
+# `asst01-templates`. Bare `Übung`/`UE` is not enough: `Übung 1 - Zahlendarstellung`
+# are the slides of the exercise class, not a sheet.
 _SHEET_RE = re.compile(
-    r"(?<![a-zäöüß])(?:übungsblatt|uebungsblatt|übung|uebung|blatt|sheet|exercise|assignment|ex|ü|ue)"
-    r"[\s_\-.]*(?:nr\.?|no\.?)?[\s_\-]*0*(\d{1,2})(?!\d)",
+    rf"{_NOT_IN_WORD}(?:übungsblatt|uebungsblatt|aufgabenblatt|blatt|sheet|exercise"
+    rf"|assignment|asst|ex){_NUMBER}",
+    re.IGNORECASE,
+)
+# `loesung01.pdf`: the solution of sheet 1.
+_SOLUTION_NUMBER_RE = re.compile(
+    rf"{_NOT_IN_WORD}(?:musterlösung|musterloesung|lösung|loesung|solution){_NUMBER}",
+    re.IGNORECASE,
+)
+# Inside a folder of sheets (`Übungsblätter/`) a bare number or `Übung 3` is enough.
+_IN_SHEET_FOLDER_RE = re.compile(rf"^(?:übung|uebung|ü|ue)?{_NUMBER}", re.IGNORECASE)
+_SHEET_FOLDER_RE = re.compile(
+    r"^(?:übungsblätter|uebungsblaetter|übungsblaetter|aufgabenblätter|aufgabenblaetter"
+    r"|blätter|blaetter|sheets|exercise[\s_\-]*sheets|exercises|assignments)$",
+    re.IGNORECASE,
+)
+# Never a sheet, even inside a sheet folder: tutors' material, info sheets, exams.
+_NOT_A_SHEET_RE = re.compile(
+    rf"{_NOT_IN_WORD}(?:tutorial|tutorium|tutoren|merkblatt|klausur|probeklausur|exam)",
     re.IGNORECASE,
 )
 _SOLUTION_RE = re.compile(r"lösung|loesung|solution|musterlösung|sol\b", re.IGNORECASE)
+# Trailing extensions, also doubled ones (`Blatt 3.pdf.pdf`, `asst01-templates.tar.gz`).
+_EXTENSIONS_RE = re.compile(r"(?:\.[a-z][a-z0-9]{0,4})+$", re.IGNORECASE)
 
 
-def sheet_number(filename: str) -> int | None:
-    """Exercise sheet number from a file name, or None."""
-    match = _SHEET_RE.search(Path(filename).stem)
-    return int(match.group(1)) if match else None
+def _stem(name: str) -> str:
+    return _EXTENSIONS_RE.sub("", name) or name
+
+
+def sheet_number(path: str) -> int | None:
+    """Exercise sheet number of a file, or None.
+
+    `path` is the file's path below the module directory (a bare file name works too).
+    In this order:
+
+    1. the file name names a sheet: `Blatt05.pdf`, `Übungsblatt 12.pdf`, `Sheet 7.pdf`,
+       `asst01-templates.tar.gz`,
+    2. the file name is a numbered solution: `loesung01.pdf`, `Lösung 3.pdf`,
+    3. a folder names a sheet: `Übungsblatt 03/aufgabe.py` (innermost folder wins),
+    4. the file sits directly in a sheet folder and its name is a number, optionally
+       after `Übung`/`UE`: `Übungsblätter/03.pdf`, `Übungsblätter/UE04.pdf`.
+
+    Tutors' material, info sheets and exams (`tutorial-03-…`, `tutoren03.pdf`,
+    `Merkblatt-…`, `Klausur…`) are never sheets.
+    """
+    parts = PurePosixPath(unicodedata.normalize("NFC", path)).parts
+    if not parts:
+        return None
+    *folders, name = parts
+    stem = _stem(name)
+    if _NOT_A_SHEET_RE.search(stem):
+        return None
+    if match := _SHEET_RE.search(stem) or _SOLUTION_NUMBER_RE.search(stem):
+        return int(match.group(1))
+    for folder in reversed(folders):
+        if not _NOT_A_SHEET_RE.search(folder) and (match := _SHEET_RE.search(folder)):
+            return int(match.group(1))
+    in_sheet_folder = bool(folders) and bool(_SHEET_FOLDER_RE.match(folders[-1].strip()))
+    if in_sheet_folder and (match := _IN_SHEET_FOLDER_RE.match(stem)):
+        return int(match.group(1))
+    return None
 
 
 def is_solution(filename: str) -> bool:
-    return bool(_SOLUTION_RE.search(Path(filename).stem))
+    return bool(_SOLUTION_RE.search(_stem(PurePosixPath(filename).name)))
 
 
 def sha256_of(path: Path) -> str:
@@ -58,17 +115,37 @@ class IndexReport:
     added: list[str] = field(default_factory=list)
     changed: list[str] = field(default_factory=list)
     sheets_created: list[str] = field(default_factory=list)
+    reassigned: list[str] = field(default_factory=list)
+    """Unchanged files whose sheet changed because the detection rules changed."""
+    sheets_removed: list[str] = field(default_factory=list)
+    """Sheets created by the crawler that no file belongs to any more."""
     unknown_dirs: list[str] = field(default_factory=list)
 
     @property
     def changed_anything(self) -> bool:
-        return bool(self.added or self.changed or self.sheets_created)
+        return bool(
+            self.added
+            or self.changed
+            or self.sheets_created
+            or self.reassigned
+            or self.sheets_removed
+        )
 
 
-async def _sheet_item(
-    session: AsyncSession, module: Module, number: int, report: IndexReport
-) -> Item:
-    item = await session.scalar(
+@dataclass
+class _Context:
+    session: AsyncSession
+    data_dir: Path
+    known: dict[str, File]
+    sheet_numbers: dict[int, int | None]
+    """item id -> number for all exercise-sheet items."""
+    report: IndexReport
+    released: set[int] = field(default_factory=set)
+    """Sheet items that lost a file in this run."""
+
+
+async def _sheet_item(ctx: _Context, module: Module, number: int) -> Item:
+    item = await ctx.session.scalar(
         select(Item).where(
             Item.module_id == module.id,
             Item.kind == ItemKind.EXERCISE_SHEET,
@@ -83,17 +160,27 @@ async def _sheet_item(
             title=f"{module.name} sheet {number}",
             source=Source.CRAWLER,
         )
-        session.add(item)
-        await session.flush()
-        report.sheets_created.append(f"{module.semester_id}/{module.key}#{number}")
+        ctx.session.add(item)
+        await ctx.session.flush()
+        ctx.sheet_numbers[item.id] = number
+        ctx.report.sheets_created.append(f"{module.semester_id}/{module.key}#{number}")
     return item
 
 
 async def index_files(session: AsyncSession, data_dir: Path) -> IndexReport:
     """Index everything below `data_dir` and commit."""
-    report = IndexReport()
     modules = {(m.semester_id, m.key): m for m in (await session.scalars(select(Module))).all()}
-    known = {f.path: f for f in (await session.scalars(select(File))).all()}
+    sheets = await session.execute(
+        select(Item.id, Item.number).where(Item.kind == ItemKind.EXERCISE_SHEET)
+    )
+    ctx = _Context(
+        session=session,
+        data_dir=data_dir,
+        known={f.path: f for f in (await session.scalars(select(File))).all()},
+        sheet_numbers={item_id: number for item_id, number in sheets.all()},
+        report=IndexReport(),
+    )
+    report = ctx.report
 
     if data_dir.is_dir():
         for sem_dir in sorted(p for p in data_dir.iterdir() if p.is_dir()):
@@ -105,8 +192,9 @@ async def index_files(session: AsyncSession, data_dir: Path) -> IndexReport:
                     report.unknown_dirs.append(f"{sem_dir.name}/{mod_dir.name}")
                     continue
                 for path in _visible_files(mod_dir):
-                    await _index_file(session, data_dir, path, module, known, report)
+                    await _index_file(ctx, path, mod_dir, module)
 
+    await _remove_orphaned_sheets(ctx, modules)
     if report.changed_anything:
         session.add(
             Event(
@@ -116,6 +204,8 @@ async def index_files(session: AsyncSession, data_dir: Path) -> IndexReport:
                     "added": report.added,
                     "changed": report.changed,
                     "sheets_created": report.sheets_created,
+                    "reassigned": report.reassigned,
+                    "sheets_removed": report.sheets_removed,
                 },
             )
         )
@@ -123,26 +213,21 @@ async def index_files(session: AsyncSession, data_dir: Path) -> IndexReport:
     return report
 
 
-async def _index_file(
-    session: AsyncSession,
-    data_dir: Path,
-    path: Path,
-    module: Module,
-    known: dict[str, File],
-    report: IndexReport,
-) -> None:
-    rel = path.relative_to(data_dir).as_posix()
+async def _index_file(ctx: _Context, path: Path, mod_dir: Path, module: Module) -> None:
+    rel = path.relative_to(ctx.data_dir).as_posix()
     digest = sha256_of(path)
-    size = path.stat().st_size
-    existing = known.get(rel)
+    existing = ctx.known.get(rel)
 
-    if existing is not None and existing.sha256 == digest:
+    # The sheet is re-evaluated for unchanged files too, so improved detection rules
+    # also fix files that were indexed before.
+    number = sheet_number(path.relative_to(mod_dir).as_posix())
+    current = ctx.sheet_numbers.get(existing.item_id) if existing and existing.item_id else None
+    if existing is not None and existing.sha256 == digest and number == current:
         return
 
-    number = sheet_number(path.name)
     item_id = None
     if number is not None:
-        item_id = (await _sheet_item(session, module, number, report)).id
+        item_id = (await _sheet_item(ctx, module, number)).id
 
     if existing is None:
         file = File(
@@ -150,14 +235,41 @@ async def _index_file(
             item_id=item_id,
             path=rel,
             sha256=digest,
-            size_bytes=size,
+            size_bytes=path.stat().st_size,
             mime_type=mimetypes.guess_type(path.name)[0],
         )
-        session.add(file)
-        known[rel] = file
-        report.added.append(rel)
-    else:
+        ctx.session.add(file)
+        ctx.known[rel] = file
+        ctx.report.added.append(rel)
+        return
+
+    if existing.item_id != item_id:
+        if existing.item_id is not None:
+            ctx.released.add(existing.item_id)
+        existing.item_id = item_id
+        if existing.sha256 == digest:
+            ctx.report.reassigned.append(rel)
+    if existing.sha256 != digest:
         existing.sha256 = digest
-        existing.size_bytes = size
-        existing.item_id = existing.item_id or item_id
-        report.changed.append(rel)
+        existing.size_bytes = path.stat().st_size
+        ctx.report.changed.append(rel)
+
+
+async def _remove_orphaned_sheets(ctx: _Context, modules: dict[tuple[str, str], Module]) -> None:
+    """Delete crawler-made sheets that lost their last file and carry no personal state.
+
+    They come from files that older detection rules took for sheets (e.g. the slides
+    `Übung 1 - Zahlendarstellung.pdf`).
+    """
+    if not ctx.released:
+        return
+    await ctx.session.flush()
+    keys = {m.id: f"{m.semester_id}/{m.key}" for m in modules.values()}
+    for item_id in sorted(ctx.released):
+        item = await ctx.session.get(Item, item_id)
+        if item is None or item.source != Source.CRAWLER or item.has_personal_state:
+            continue
+        files = await ctx.session.scalar(select(func.count(File.id)).where(File.item_id == item_id))
+        if files == 0:
+            await ctx.session.delete(item)
+            ctx.report.sheets_removed.append(f"{keys[item.module_id]}#{item.number}")

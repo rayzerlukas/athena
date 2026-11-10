@@ -1,4 +1,4 @@
-"""Run PFERD for all modules that have an `ilias_ref`.
+"""Run PFERD for all ILIAS courses of the modules (`ilias_ref`).
 
 Files land in `<data_dir>/<semester>/<module>/...`; athena's indexer picks them
 up afterwards. PFERD keeps its own state (cookies, reports) in hidden files
@@ -33,24 +33,39 @@ class CrawlTarget:
 def crawl_targets(
     semesters: list[Semester], data_dir: Path, modules: set[str] | None = None
 ) -> list[CrawlTarget]:
-    """All modules with an `ilias_ref`, optionally limited to the given module ids.
+    """One target per ILIAS course of every module, optionally limited to some module ids.
+
+    A module with one course downloads into `<semester>/<module>/`; with several, each
+    course gets a subfolder (`<semester>/<module>/<folder or ref id>/`), so PFERD's state
+    files don't collide.
 
     Output directories are absolute: PFERD joins relative paths onto its `working_dir`,
     which would turn `data` into `data/data/...`.
     """
     data_dir = data_dir.resolve()
-    return [
-        CrawlTarget(
-            name=f"{sem.id}-{mod.id}",
-            semester_id=sem.id,
-            module_id=mod.id,
-            ilias_ref=mod.ilias_ref,
-            output_dir=data_dir / sem.id / mod.id,
-        )
-        for sem in semesters
-        for mod in sem.modules
-        if mod.ilias_ref is not None and (modules is None or mod.id in modules)
-    ]
+    targets = []
+    for sem in semesters:
+        for mod in sem.modules:
+            if modules is not None and mod.id not in modules:
+                continue
+            courses = mod.ilias_courses
+            for course in courses:
+                name, output_dir = f"{sem.id}-{mod.id}", data_dir / sem.id / mod.id
+                if len(courses) > 1:
+                    name, output_dir = (
+                        f"{name}-{course.folder_name}",
+                        output_dir / course.folder_name,
+                    )
+                targets.append(
+                    CrawlTarget(
+                        name=name,
+                        semester_id=sem.id,
+                        module_id=mod.id,
+                        ilias_ref=course.ref,
+                        output_dir=output_dir,
+                    )
+                )
+    return targets
 
 
 def build_config(settings: Settings, targets: list[CrawlTarget]) -> ConfigParser:

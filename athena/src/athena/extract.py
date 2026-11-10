@@ -8,6 +8,8 @@ page numbers stay correct; OCR can be added later.
 """
 
 import asyncio
+import re
+import unicodedata
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -26,9 +28,56 @@ def is_extractable(path: str) -> bool:
     return suffix in PDF_SUFFIXES or suffix in TEXT_SUFFIXES
 
 
+# Older LaTeX PDFs draw umlauts as a separate accent glyph before the vowel, so the
+# extracted text reads `f ¨ur`, `L ¨osung` or `ungl¨ucklich`. Optional letter before
+# the accent, the (spurious or real) gap, the accent, the vowel.
+_DIAERESIS = "\u00a8"
+_DECOMPOSED_UMLAUT = re.compile(
+    rf"(?P<pre>[^\W\d_])?(?P<gap>[ \t]*){_DIAERESIS}[ \t]*(?P<vowel>[aeiouyAEIOUY\u0131])"
+)
+
+
+def _recombine_umlauts(text: str) -> str:
+    """Turn `¨` + vowel back into the umlaut.
+
+    A gap between the previous letter and the accent is ambiguous: `f ¨ur` (one word,
+    the PDF just has a gap there) vs. `ist ¨uber` (two words). PDFs are consistent, so
+    look at the whole page: if most accents after a letter come with a gap, gaps are
+    spurious and are dropped before lowercase umlauts (and in all-caps words); an
+    uppercase umlaut after a lowercase letter starts a new word (`die ¨Ubung`).
+    Otherwise every gap is a real word boundary and kept.
+    """
+    if _DIAERESIS not in text:
+        return text
+    after_letter = [m for m in _DECOMPOSED_UMLAUT.finditer(text) if m["pre"]]
+    with_gap = sum(1 for m in after_letter if m["gap"])
+    gaps_are_spurious = with_gap > len(after_letter) - with_gap
+
+    def combine(m: re.Match[str]) -> str:
+        vowel = "i" if m["vowel"] == "\u0131" else m["vowel"]  # LaTeX \"\i: dotless i
+        umlaut = unicodedata.normalize("NFC", vowel + "\u0308")
+        pre, gap = m["pre"] or "", m["gap"]
+        if pre and gap and gaps_are_spurious and (vowel.islower() or pre.isupper()):
+            gap = ""
+        return pre + gap + umlaut
+
+    return _DECOMPOSED_UMLAUT.sub(combine, text)
+
+
+def _normalize(text: str) -> str:
+    """Recombine umlauts, then NFKC (ligatures like `ﬁ` → `fi`, non-breaking spaces, …).
+
+    NFKC would turn a remaining stray `¨` into a space plus combining diaeresis, so it
+    is applied around those.
+    """
+    text = _recombine_umlauts(text)
+    return _DIAERESIS.join(unicodedata.normalize("NFKC", part) for part in text.split(_DIAERESIS))
+
+
 def _clean(text: str) -> str:
     # Postgres text cannot contain NUL; also normalise line endings and trailing spaces.
     text = text.replace("\x00", "").replace("\r\n", "\n").replace("\r", "\n")
+    text = _normalize(text)
     return "\n".join(line.rstrip() for line in text.split("\n")).strip()
 
 

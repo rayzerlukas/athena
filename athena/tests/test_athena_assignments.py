@@ -41,7 +41,7 @@ def semester() -> Semester:
                     "admission": {"min_points_percent": 50},
                     "exam": {"date": "2025-11-01T10:00", "registration_deadline": "2025-10-30"},
                 },
-                {"id": "la", "name": "Lineare Algebra"},
+                {"id": "la", "name": "Lineare Algebra", "exam": {"date": "2025-11-03"}},
             ],
         }
     )
@@ -95,7 +95,11 @@ async def test_open_overview(session, tmp_path):
     (expected,) = overview.expected
     assert (expected.module, expected.number) == ("os", 3)
     assert expected.released_on == dt.date(2025, 10, 28)
-    assert [d.what for d in overview.deadlines] == ["exam_registration", "exam"]
+    assert [(d.module, d.what, d.date_only) for d in overview.deadlines] == [
+        ("os", "exam_registration", False),
+        ("os", "exam", False),
+        ("la", "exam", True),  # semester file gives only the day
+    ]
 
     # submitted sheets and sheets past their deadline disappear
     await submit_sheet(session, "ws25", "os", 2)

@@ -81,7 +81,8 @@ def offen(overview: Overview, now: dt.datetime, tz: ZoneInfo, semester_label: st
         lines += ["", "<b>Fristen</b>"]
         for d in overview.deadlines:
             what = "Klausuranmeldung bis" if d.what == "exam_registration" else "Klausur"
-            lines.append(f"• 🎓 {escape(d.module_name)}: {what} {fmt_date(d.at, tz)}")
+            when = fmt_date(d.at, tz, with_time=not d.date_only)
+            lines.append(f"• 🎓 {escape(d.module_name)}: {what} {when}")
     return "\n".join(lines)
 
 
@@ -112,7 +113,10 @@ ABGABE_USAGE = (
 
 
 def parse_abgabe(args: list[str]) -> tuple[str, int, Decimal | None, Decimal | None]:
-    """`os 5`, `os 5 18`, `os 5 18/20`, `os 5 17,5/20` -> (module, number, points, max)."""
+    """`os 5`, `os 5 18`, `os 5 18/20`, `os 5 17,5/20` -> (module, number, points, max).
+
+    Sheet numbers start at 1; points must not be negative or exceed the maximum.
+    """
     if len(args) not in (2, 3):
         raise UsageError(ABGABE_USAGE)
     module, number_text = args[0], args[1]
@@ -120,6 +124,8 @@ def parse_abgabe(args: list[str]) -> tuple[str, int, Decimal | None, Decimal | N
         number = int(number_text.lstrip("#"))
     except ValueError as e:
         raise UsageError(ABGABE_USAGE) from e
+    if number < 1:
+        raise UsageError(f"Blattnummern beginnen bei 1. {ABGABE_USAGE}")
     points = max_points = None
     if len(args) == 3:
         try:
@@ -130,6 +136,16 @@ def parse_abgabe(args: list[str]) -> tuple[str, int, Decimal | None, Decimal | N
             max_points = Decimal(parts[1]) if len(parts) == 2 else None
         except InvalidOperation as e:
             raise UsageError(ABGABE_USAGE) from e
+        if not points.is_finite() or (max_points is not None and not max_points.is_finite()):
+            raise UsageError(ABGABE_USAGE)
+        if points < 0:
+            raise UsageError("Punkte können nicht negativ sein.")
+        if max_points is not None and max_points <= 0:
+            raise UsageError("Die maximale Punktzahl muss größer als 0 sein.")
+        if max_points is not None and points > max_points:
+            raise UsageError(
+                f"Mehr Punkte als möglich: {num(points)} von {num(max_points)}. {ABGABE_USAGE}"
+            )
     return module, number, points, max_points
 
 

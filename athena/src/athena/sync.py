@@ -215,7 +215,7 @@ async def sync_semester(
         values = {
             "name": mod.name,
             "ects": Decimal(str(mod.ects)) if mod.ects is not None else None,
-            "ilias_ref": mod.ilias_ref,
+            "ilias_ref": mod.ilias_courses[0].ref if mod.ilias_courses else None,
             "config": mod.model_dump(mode="json"),
         }
         db_mod = modules.get(mod.id)

@@ -69,6 +69,28 @@ def test_crawl_targets_only_modules_with_ilias_ref(tmp_path):
     assert [t.module_id for t in crawl_targets([semester()], tmp_path, {"la"})] == ["la"]
 
 
+def test_crawl_targets_for_a_module_with_several_courses(tmp_path):
+    sem = Semester.model_validate(
+        {
+            "id": "ws25",
+            "label": "WS25/26",
+            "start": "2025-10-13",
+            "end": "2026-02-13",
+            "modules": [
+                {"id": "ti", "name": "TI", "ilias_ref": [{"ref": 1, "folder": "DT"}, 2]},
+            ],
+        }
+    )
+    targets = crawl_targets([sem], tmp_path)
+    assert [(t.name, t.ilias_ref, t.output_dir) for t in targets] == [
+        ("ws25-ti-DT", 1, tmp_path / "ws25" / "ti" / "DT"),
+        ("ws25-ti-2", 2, tmp_path / "ws25" / "ti" / "2"),
+    ]
+    parser = build_config(make_settings(tmp_path), targets)
+    assert parser["crawl:ws25-ti-DT"]["target"] == "1"
+    assert parser["crawl:ws25-ti-2"]["output_dir"] == str(tmp_path / "ws25" / "ti" / "2")
+
+
 def test_build_config_is_headless_and_polite(tmp_path):
     settings = make_settings(tmp_path)
     parser = build_config(settings, crawl_targets([semester()], tmp_path))

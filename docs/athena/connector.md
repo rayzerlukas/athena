@@ -10,11 +10,16 @@ All tools are read-only (`readOnlyHint`).
 
 | Tool | Arguments | Returns |
 |---|---|---|
-| `search_documents` | `query`, `module?`, `semester?`, `limit?` (1-50, default 10) | Ranked page hits: `file_id`, `path`, `page`, `page_count`, `module`, `snippet` |
+| `search_documents` | `query`, `module?`, `semester?`, `limit?` (1-50, default 10) | Ranked page hits: `file_id`, `path`, `page`, `page_count`, `module`, `snippet`, `other_pages` (further matching pages of the same file); see [ranking](search.md#ranking) |
 | `read_document` | `file_id`, `first_page?` (default 1), `last_page?` | Page texts, at most `ATHENA_MCP_MAX_PAGES` per call, plus a `note` telling Claude how to continue |
 | `list_modules` | `semester?` | Modules with ECTS, number of files and open exercise sheets |
 | `list_files` | `module`, `semester?`, `path_contains?` | Documents of a module (newest first) with `file_id`, page count, sheet number |
-| `open_assignments` | `semester?`, `include_overdue?` | Open exercise sheets (same rules as `/offen`, see [telegram.md](telegram.md#commands); all of them, not only the next per module) and upcoming exams; overdue sheets only with `include_overdue`, marked `overdue` |
+| `open_assignments` | `semester?`, `include_overdue?` | Open exercise sheets (same rules as `/offen`, see [telegram.md](telegram.md#commands); all of them, not only the next per module) and upcoming exams; overdue sheets only with `include_overdue`, marked `overdue`. An exam's `starts_at` is a plain date (`2027-03-08`) if the semester file gives no time |
+
+An unknown `file_id`, module or semester is an error whose message names the valid ids
+(e.g. `Unknown module 'dt'. … valid module ids: la, os.`), so Claude can correct itself
+instead of reading an empty result as "no material". `search_documents` also accepts part
+of a module name as `module`.
 
 The server also sends instructions telling Claude to search first, then read the
 relevant pages, and to cite sources as `<path>, p. <page>`.

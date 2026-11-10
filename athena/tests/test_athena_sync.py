@@ -101,3 +101,11 @@ async def test_removed_module_is_kept_and_reported(session):
 
     assert report.orphaned_modules == ["ws25/os"]
     assert await session.scalar(select(func.count()).select_from(Module)) == 1
+
+
+async def test_module_with_several_ilias_courses(session):
+    sem = semester(ilias_ref=[{"ref": 222, "folder": "DT"}, 333])
+    await sync_semesters(session, [sem], TZ)
+    module = await session.scalar(select(Module))
+    assert module.ilias_ref == 222  # the column holds the first course
+    assert module.config["ilias_ref"] == [{"ref": 222, "folder": "DT"}, 333]

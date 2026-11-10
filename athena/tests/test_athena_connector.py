@@ -31,7 +31,7 @@ async def populate(sessions, tmp_path, pdf):
                     "ects": 6,
                     "exam": {"date": "2099-02-20T10:00:00"},
                 },
-                {"id": "la", "name": "Lineare Algebra"},
+                {"id": "la", "name": "Lineare Algebra", "exam": {"date": "2099-03-08"}},
             ],
         }
     )
@@ -86,6 +86,7 @@ async def test_search_and_read(sessions, tmp_path, pdf):
         hit = hits[0]
         assert (hit["path"], hit["page"], hit["module"]) == ("ws25/os/VL03_Speicher.pdf", 2, "os")
         assert "**Seitentabellen**" in hit["snippet"]
+        assert hit["other_pages"] == []
 
         doc = structured(await client.call_tool("read_document", {"file_id": hit["file_id"]}))
         assert doc["page_count"] == 25
@@ -100,6 +101,41 @@ async def test_search_and_read(sessions, tmp_path, pdf):
 
         missing = await client.call_tool("read_document", {"file_id": 999999})
         assert missing.is_error
+        assert "No document with file_id 999999" in missing.content[0].text
+        assert "list_files" in missing.content[0].text
+
+
+async def test_unknown_filters_name_the_valid_ids(sessions, tmp_path, pdf):
+    """Found in real use: a typo in a filter returned an empty list instead of an error."""
+    await populate(sessions, tmp_path, pdf)
+    async with Client(build_server(sessions)) as client:
+        calls = [
+            ("search_documents", {"query": "TLB", "module": "dt"}),
+            ("list_files", {"module": "dt"}),
+        ]
+        for tool, args in calls:
+            result = await client.call_tool(tool, args)
+            assert result.is_error, tool
+            assert "Unknown module 'dt'" in result.content[0].text
+            assert "valid module ids: la, os" in result.content[0].text
+
+        for tool in ("list_modules", "open_assignments"):
+            result = await client.call_tool(tool, {"semester": "ss99"})
+            assert result.is_error, tool
+            assert "Unknown semester 'ss99'. Valid semester ids: ws25." in result.content[0].text
+
+        wrong_semester = await client.call_tool(
+            "search_documents", {"query": "TLB", "module": "os", "semester": "ss99"}
+        )
+        assert "Unknown semester" in wrong_semester.content[0].text
+
+        # Part of a module name still works for search; a valid module without hits is no error.
+        by_name = await client.call_tool("search_documents", {"query": "TLB", "module": "Betrieb"})
+        assert len(structured(by_name)) == 1
+        assert (
+            structured(await client.call_tool("search_documents", {"query": "TLB", "module": "la"}))
+            == []
+        )
 
 
 async def test_modules_files_and_assignments(sessions, tmp_path, pdf):
@@ -125,12 +161,16 @@ async def test_modules_files_and_assignments(sessions, tmp_path, pdf):
 
         open_items = structured(await client.call_tool("open_assignments", {}))
         assert all(not a["overdue"] for a in open_items)
-        assert [(a["kind"], a["number"]) for a in open_items] == [
-            ("exercise_sheet", 2),  # sheet 1 is submitted
-            ("exam", 1),
+        assert [(a["module"], a["kind"], a["number"]) for a in open_items] == [
+            ("os", "exercise_sheet", 2),  # sheet 1 is submitted
+            ("os", "exam", 1),
+            ("la", "exam", 1),
         ]
         assert open_items[0]["file_ids"]
         assert open_items[0]["due_at"].startswith("2099-01-01")
+        assert open_items[1]["starts_at"].startswith("2099-02-20T09:00:00")  # 10:00 Berlin
+        # Found in real use: a date without time came back as the previous day 23:00Z.
+        assert open_items[2]["starts_at"] == "2099-03-08"
 
 
 def test_http_requires_bearer_token(sessions):

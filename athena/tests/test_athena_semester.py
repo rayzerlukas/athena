@@ -4,6 +4,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 from athena.semester import (
+    Exam,
     Semester,
     Slot,
     Weekday,
@@ -132,3 +133,153 @@ def test_sheet_schedule_needs_release_weekday():
 
     sem = make_semester(modules=[{"id": "os", "name": "OS", "sheets": {"due_weekday": "wed"}}])
     assert sheet_schedule(sem, sem.module("os"), TZ) == []
+
+
+def test_sheet_schedule_every_two_weeks():
+    from athena.semester import sheet_schedule
+
+    # TGI: a sheet every second Monday, due two weeks later.
+    sem = make_semester(
+        start=dt.date(2025, 10, 13),
+        end=dt.date(2025, 11, 30),
+        modules=[
+            {
+                "id": "tgi",
+                "name": "TGI",
+                "sheets": {"release_weekday": "mon", "every_weeks": 2, "due_weeks_after": 2},
+            }
+        ],
+    )
+    sheets = sheet_schedule(sem, sem.module("tgi"), TZ)
+    assert [(s.number, s.released_on, s.due_at.date()) for s in sheets] == [
+        (1, dt.date(2025, 10, 13), dt.date(2025, 10, 27)),
+        (2, dt.date(2025, 10, 27), dt.date(2025, 11, 10)),
+        (3, dt.date(2025, 11, 10), dt.date(2025, 11, 24)),
+        (4, dt.date(2025, 11, 24), dt.date(2025, 12, 8)),
+    ]
+
+
+def test_sheet_schedule_last_release_and_deadlines_out_of_breaks():
+    from athena.semester import sheet_schedule
+
+    # OS: weekly on Sunday, Christmas break 22.12.-06.01. Found in real use: 14 sheets
+    # until the end of the lectures, and the sheet of 21.12. due on 28.12.
+    def os_semester(**sheet_rules):
+        return make_semester(
+            start=dt.date(2025, 10, 13),
+            end=dt.date(2026, 2, 13),
+            no_lectures=[{"from": dt.date(2025, 12, 22), "to": dt.date(2026, 1, 6)}],
+            modules=[
+                {
+                    "id": "os",
+                    "name": "OS",
+                    "sheets": {"release_weekday": "sun", "due_weekday": "sun"} | sheet_rules,
+                }
+            ],
+        )
+
+    sem = os_semester()
+    before = sheet_schedule(sem, sem.module("os"), TZ)
+    christmas = next(s for s in before if s.released_on == dt.date(2025, 12, 21))
+    assert christmas.due_at.date() == dt.date(2025, 12, 28)
+
+    sem = os_semester(last_release=dt.date(2026, 1, 25), move_due_out_of_breaks=True)
+    sheets = sheet_schedule(sem, sem.module("os"), TZ)
+    assert sheets[-1].released_on == dt.date(2026, 1, 25)
+    assert len(sheets) == len(before) - 2  # no sheets on 01.02. and 08.02.
+    christmas = next(s for s in sheets if s.released_on == dt.date(2025, 12, 21))
+    # 28.12. and 04.01. are in the break -> next Sunday after it
+    assert christmas.due_at == dt.datetime(2026, 1, 11, 23, 59, tzinfo=TZ)
+    after = next(s for s in sheets if s.released_on == dt.date(2026, 1, 11))
+    assert after.due_at.date() == dt.date(2026, 1, 18)  # outside the break: unchanged
+
+
+def test_sheet_schedule_explicit_dates():
+    from athena.semester import sheet_schedule
+
+    # GKI: irregular notebooks.
+    sem = make_semester(
+        modules=[
+            {
+                "id": "gki",
+                "name": "GKI",
+                "sheets": {
+                    "due_time": "12:00",
+                    "dates": [
+                        {"release": "2025-10-14", "due": "2025-10-28"},
+                        {"release": "2025-11-04", "due": "2025-11-25T18:00"},
+                    ],
+                },
+            }
+        ],
+    )
+    sheets = sheet_schedule(sem, sem.module("gki"), TZ)
+    assert [(s.number, s.released_on, s.due_at) for s in sheets] == [
+        (1, dt.date(2025, 10, 14), dt.datetime(2025, 10, 28, 12, 0, tzinfo=TZ)),
+        (2, dt.date(2025, 11, 4), dt.datetime(2025, 11, 25, 18, 0, tzinfo=TZ)),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("sheets", "message"),
+    [
+        (
+            {"release_weekday": "mon", "dates": [{"release": "2025-10-14", "due": "2025-10-21"}]},
+            "either release_weekday",
+        ),
+        ({"dates": [{"release": "2025-10-14", "due": "2025-10-13"}]}, "due before its release"),
+        (
+            {"release_weekday": "mon", "first_release": "2025-11-03", "last_release": "2025-11-01"},
+            "before first_release",
+        ),
+        ({"release_weekday": "mon", "every_weeks": 0}, "every_weeks"),
+    ],
+)
+def test_invalid_sheet_rules_are_rejected(sheets, message):
+    with pytest.raises(ValidationError, match=message):
+        make_semester(modules=[{"id": "os", "name": "OS", "sheets": sheets}])
+
+
+def test_ilias_ref_can_be_a_list_of_courses():
+    sem = make_semester(
+        modules=[
+            {"id": "os", "name": "OS", "ilias_ref": 111},
+            {"id": "ti", "name": "TI", "ilias_ref": [222, {"ref": 333, "folder": "RO"}]},
+            {"id": "x", "name": "X"},
+        ]
+    )
+    assert [c.ref for c in sem.module("os").ilias_courses] == [111]
+    assert [(c.ref, c.folder_name) for c in sem.module("ti").ilias_courses] == [
+        (222, "222"),
+        (333, "RO"),
+    ]
+    assert sem.module("x").ilias_courses == []
+
+
+@pytest.mark.parametrize(
+    "ilias_ref",
+    [
+        [],
+        [1, 1],
+        [{"ref": 1, "folder": "A"}, {"ref": 2, "folder": "A"}],
+        [{"ref": 1, "folder": "../x"}],
+    ],
+)
+def test_invalid_ilias_courses_are_rejected(ilias_ref):
+    with pytest.raises(ValidationError):
+        make_semester(modules=[{"id": "ti", "name": "TI", "ilias_ref": ilias_ref}])
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("2027-03-08", dt.date(2027, 3, 8)),  # a day without time stays a date
+        (dt.date(2027, 3, 8), dt.date(2027, 3, 8)),  # what YAML yields for 2027-03-08
+        ("2027-03-08T09:00", dt.datetime(2027, 3, 8, 9, 0)),
+        (dt.datetime(2027, 3, 8, 9, 0), dt.datetime(2027, 3, 8, 9, 0)),
+    ],
+)
+def test_exam_date_keeps_whether_a_time_was_given(value, expected):
+    date = Exam.model_validate({"date": value}).date
+    assert date == expected
+    assert type(date) is type(expected)

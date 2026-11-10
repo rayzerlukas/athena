@@ -22,6 +22,8 @@ FROM python:3.13-slim
 ARG APP_VERSION=dev
 RUN useradd --create-home --uid 1000 app
 COPY --from=builder /app/.venv /app/.venv
+# Default semester definitions; mount a directory over /config/semesters to override.
+COPY athena/semesters /config/semesters
 ENV PATH="/app/.venv/bin:$PATH" PYTHONUNBUFFERED=1 APP_VERSION=${APP_VERSION}
 USER app
 WORKDIR /home/app

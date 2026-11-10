@@ -10,7 +10,10 @@ Claude connector (MCP).
   YAML → database sync. Done.
 - Milestone 2 (ILIAS crawler): unattended KIT login with TOTP, downloads via
   PFERD, file index with exercise-sheet detection, periodic worker. Done.
-- Next: Telegram bot, PDF processing and deadlines, MCP connector.
+- Milestone 3 (text & search): text extraction from PDFs and text files, full-text
+  search (German + English) per page. Done.
+- Next: MCP connector so Claude (via the Claude app/subscription) can search and read
+  the material; then a Telegram bot for fixed commands (`/offen`, `/abgabe`, `/semester`).
 
 ## Semester definitions
 
@@ -55,6 +58,20 @@ stops cleanly on SIGTERM. Without ILIAS credentials it only indexes.
 2. Fill `ATHENA_ILIAS_*` in `.env` (never commit it).
 3. `uv run python -m athena crawl --module <id>` for one course, then without `--module`.
 
+## Text extraction & search
+
+After indexing, `extract` stores the text of every PDF (per page) and plain-text file
+(`.txt`, `.md`, `.tex`, source code, ...) in `document_pages`. A file is re-extracted
+whenever its hash changes. Broken files are recorded in `files.extraction_error` and
+skipped until they change; files without any text (scans) are reported. Uses `pypdf`
+(BSD); OCR for scans is not implemented yet.
+
+Search uses Postgres full-text search with German and English stemming combined
+("Seitentabelle" finds "Seitentabellen", "schedule" finds "scheduling") and web-search
+syntax (`"page table"`, `paging -linux`). Results are pages, ranked, with a highlighted
+snippet. `athena.search.search()` and `read_pages()` are the building blocks for the
+MCP connector.
+
 ## Data model
 
 | Table | Contents |
@@ -62,6 +79,7 @@ stops cleanly on SIGTERM. Without ILIAS credentials it only indexes.
 | `semesters`, `modules` | from the YAML files; the full module definition is kept in `modules.config` |
 | `items` | lectures, tutorials, exercise sheets, exams with dates and personal state |
 | `files` | downloaded documents (metadata; the files live in the data directory) |
+| `document_pages` | extracted text per page with a generated full-text search vector |
 | `events` | append-only log of changes and their source (schedule, crawler, bot, manual) |
 
 ## Commands
@@ -71,6 +89,8 @@ uv run python -m athena                  # migrate, sync, crawl periodically (de
 uv run python -m athena migrate
 uv run python -m athena sync-semesters
 uv run python -m athena crawl [--module os] [--index-only]
+uv run python -m athena extract [--force]
+uv run python -m athena search "seitentabelle" [--module os]
 cd athena && uv run alembic revision --autogenerate -m "describe change"
 ```
 

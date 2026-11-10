@@ -8,9 +8,10 @@ from olymp_shared.logging import configure_logging, get_logger
 from olymp_shared.version import app_version
 
 from athena.config import Settings
-from athena.crawl_job import crawl_once
+from athena.crawl_job import crawl_once, extract_all
 from athena.db import migrate
 from athena.db.session import create_engine, create_sessionmaker
+from athena.search import search
 from athena.semester import load_semesters
 from athena.sync import SyncReport, sync_semesters
 
@@ -53,6 +54,20 @@ async def _worker(settings: Settings) -> None:
     log.info("worker stopped")
 
 
+async def _search(settings: Settings, query: str, module: str | None, limit: int) -> None:
+    engine = create_engine(settings.database_url)
+    try:
+        async with create_sessionmaker(engine)() as session:
+            hits = await search(session, query, module=module, limit=limit)
+    finally:
+        await engine.dispose()
+    if not hits:
+        print("no results")
+    for hit in hits:
+        snippet = " ".join(hit.snippet.split())
+        print(f"[{hit.rank:.3f}] {hit.path} (page {hit.page}/{hit.page_count})\n    {snippet}")
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="athena", description="Study tracker.")
     sub = parser.add_subparsers(dest="command")
@@ -66,6 +81,12 @@ def build_parser() -> argparse.ArgumentParser:
     crawl.add_argument(
         "--index-only", action="store_true", help="skip ILIAS, only index files on disk"
     )
+    extract = sub.add_parser("extract", help="extract text from new or changed files")
+    extract.add_argument("--force", action="store_true", help="re-extract all files")
+    search_cmd = sub.add_parser("search", help="full-text search over all documents")
+    search_cmd.add_argument("query", help='e.g. paging tlb, "page table", scheduling -linux')
+    search_cmd.add_argument("--module", help="module id or part of its name")
+    search_cmd.add_argument("--limit", type=int, default=10)
     return parser
 
 
@@ -76,12 +97,16 @@ def main(argv: list[str] | None = None) -> None:
     command = args.command or "run"
     log.info("starting", version=app_version(), command=command)
 
-    if command in ("run", "migrate", "crawl"):
+    if command in ("run", "migrate", "crawl", "extract", "search"):
         migrate.upgrade(settings.database_url)
     if command in ("run", "sync-semesters", "crawl"):
         asyncio.run(_sync(settings))
     if command == "crawl":
         modules = set(args.modules) if args.modules else None
         asyncio.run(crawl_once(settings, modules, download=not args.index_only))
+    if command == "extract":
+        asyncio.run(extract_all(settings, force=args.force))
+    if command == "search":
+        asyncio.run(_search(settings, args.query, args.module, args.limit))
     if command == "run":
         asyncio.run(_worker(settings))

@@ -14,9 +14,11 @@ from typing import Any
 from sqlalchemy import (
     JSON,
     BigInteger,
+    Computed,
     DateTime,
     Enum,
     ForeignKey,
+    Index,
     MetaData,
     Numeric,
     String,
@@ -24,7 +26,7 @@ from sqlalchemy import (
     UniqueConstraint,
     func,
 )
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import JSONB, TSVECTOR
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 NAMING_CONVENTION = {
@@ -175,7 +177,43 @@ class File(TimestampMixin, Base):
         DateTime(timezone=True), server_default=func.now()
     )
 
+    # --- text extraction (see athena.extract) ---
+    text_sha256: Mapped[str | None] = mapped_column(String(64))
+    """Hash of the file version the stored text was extracted from (None = not yet)."""
+    page_count: Mapped[int | None]
+    extraction_error: Mapped[str | None] = mapped_column(Text)
+
     item: Mapped[Item | None] = relationship(back_populates="files")
+    module: Mapped[Module | None] = relationship()
+    pages: Mapped[list["DocumentPage"]] = relationship(
+        back_populates="file", cascade="all, delete-orphan", passive_deletes=True
+    )
+
+
+# German + English stemming, since lecture material mixes both.
+SEARCH_VECTOR_SQL = (
+    "to_tsvector('german'::regconfig, coalesce(text, '')) || "
+    "to_tsvector('english'::regconfig, coalesce(text, ''))"
+)
+
+
+class DocumentPage(Base):
+    """Extracted text of one page (PDF) or of a whole plain-text file (page 1)."""
+
+    __tablename__ = "document_pages"
+    __table_args__ = (
+        UniqueConstraint("file_id", "page"),
+        Index("ix_document_pages_search", "search", postgresql_using="gin"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    file_id: Mapped[int] = mapped_column(ForeignKey("files.id", ondelete="CASCADE"))
+    page: Mapped[int]
+    """1-based page number."""
+    text: Mapped[str] = mapped_column(Text)
+    search: Mapped[str] = mapped_column(TSVECTOR, Computed(SEARCH_VECTOR_SQL, persisted=True))
+
+    file: Mapped[File] = relationship(back_populates="pages")
 
 
 class Event(Base):

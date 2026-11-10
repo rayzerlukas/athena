@@ -38,8 +38,10 @@ def test_parse_abgabe_rejects(args):
 def test_offen_text_lists_everything():
     overview = Overview(
         open_sheets=[
-            OpenSheet("os", "Betriebssysteme", 1, dt.datetime(2025, 10, 22, 23, 59, tzinfo=TZ), 1),
-            OpenSheet("os", "Betriebssysteme", 2, dt.datetime(2025, 10, 29, 23, 59, tzinfo=TZ), 1),
+            OpenSheet(
+                "os", "Betriebssysteme", 1, dt.datetime(2025, 10, 22, 23, 59, tzinfo=TZ), 1, more=2
+            ),
+            OpenSheet("ro", "Rechnerorg", 2, dt.datetime(2025, 10, 29, 23, 59, tzinfo=TZ), 1),
             OpenSheet("la", "Lineare <Algebra>", 1, None, 1),
         ],
         expected=[
@@ -57,8 +59,10 @@ def test_offen_text_lists_everything():
     )
     message = text.offen(overview, NOW, TZ, "WS25/26")
     assert "Mi 22.10." in message
-    assert "❗ <b>Betriebssysteme</b> Blatt 1: Abgabe Mi 22.10. 23:59 (heute)" in message
-    assert "Blatt 2: Abgabe Mi 29.10. 23:59 (in 7 Tagen)" in message
+    assert (
+        "❗ <b>Betriebssysteme</b> Blatt 1: Abgabe Mi 22.10. 23:59 (heute) (+2 weitere)" in message
+    )
+    assert "<b>Rechnerorg</b> Blatt 2: Abgabe Mi 29.10. 23:59 (in 7 Tagen)\n" in message
     assert "Lineare &lt;Algebra&gt;</b> Blatt 1: Abgabe unbekannt" in message  # HTML-escaped
     assert "Blatt 3: erscheint Di 28.10., Abgabe Mi 05.11. 23:59" in message
     assert "Klausuranmeldung bis" in message

@@ -124,6 +124,7 @@ async def test_modules_files_and_assignments(sessions, tmp_path, pdf):
         assert len(blatt) == 2
 
         open_items = structured(await client.call_tool("open_assignments", {}))
+        assert all(not a["overdue"] for a in open_items)
         assert [(a["kind"], a["number"]) for a in open_items] == [
             ("exercise_sheet", 2),  # sheet 1 is submitted
             ("exam", 1),

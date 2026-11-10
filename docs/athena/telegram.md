@@ -8,7 +8,7 @@ pay-per-token API, whereas questions about the material go through the
 
 | Command | Does |
 |---|---|
-| `/offen` | Open exercise sheets (known, not marked as submitted, deadline not over), the next expected sheet per module from the [sheet rhythm](semester-files.md#sheet-rhythm-sheets), exam registration deadlines and exams within 14 days |
+| `/offen` | Per module the **next** open exercise sheet (earliest deadline; without a known deadline the newest), with "(+N weitere)" if more are open; the next expected sheet per module from the [sheet rhythm](semester-files.md#sheet-rhythm-sheets); exam registration deadlines and exams within 14 days |
 | `/abgabe <modul> <nr> [punkte]` | Mark a sheet as submitted, optionally with points: `/abgabe os 5`, `/abgabe os 5 18`, `/abgabe os 5 17,5/20`. Works for sheets athena hasn't seen yet |
 | `/semester` | Per module: sheets submitted / known, points so far and the admission threshold (✅ / ⚠️) |
 | `/hilfe`, `/start` | Help |
@@ -21,8 +21,8 @@ Example:
 ```
 📋 Offen · Mi 22.10. · WS25/26
 
-• ❗ Betriebssysteme Blatt 1: Abgabe Mi 22.10. 23:59 (heute)
-• Betriebssysteme Blatt 2: Abgabe Mi 29.10. 23:59 (in 7 Tagen)
+• ❗ Betriebssysteme Blatt 1: Abgabe Mi 22.10. 23:59 (heute) (+1 weitere)
+• Rechnerorganisation Blatt 2: Abgabe Fr 24.10. 12:00 (in 2 Tagen)
 
 Erwartet
 • Betriebssysteme Blatt 3: erscheint Di 28.10., Abgabe Mi 05.11. 23:59
@@ -30,6 +30,14 @@ Erwartet
 Fristen
 • 🎓 Betriebssysteme: Klausuranmeldung bis Do 30.10. 23:59
 ```
+
+A sheet is **open** if it is not marked as submitted and
+- its deadline is not over, or
+- it has no known deadline and appeared at most `ATHENA_OPEN_SHEET_MAX_AGE_DAYS` (default 14)
+  days ago,
+
+and its module doesn't set `track_sheets: false` (e.g. courses that only contain old
+material). The connector's `open_assignments` uses the same rules.
 
 All commands use the **current semester**: the one whose lecture period (plus 60 days
 for exams) contains today, otherwise the latest started one.
@@ -53,6 +61,9 @@ one per crawl cycle. Alerts need `ATHENA_TELEGRAM_BOT_TOKEN` and
 
 ## Security
 
+- The bot token never appears in logs: HTTP client loggers (which would log request URLs
+  containing the token) are kept at WARNING (`olymp_shared.logging`); the E2E tests check
+  the container logs.
 - The bot only reacts to messages from `ATHENA_TELEGRAM_CHAT_ID`; everything else is
   ignored (except `/start` while no chat id is configured).
 - It uses long polling, so it needs no public endpoint and no open port.

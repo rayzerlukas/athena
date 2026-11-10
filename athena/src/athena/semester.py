@@ -81,6 +81,8 @@ class Module(_Model):
     lectures: list[Slot] = []
     exercises: list[Slot] = []
     sheets: SheetRules | None = None
+    track_sheets: bool = True
+    """False: exercise sheets of this module never show up as open (e.g. old material)."""
     admission: Admission | None = None
     exam: Exam | None = None
 

@@ -40,3 +40,18 @@ def test_load_reads_extra_env_file(monkeypatch, tmp_path):
     settings = DemoSettings.load()
     assert settings.name == "from-file"
     assert settings.log_level == "DEBUG"
+
+
+def test_http_client_loggers_stay_quiet(caplog):
+    """Regression: httpx logged Telegram URLs incl. the bot token at INFO."""
+    import logging
+
+    configure_logging("DEBUG", json=True)
+    for name in ("httpx", "httpcore"):
+        logger = logging.getLogger(name)
+        assert logger.level == logging.WARNING
+    with caplog.at_level(logging.DEBUG):
+        logging.getLogger("httpx").info(
+            "HTTP Request: POST https://api.telegram.org/bot123:SECRET/getMe"
+        )
+    assert "SECRET" not in caplog.text

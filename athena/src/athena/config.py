@@ -20,6 +20,9 @@ class Settings(BaseAppSettings):
     timezone: str = "Europe/Berlin"
     """Timezone used to interpret times in the semester YAML files."""
 
+    open_sheet_max_age_days: int = 14
+    """Sheets without a known deadline count as open for this many days after they appeared."""
+
     # --- ILIAS (KIT) ---
     ilias_username: str | None = None
     """KIT account, e.g. "uxxxx"."""

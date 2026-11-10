@@ -58,7 +58,8 @@ def offen(overview: Overview, now: dt.datetime, tz: ZoneInfo, semester_label: st
                 else "Abgabe unbekannt"
             )
             urgent = "❗ " if s.due_at and (s.due_at - now) <= dt.timedelta(days=1) else ""
-            lines.append(f"• {urgent}<b>{escape(s.module_name)}</b> {sheet}: {due}")
+            more = f" (+{s.more} weitere)" if s.more else ""
+            lines.append(f"• {urgent}<b>{escape(s.module_name)}</b> {sheet}: {due}{more}")
     else:
         lines += ["", "✅ Keine offenen Blätter."]
 

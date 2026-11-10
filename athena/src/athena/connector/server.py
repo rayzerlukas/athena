@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from athena.assignments import open_sheets
 from athena.db.models import File, Item, ItemKind, Module
 from athena.search import read_pages, search
 
@@ -79,6 +80,7 @@ class Assignment(BaseModel):
     title: str | None
     starts_at: dt.datetime | None = Field(None, description="Exam date")
     due_at: dt.datetime | None = Field(None, description="Submission / registration deadline")
+    overdue: bool = Field(False, description="Deadline has passed (only with include_overdue)")
     file_ids: list[int] = []
 
 
@@ -86,7 +88,11 @@ def _float(value: Decimal | None) -> float | None:
     return float(value) if value is not None else None
 
 
-def build_server(sessions: async_sessionmaker[AsyncSession], max_pages: int = 20) -> MCPServer:
+def build_server(
+    sessions: async_sessionmaker[AsyncSession],
+    max_pages: int = 20,
+    open_sheet_max_age_days: int = 14,
+) -> MCPServer:
     server = MCPServer(
         "athena",
         title="athena: course material",
@@ -236,37 +242,73 @@ def build_server(sessions: async_sessionmaker[AsyncSession], max_pages: int = 20
         ]
 
     @server.tool(annotations=READ_ONLY)
-    async def open_assignments() -> list[Assignment]:
-        """Exercise sheets not marked as submitted yet, and upcoming exams.
+    async def open_assignments(
+        semester: str | None = None, include_overdue: bool = False
+    ) -> list[Assignment]:
+        """Exercise sheets that still need work, and upcoming exams.
 
-        Sorted by deadline (sheets without a known deadline last).
+        A sheet is open if it is not marked as submitted and its deadline is not over; sheets
+        without a known deadline count as open for a limited time after they appeared.
+        Modules can opt out of sheet tracking. Same rules as the Telegram command /offen,
+        which additionally shows only the next sheet per module.
+
+        Args:
+            semester: Optional semester id (e.g. "ws25"); default: all semesters.
+            include_overdue: Also list sheets whose deadline has passed (marked overdue).
         """
         now = dt.datetime.now(dt.UTC)
-        stmt = (
-            select(Item, Module)
-            .join(Module, Module.id == Item.module_id)
-            .where(Item.cancelled.is_(False))
-            .where(
-                ((Item.kind == ItemKind.EXERCISE_SHEET) & Item.submitted.is_not(True))
-                | (
-                    (Item.kind == ItemKind.EXAM)
-                    & ((Item.starts_at.is_(None)) | (Item.starts_at >= now))
-                )
-            )
-            .order_by(Item.due_at.asc().nulls_last(), Module.key, Item.number)
-        )
         async with sessions() as session:
-            rows = (await session.execute(stmt)).all()
-            file_ids: dict[int, list[int]] = {}
-            item_ids = [item.id for item, _ in rows]
-            if item_ids:
-                for item_id, fid in (
-                    await session.execute(
-                        select(File.item_id, File.id).where(File.item_id.in_(item_ids))
+            sheets = await open_sheets(
+                session,
+                now,
+                semester,
+                max_age_days=open_sheet_max_age_days,
+                include_overdue=include_overdue,
+            )
+            exam_stmt = (
+                select(Item, Module)
+                .join(Module, Module.id == Item.module_id)
+                .where(
+                    Item.kind == ItemKind.EXAM,
+                    Item.cancelled.is_(False),
+                    (Item.starts_at.is_(None)) | (Item.starts_at >= now),
+                )
+                .order_by(Item.starts_at.asc().nulls_last())
+            )
+            if semester:
+                exam_stmt = exam_stmt.where(Module.semester_id == semester)
+            exams = (await session.execute(exam_stmt)).all()
+            items = {
+                i.id: i
+                for i in (
+                    await session.scalars(
+                        select(Item).where(Item.id.in_([s.item_id for s in sheets]))
                     )
-                ).all():
-                    file_ids.setdefault(item_id, []).append(fid)
-        return [
+                ).all()
+            }
+            file_ids: dict[int, list[int]] = {}
+            for item_id, fid in (
+                await session.execute(
+                    select(File.item_id, File.id).where(File.item_id.in_(list(items)))
+                )
+            ).all():
+                file_ids.setdefault(item_id, []).append(fid)
+
+        result = [
+            Assignment(
+                module=s.module,
+                module_name=s.module_name,
+                kind=ItemKind.EXERCISE_SHEET.value,
+                number=s.number,
+                title=items[s.item_id].title,
+                starts_at=items[s.item_id].starts_at,
+                due_at=s.due_at,
+                overdue=s.overdue,
+                file_ids=sorted(file_ids.get(s.item_id, [])),
+            )
+            for s in sheets
+        ]
+        result += [
             Assignment(
                 module=m.key,
                 module_name=m.name,
@@ -275,9 +317,9 @@ def build_server(sessions: async_sessionmaker[AsyncSession], max_pages: int = 20
                 title=item.title,
                 starts_at=item.starts_at,
                 due_at=item.due_at,
-                file_ids=sorted(file_ids.get(item.id, [])),
             )
-            for item, m in rows
+            for item, m in exams
         ]
+        return result
 
     return server

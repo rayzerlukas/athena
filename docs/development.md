@@ -8,7 +8,8 @@ Postgres ≥ 16).
 ```bash
 uv sync --all-packages                         # install all workspace members + dev tools
 uv run pre-commit install                      # git hooks (once per clone)
-docker compose -f docker-compose.dev.yml up -d # Postgres on localhost:5432 (+ athena_test DB)
+docker compose -f docker-compose.dev.yml up -d # Postgres on localhost:5432 (+ athena_test DB),
+                                               # project olymp-dev, separate from docker-compose.yml
 cp .env.example .env                           # local settings, never committed
 ```
 

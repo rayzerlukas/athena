@@ -1,0 +1,125 @@
+# Quality checks
+
+How changes are verified in this repo, where each check lives and when it runs. These checks
+apply to every change, whether written by hand, in an interactive Claude session or later by
+[hephaistos](../hephaistos/README.md), which relies on them as its independent referee.
+
+Status: ✅ in place · 🔜 planned
+
+## Layers
+
+```
+ ① local (pre-commit, seconds)          ruff, format, lockfile, secrets, file size
+        │ commit
+        ▼
+ ② pull request (GitHub Actions,        lint, types, unit/DB/property/golden tests,
+    required checks, minutes)           diff coverage, migrations, docs, E2E, security
+        │ merge (only if all green)
+        ▼
+ ③ nightly (GitHub Actions)             mutation tests, live smoke tests, full security scan
+        │
+        ▼
+ ④ after deployment (server)            health checks, smoke tests, rollback on failure
+```
+
+Principles:
+
+- **Fast feedback first:** cheap checks run earlier (locally, then in CI); slow or
+  external ones run nightly.
+- **Deterministic:** checks in ① and ② never touch the internet services athena talks to
+  (ILIAS, Telegram, Claude); they use fakes and recorded fixtures. Only ③ live checks do,
+  read-only and with their own secrets.
+- **Required means required:** every check in ② is a required status check on `main`;
+  nothing merges red, including automated changes.
+- **Every bug gets a check:** a bug found in real use gets a regression test in the layer
+  that would have caught it earliest.
+
+## Checks
+
+### ① Local (pre-commit)
+
+| Check | Status | Config |
+|---|---|---|
+| ruff lint + format | ✅ | `pyproject.toml` (`[tool.ruff]`), `.pre-commit-config.yaml` |
+| `uv lock` up to date | ✅ | `.pre-commit-config.yaml` |
+| no commits on `main`, files ≤ 1 MB, no private keys | ✅ | `.pre-commit-config.yaml` |
+| secret scan (gitleaks) | ✅ | `.pre-commit-config.yaml` |
+
+### ② Pull request (required)
+
+| Check | Status | Catches | Lives in | Workflow / job |
+|---|---|---|---|---|
+| ruff lint + format | ✅ | style, obvious errors | `pyproject.toml` | `ci.yml` / `lint-test` |
+| unit and database tests | ✅ | logic errors | `<app>/tests/` | `ci.yml` / `lint-test` |
+| models ↔ migrations in sync | ✅ | missing migrations | `athena/tests/test_athena_migrations.py` | `ci.yml` / `lint-test` |
+| image builds | ✅ | broken Dockerfiles | `<app>/Dockerfile` | `<app>-image.yml` |
+| strict type checking (pyright) | 🔜 | wrong types, unhandled `None` | `pyproject.toml` (`[tool.pyright]`) | `ci.yml` / `types` |
+| diff coverage ≥ 90 % of changed lines | 🔜 | new code without tests | `pyproject.toml` (`[tool.coverage]`) | `ci.yml` / `coverage` |
+| property-based tests (Hypothesis) | 🔜 | edge cases in parsers and time logic (sheet names, `/abgabe`, schedules, DST) | `<app>/tests/test_<app>_*_properties.py` | `ci.yml` / `lint-test` |
+| golden / contract tests | 🔜 | unnoticed interface changes: recorded anonymised ILIAS pages, MCP tool schemas, bot texts | `<app>/tests/fixtures/`, `<app>/tests/golden/` | `ci.yml` / `lint-test` |
+| upgrade test | 🔜 | broken upgrades: database of the last release → current migrations → checks | `tests/upgrade/` | `ci.yml` / `upgrade` |
+| configuration check | 🔜 | `.env.example` must load; every setting documented in `docs/<app>/configuration.md` and present in `.env.example` | `scripts/check_settings_docs.py` | `ci.yml` / `docs` |
+| docs links | 🔜 | broken relative links and anchors | `scripts/check_links.py` | `ci.yml` / `docs` |
+| end-to-end with the real images | 🔜 | integration bugs: `docker compose up`, health, MCP client calls, bot against a fake Telegram API, crawl/index/extract on fixture files | `tests/e2e/` (+ `tests/e2e/fakes/`) | `e2e.yml` |
+| dependency audit (pip-audit / OSV) | 🔜 | vulnerable dependencies | `uv.lock` | `security.yml` |
+| static security analysis (Semgrep / Bandit) | 🔜 | risky code patterns | `.semgrep.yml` | `security.yml` |
+| image scan (Trivy) | 🔜 | vulnerable OS packages in images | – | `security.yml` |
+
+### ③ Nightly
+
+| Check | Status | Catches | Lives in | Workflow |
+|---|---|---|---|---|
+| mutation testing (mutmut) on core modules | 🔜 | tests that don't actually detect bugs | `pyproject.toml` (`[tool.mutmut]`) | `nightly.yml` |
+| live smoke tests (read-only): one ILIAS course, Telegram `getMe`, connector `/health` + one search | 🔜 | changes on the outside (KIT, PFERD, Telegram) | `tests/live/` (marker `live`, excluded by default) | `nightly.yml` |
+| full security scan of `main` and published images | 🔜 | newly disclosed vulnerabilities | – | `nightly.yml` |
+
+Failures create a GitHub issue and a Telegram message.
+
+### ④ After deployment
+
+| Check | Status | Lives in |
+|---|---|---|
+| container health checks (`/health`, worker heartbeat) | 🔜 | Compose / app definitions |
+| post-deploy smoke tests, rollback to the previous image on failure | 🔜 | deployment tooling (with the server setup) |
+| crawl failure alerts | ✅ | `athena/src/athena/notify.py` |
+
+## Where tests live
+
+```
+olymp/
+├── <app>/tests/                 # tests of one app (unit, DB, property, golden)
+│   ├── fixtures/                # recorded inputs (anonymised ILIAS pages, PDFs)
+│   └── golden/                  # expected outputs (tool schemas, bot texts)
+├── shared/tests/                # tests of the shared library
+├── tests/                       # system-level tests across apps and images
+│   ├── e2e/                     # docker compose up + real images + fakes
+│   │   └── fakes/               # fake Telegram API, fake ILIAS where needed
+│   ├── upgrade/                 # last release → current
+│   └── live/                    # against real services, nightly only
+└── scripts/                     # check scripts used by CI (docs, settings, links)
+```
+
+Rule of thumb: a test that needs only one app's code goes into `<app>/tests/`; a test that
+needs running containers, several apps or a previous release goes into `tests/`.
+
+## Running checks locally
+
+```bash
+uv run pre-commit run --all-files        # layer ①
+uv run pytest                            # unit/DB tests (needs ATHENA_TEST_DATABASE_URL)
+uv run pytest tests/e2e                  # 🔜 end-to-end (needs Docker)
+uv run pytest -m live tests/live         # 🔜 live smoke tests (needs real credentials)
+```
+
+## Roadmap
+
+Ordered by value; each item is independent.
+
+1. End-to-end tests with docker compose (would have caught both bugs from the first real test)
+2. Configuration and docs checks
+3. Strict type checking and diff coverage
+4. Property-based tests for parsers and time logic
+5. Security workflow (dependency audit, Semgrep, Trivy)
+6. Upgrade test (once the first release exists)
+7. Golden/contract tests with anonymised ILIAS fixtures
+8. Nightly: live smoke tests, mutation testing

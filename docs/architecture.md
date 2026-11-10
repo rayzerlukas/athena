@@ -38,7 +38,7 @@ A uv workspace with three members. Each app has its own `pyproject.toml`, `src/`
 - The manual **Release** workflow tags `<app>-vX.Y.Z`, creates a GitHub Release and
   pushes `:X.Y.Z`, `:X.Y` and `:latest`. Servers run released versions only.
 
-Details: [development.md](development.md).
+Details: [development.md](development.md); all checks: [quality.md](quality.md).
 
 ## athena at runtime
 

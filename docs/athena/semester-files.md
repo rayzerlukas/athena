@@ -1,0 +1,78 @@
+# Semester files
+
+One YAML file per semester in the semesters directory (`athena/semesters/` in the repo,
+`ATHENA_SEMESTERS_DIR` at runtime). The **file name is the semester id**: `ws25.yaml` →
+`ws25`. Files starting with `_` are templates and ignored
+([`_example.yaml`](../../athena/semesters/_example.yaml)).
+
+Unknown keys are rejected, so typos fail with an error instead of being ignored.
+
+## Example
+
+```yaml
+label: WS25/26
+start: 2025-10-13            # first day of lectures
+end: 2026-02-13              # last day of lectures
+no_lectures:                 # holidays / breaks
+  - 2025-11-01
+  - { from: 2025-12-22, to: 2026-01-06 }
+
+modules:
+  - id: os
+    name: Betriebssysteme
+    ects: 6
+    ilias_ref: 123456
+    lectures:
+      - { weekday: mon, time: "10:00", duration_min: 90, room: "HS 1" }
+    exercises:
+      - { weekday: thu, time: "14:00" }
+    sheets:
+      due_weekday: wed
+      due_time: "23:59"
+    admission:
+      min_points_percent: 50
+      min_presentations: 1
+    exam:
+      date: 2026-02-20T10:00
+      registration_deadline: 2026-01-31
+      room: "Audimax"
+```
+
+## Reference
+
+### Semester
+
+| Key | Required | Description |
+|---|---|---|
+| `label` | yes | Display name, e.g. `WS25/26` (alias: `semester`) |
+| `start`, `end` | yes | First and last day of lectures (`YYYY-MM-DD`) |
+| `no_lectures` | no | List of dates or `{from: date, to: date}` ranges without lectures |
+| `modules` | no | List of modules |
+| `id` | no | Must equal the file name if given |
+
+### Module
+
+| Key | Required | Description |
+|---|---|---|
+| `id` | yes | Short id, lowercase letters/digits/`-` (e.g. `os`). Used in folder names, search filters and commands |
+| `name` | yes | Full name |
+| `ects` | no | Credit points |
+| `ilias_ref` | no | ILIAS course `ref_id` (the number in the course URL, `…ref_id=123456`). Only modules with it are crawled |
+| `lectures`, `exercises` | no | Weekly slots: `weekday` (`mon`…`sun`), `time` (`"HH:MM"`), `duration_min` (default 90), `room` |
+| `sheets` | no | `due_weekday`, `due_time` (default `23:59`). Release rhythm for `/offen` is planned |
+| `admission` | no | Exam admission rules: `min_points_percent`, `min_presentations`, `notes` |
+| `exam` | no | `date` (date or date-time), `registration_deadline` (date), `room` |
+
+## What the sync does
+
+On every worker start (and `python -m athena sync-semesters`):
+
+- semesters and modules are created or updated; the full module definition is stored in
+  `modules.config`,
+- lectures and tutorials are generated from the weekly slots, skipping `no_lectures`,
+  numbered chronologically, timezone-aware (DST-safe),
+- the exam becomes an item (`due_at` = registration deadline, 23:59),
+- personal state on items (submitted, points, notes, …) is **never** overwritten,
+- sessions that disappear from the schedule are deleted, or marked `cancelled` if they
+  already carry personal state,
+- modules removed from the file are kept with their data and reported in the log.

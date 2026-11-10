@@ -10,12 +10,19 @@ The owner communicates in German; code, comments, commit messages and docs are i
   Static semester definitions live in `athena/semesters/*.yaml`; dynamic state goes in the database.
   ILIAS access goes through PFERD (pinned exact version, used as a library via
   `athena/ilias/`); keep PFERD-specific code inside that package. Tests must never
-  hit the real ILIAS.
+  hit the real ILIAS. The MCP connector (`athena/connector/`, mcp SDK 2.x `MCPServer`)
+  is read-only and protected by a bearer token; Claude is used via the owner's
+  subscription, never via the API.
 - `shared/` – package `olymp_shared`, used by all apps. Put code here only when at least
   two apps need it.
 
 Each app: `src/<app>/` (entry point `python -m <app>`), `tests/`, `Dockerfile`, own `pyproject.toml`.
 Settings classes extend `olymp_shared.config.BaseAppSettings` with an app-specific env prefix.
+
+## Documentation
+`docs/` holds the documentation (index: `docs/README.md`); app READMEs link into it.
+Every change in behaviour, configuration (new settings → `docs/athena/configuration.md`
+and `.env.example`), CLI or setup updates the docs in the same PR.
 
 ## Commands
 ```bash

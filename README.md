@@ -1,12 +1,15 @@
 # olymp
 
-Monorepo for my self-hosted projects. Everything runs as Docker containers on an
-Umbrel home server; images are built by GitHub Actions and published to GHCR.
+Monorepo for my self-hosted projects. Everything runs as Docker containers, locally or
+on an Umbrel home server; images are built by GitHub Actions and published to GHCR.
+
+📖 **Documentation:** [docs/](docs/README.md): architecture, development, decisions and
+detailed guides per app.
 
 | App | Purpose |
 |---|---|
 | [`apollo/`](apollo/) | Stock watcher and news bot: watches my portfolio, analyses news and filings with Claude, checks investment theses, alerts via Telegram. |
-| [`athena/`](athena/) | Study tracker: crawls ILIAS for lectures and exercise sheets, tracks attendance, submissions and deadlines, Telegram bot, Claude connector (MCP) for questions about course material. |
+| [`athena/`](athena/) | Study tracker and source for Claude: crawls KIT ILIAS, makes lecture material searchable, exposes it to Claude as an MCP connector; Telegram commands for open assignments (planned). |
 | [`shared/`](shared/) | Shared building blocks (`olymp_shared`): config, logging, later Telegram and Claude clients. |
 
 ## Layout
@@ -16,7 +19,10 @@ olymp/
 ├── apollo/            # app: src/apollo, tests, Dockerfile
 ├── athena/            # app: src/athena, tests, Dockerfile, semesters/*.yaml
 ├── shared/            # library used by all apps
+├── docs/              # documentation
 ├── .github/workflows/ # CI (lint + tests) and image builds
+├── docker-compose.yml # run athena locally as containers
+├── docker-compose.dev.yml # Postgres for development and tests
 ├── pyproject.toml     # uv workspace root, ruff + pytest config
 └── uv.lock
 ```

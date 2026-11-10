@@ -1,0 +1,78 @@
+# Running athena
+
+athena runs the same way on a laptop and on the server: two processes from one image
+plus Postgres.
+
+## Option A: Docker Compose (recommended)
+
+```bash
+cp .env.example .env      # fill in ATHENA_ILIAS_* and ATHENA_MCP_TOKEN
+mkdir -p data             # downloads; must be writable by uid 1000 (the container user)
+docker compose up -d --build
+docker compose logs -f athena-worker
+```
+
+Services (`docker-compose.yml`):
+
+| Service | Does |
+|---|---|
+| `postgres` | database (volume `postgres-data`) |
+| `athena-worker` | `athena run`: migrate, sync semesters, crawl/index/extract every interval |
+| `athena-mcp` | `athena mcp`: connector on `127.0.0.1:8080` |
+
+Semester files are mounted from `athena/semesters/`, downloads go to `./data`.
+
+## Option B: directly with uv (development)
+
+```bash
+docker compose -f docker-compose.dev.yml up -d   # only Postgres
+cp .env.example .env
+uv run python -m athena run                      # worker (Ctrl+C to stop)
+uv run python -m athena mcp                      # connector, in a second terminal
+```
+
+## First start checklist
+
+1. Create your semester file, e.g. `athena/semesters/ws25.yaml`, with the `ilias_ref`
+   of every course ([semester-files.md](semester-files.md)).
+2. Set `ATHENA_ILIAS_USERNAME`, `ATHENA_ILIAS_PASSWORD`, `ATHENA_ILIAS_TOTP_SECRET`.
+3. Test one course: `uv run python -m athena crawl --module <id>`.
+4. Check the result: `uv run python -m athena search "<a word from the slides>"`.
+5. Set `ATHENA_MCP_TOKEN`, start the connector and try it with Claude Code
+   ([connector.md](connector.md)).
+
+## CLI reference
+
+| Command | Does |
+|---|---|
+| `athena run` | default; migrate, sync, then crawl periodically until SIGTERM/Ctrl+C |
+| `athena migrate` | apply database migrations |
+| `athena sync-semesters` | import the semester YAML files |
+| `athena crawl [--module ID] [--index-only]` | one crawl → index → extract cycle |
+| `athena extract [--force]` | extract text from new/changed files (or all) |
+| `athena search QUERY [--module M] [--limit N]` | full-text search from the terminal |
+| `athena mcp` | serve the MCP connector |
+
+Run them as `uv run python -m athena …` locally or
+`docker compose exec athena-worker python -m athena …` in Docker.
+
+## Logs
+
+JSON lines in containers (`ATHENA_LOG_JSON=true`), readable output locally. Useful
+events: `files indexed` (with new files), `text extracted`, warnings for failed
+extraction, files without text, directories that match no module, and failed crawls.
+PFERD prints its own progress and a summary of added/changed files.
+
+## Troubleshooting
+
+| Symptom | Likely cause / fix |
+|---|---|
+| `ILIAS rejected the username or password` | Check `ATHENA_ILIAS_USERNAME` / `_PASSWORD`; log in once in the browser |
+| `ILIAS rejected the TOTP code` | Wrong secret, or the machine's clock is off (TOTP needs correct time) |
+| `ILIAS Shibboleth entitlements changed` | Log in once in the browser and accept the consent screen |
+| `ILIAS credentials not set, skipping download` | Credentials missing; the worker still indexes local files |
+| `directory does not match a module` | A folder in the data dir has no module with that id in the semester file |
+| `no text found (scanned document?)` | PDF contains images only; not searchable until OCR exists |
+| Connector returns 401 | Missing/wrong `Authorization: Bearer` header in the client |
+| Connector refuses to start | `ATHENA_MCP_TOKEN` missing while listening on a non-local address |
+| Permission denied writing `/data/files` | Host directory not writable by uid 1000: `sudo chown 1000:1000 data` |

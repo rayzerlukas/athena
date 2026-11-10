@@ -1,0 +1,104 @@
+# MCP connector
+
+The connector makes athena a source for Claude: in any Claude chat (web, desktop,
+mobile) Claude can search and read your course material and look up open assignments.
+It runs on your **Claude subscription**; no API key or per-token costs are involved.
+
+## Tools
+
+All tools are read-only (`readOnlyHint`).
+
+| Tool | Arguments | Returns |
+|---|---|---|
+| `search_documents` | `query`, `module?`, `semester?`, `limit?` (1-50, default 10) | Ranked page hits: `file_id`, `path`, `page`, `page_count`, `module`, `snippet` |
+| `read_document` | `file_id`, `first_page?` (default 1), `last_page?` | Page texts, at most `ATHENA_MCP_MAX_PAGES` per call, plus a `note` telling Claude how to continue |
+| `list_modules` | `semester?` | Modules with ECTS, number of files and open exercise sheets |
+| `list_files` | `module`, `semester?`, `path_contains?` | Documents of a module (newest first) with `file_id`, page count, sheet number |
+| `open_assignments` | – | Exercise sheets not marked as submitted, and upcoming exams, sorted by deadline |
+
+The server also sends instructions telling Claude to search first, then read the
+relevant pages, and to cite sources as `<path>, p. <page>`.
+
+Example questions:
+
+- "Was ist auf Blatt 5 in OS zu tun?"
+- "Erklär mir, wie der TLB funktioniert, mit Bezug auf die Vorlesungsfolien."
+- "Welche Abgaben sind noch offen?"
+
+## Running it
+
+```bash
+uv run python -m athena mcp   # Streamable HTTP on ATHENA_MCP_HOST:ATHENA_MCP_PORT, path /mcp
+```
+
+- `GET /health` → `{"status": "ok"}` (no token needed).
+- `POST /mcp` → MCP endpoint, requires `Authorization: Bearer <ATHENA_MCP_TOKEN>`.
+- Stateless HTTP with JSON responses: no server-side sessions, so restarts and proxies
+  don't break connected clients.
+
+With `docker compose up` (see [operations.md](operations.md)) the connector runs as
+`athena-mcp` on `127.0.0.1:8080`.
+
+## Security
+
+- Claude connects **from Anthropic's cloud**, also when you use the mobile app, so the
+  connector must be reachable from the internet over HTTPS.
+- Every request to `/mcp` must carry the bearer token. Without `ATHENA_MCP_TOKEN` the
+  connector refuses to start unless it listens on localhost only.
+- The token is compared in constant time. Use a long random value:
+  `python -c "import secrets; print(secrets.token_urlsafe(32))"`. Store it in your
+  password manager; rotate it by changing the variable and the connector settings.
+- The tools only read. They cannot change data, trigger crawls or reach ILIAS.
+- Recommended exposure: **Tailscale Funnel** (HTTPS with a valid certificate, no open
+  router ports). Expose only the connector, nothing else.
+
+## Testing locally with Claude Code
+
+Before exposing anything, try it from your own machine:
+
+```bash
+export ATHENA_MCP_TOKEN=$(python -c "import secrets; print(secrets.token_urlsafe(32))")
+uv run python -m athena mcp &
+claude mcp add --transport http athena http://localhost:8080/mcp \
+  --header "Authorization: Bearer $ATHENA_MCP_TOKEN"
+```
+
+Then ask Claude Code something like "Search athena for Seitentabelle".
+
+## Making it reachable (Tailscale Funnel)
+
+On the machine running the connector, with Tailscale installed and Funnel allowed for
+this device in the tailnet policy:
+
+```bash
+tailscale funnel --bg 8080
+```
+
+The connector is then available at `https://<machine>.<tailnet>.ts.net/mcp`. Check with
+`curl https://<machine>.<tailnet>.ts.net/health`. The exact steps on the Umbrel follow
+when the device is set up.
+
+## Adding it to Claude
+
+In Claude (web or desktop): **Settings → Connectors → Add custom connector**:
+
+| Field | Value |
+|---|---|
+| Name | `athena` |
+| URL | `https://<machine>.<tailnet>.ts.net/mcp` |
+| Authentication | *No sign in* |
+| Request headers | `Authorization: Bearer <ATHENA_MCP_TOKEN>` |
+
+Custom connectors are available on Pro and higher plans and are then usable in all
+Claude apps, including mobile. Menu names follow Anthropic's help article
+"Getting started with custom connectors using remote MCP" and may change.
+
+## Implementation
+
+- `athena/connector/server.py`: tool definitions (`build_server`), using the official
+  MCP Python SDK (`mcp` 2.x, `MCPServer`).
+- `athena/connector/app.py`: HTTP app (`create_app`) with `/health`, `/mcp` and the
+  bearer-token middleware. DNS-rebinding host checks are disabled because the token
+  protects the endpoint and the public hostname is not known in advance.
+- Tests (`athena/tests/test_athena_connector.py`) call every tool through a real MCP
+  client in-process and check the HTTP authentication.

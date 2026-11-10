@@ -106,3 +106,24 @@ async def test_pferd_loads_our_config_and_authenticators(tmp_path):
 def test_register_requires_credentials(tmp_path):
     with pytest.raises(RuntimeError, match="credentials missing"):
         register_authenticators(make_settings(tmp_path, ilias_password=None))
+
+
+def test_relative_data_dir_is_not_nested(tmp_path, monkeypatch):
+    """Regression: ATHENA_DATA_DIR=data ended up in data/data/<semester>/<module>."""
+    monkeypatch.chdir(tmp_path)
+    settings = make_settings(tmp_path, data_dir="data")
+    targets = crawl_targets([semester()], settings.data_dir)
+    parser = build_config(settings, targets)
+
+    expected = tmp_path.resolve() / "data" / "ws25" / "os"
+    assert targets[0].output_dir == expected
+    assert parser["crawl:ws25-os"]["output_dir"] == str(expected)
+    assert parser[parser.default_section]["working_dir"] == str(tmp_path.resolve() / "data")
+
+    # what PFERD does: working_dir / output_dir
+    pferd = Pferd(Config(parser), None, None)
+    register_authenticators(settings)
+    pferd._load_authenticators()
+    pferd._load_crawlers()
+    resolved = pferd._crawlers["crawl:ws25-os"]._output_dir._root
+    assert resolved == expected

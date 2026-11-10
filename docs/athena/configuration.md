@@ -24,7 +24,7 @@ Secrets are marked 🔒. Never commit them; keep a copy in a password manager.
 | Variable | Default | Description |
 |---|---|---|
 | `ATHENA_DATABASE_URL` | `postgresql+asyncpg://athena:athena@localhost:5432/athena` | Postgres connection (driver must be `asyncpg`) |
-| `ATHENA_DATA_DIR` | `/data/files` | Downloaded documents: `<data_dir>/<semester>/<module>/…` |
+| `ATHENA_DATA_DIR` | `/data/files` | Downloaded documents: `<data_dir>/<semester>/<module>/…`. Relative paths (e.g. `data`) are relative to the directory athena is started in |
 | `ATHENA_SEMESTERS_DIR` | `/config/semesters` | Semester YAML files ([semester-files.md](semester-files.md)) |
 
 ## ILIAS crawler

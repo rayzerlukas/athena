@@ -20,7 +20,8 @@ uv sync --all-packages
 uv run pytest
 uv run ruff check . && uv run ruff format --check .
 ```
-Run all three before committing. Test file names must be unique across the repo
+Run all three before committing (the pre-commit hooks do this automatically
+after `uv run pre-commit install`). Test file names must be unique across the repo
 (e.g. `test_apollo_*.py`), since tests use pytest's default import mode.
 
 ## Conventions
@@ -31,3 +32,11 @@ Run all three before committing. Test file names must be unique across the repo
 - Never commit secrets (`.env`) or data (PDFs, databases); `.gitignore` blocks `*.pdf`.
 - Keep it simple: asyncio + APScheduler, Postgres (also as job queue), no Redis/Celery/K8s.
 - Integrations that touch money (IBKR) are read-only. Never add order placement.
+
+## Git workflow
+- Never commit or push to `main`. Work on a branch (`feat/...`, `fix/...`) and open a PR.
+- Commit messages and PR titles: Conventional Commits with the app as scope,
+  e.g. `feat(athena): add exercise sheet model`.
+- Releases are made with the `Release` workflow (manual), never by editing versions
+  by hand. Versions live only in git tags `<app>-vX.Y.Z`; read them via
+  `olymp_shared.version.app_version()`.

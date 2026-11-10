@@ -11,7 +11,7 @@ from athena.config import Settings
 from athena.db.session import create_engine, create_sessionmaker
 from athena.deadlines import DeadlineReport, apply_deadlines
 from athena.extract import ExtractReport, extract_pending
-from athena.ilias.crawl import crawl_targets, run_pferd
+from athena.ilias.crawl import crawl_targets, run_pferd, stray_paths
 from athena.ilias.exercises import read_exercise_deadlines
 from athena.indexer import IndexReport, index_files
 from athena.semester import load_semesters
@@ -75,6 +75,11 @@ async def crawl_once(
         log.info("new file", path=path)
     for d in report.unknown_dirs:
         log.warning("directory does not match a module in the semester YAML", dir=d)
+    for path in stray_paths(semesters, settings.data_dir):
+        log.warning(
+            "left over from before the module had several ILIAS courses; move or delete it",
+            path=path,
+        )
     log_extract_report(extracted)
     log_deadline_report(deadlines)
     for sheet in submissions.marked:

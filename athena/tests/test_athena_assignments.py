@@ -192,3 +192,21 @@ def test_next_per_module():
         ("la", 1, 0),
         ("dt", 11, 1),  # no deadline: newest sheet, sorted last
     ]
+
+
+@pytest.mark.parametrize(
+    ("exam", "expected"),
+    [
+        ({"date": "2027-03-08"}, dt.date(2027, 3, 8)),
+        ({"date": "2027-03-08T10:00:00"}, None),  # has a time
+        ({"registration_deadline": "2027-01-31"}, None),
+        (None, None),
+        ({"date": "not a date"}, None),
+    ],
+)
+def test_exam_day(exam, expected):
+    from athena.assignments import exam_day
+    from athena.db.models import Module
+
+    module = Module(key="os", name="OS", semester_id="ws25", config={"exam": exam} if exam else {})
+    assert exam_day(module) == expected

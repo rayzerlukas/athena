@@ -69,6 +69,28 @@ def crawl_targets(
     return targets
 
 
+def stray_paths(semesters: list[Semester], data_dir: Path) -> list[str]:
+    """Files and folders directly in a multi-course module folder that belong to no course.
+
+    They are left over from before the module listed several ILIAS courses (downloads then
+    went into the module folder itself) and are indexed in addition to the new copies.
+    """
+    stray = []
+    for sem in semesters:
+        for mod in sem.modules:
+            courses = mod.ilias_courses
+            mod_dir = data_dir / sem.id / mod.id
+            if len(courses) < 2 or not mod_dir.is_dir():
+                continue
+            expected = {c.folder_name for c in courses}
+            stray += sorted(
+                f"{sem.id}/{mod.id}/{p.name}"
+                for p in mod_dir.iterdir()
+                if not p.name.startswith(".") and p.name not in expected
+            )
+    return stray
+
+
 def build_config(settings: Settings, targets: list[CrawlTarget]) -> ConfigParser:
     parser = ConfigParser(interpolation=None)
     parser[parser.default_section] = {

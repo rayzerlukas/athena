@@ -10,6 +10,7 @@ from olymp_shared.logging import get_logger
 from athena.config import Settings
 from athena.db.session import create_engine, create_sessionmaker
 from athena.deadlines import DeadlineReport, apply_deadlines
+from athena.exams import has_exam_index, rebuild_exam_index
 from athena.extract import ExtractReport, extract_pending
 from athena.ilias.crawl import crawl_targets, run_pferd, stray_paths
 from athena.ilias.exercises import read_exercise_deadlines
@@ -59,6 +60,9 @@ async def crawl_once(
             extracted = await extract_pending(session, settings.data_dir)
             deadlines = await apply_deadlines(session, exercises, crawler_modules, tz)
             submissions = await apply_submissions(session)
+            exams = None
+            if extracted.extracted or not await has_exam_index(session):
+                exams = await rebuild_exam_index(session)
             await apply_sheet_schedules(session, semesters, tz)
     finally:
         await engine.dispose()
@@ -82,6 +86,10 @@ async def crawl_once(
         )
     log_extract_report(extracted)
     log_deadline_report(deadlines)
+    if exams is not None:
+        log.info("exam index rebuilt", exams=exams.exams, tasks=exams.tasks)
+        for path in exams.without_tasks:
+            log.info("exam without recognisable tasks", path=path)
     for sheet in submissions.marked:
         log.info("sheet submitted (found own submission)", sheet=sheet)
     for path in submissions.unmatched:

@@ -1,0 +1,53 @@
+# athena configuration
+
+Settings come from environment variables with the prefix `ATHENA_`. They are read from,
+in increasing priority:
+
+1. `.env` in the working directory,
+2. the file named by `ATHENA_ENV_FILE` (e.g. a secrets file on the server),
+3. real environment variables.
+
+Secrets are marked 🔒. Never commit them; keep a copy in a password manager.
+
+## General
+
+| Variable | Default | Description |
+|---|---|---|
+| `ATHENA_LOG_LEVEL` | `INFO` | `DEBUG`, `INFO`, `WARNING`, `ERROR` |
+| `ATHENA_LOG_JSON` | `true` | JSON logs (containers); `false` for readable console output |
+| `ATHENA_ENV_FILE` | – | Extra env file to read, e.g. `/data/config/athena.env` |
+| `ATHENA_TIMEZONE` | `Europe/Berlin` | Timezone for times in the semester files |
+| `ATHENA_HEALTHCHECK_URL` | – | Reserved for an uptime ping (not used yet) |
+
+## Storage
+
+| Variable | Default | Description |
+|---|---|---|
+| `ATHENA_DATABASE_URL` | `postgresql+asyncpg://athena:athena@localhost:5432/athena` | Postgres connection (driver must be `asyncpg`) |
+| `ATHENA_DATA_DIR` | `/data/files` | Downloaded documents: `<data_dir>/<semester>/<module>/…` |
+| `ATHENA_SEMESTERS_DIR` | `/config/semesters` | Semester YAML files ([semester-files.md](semester-files.md)) |
+
+## ILIAS crawler
+
+| Variable | Default | Description |
+|---|---|---|
+| `ATHENA_ILIAS_USERNAME` | – | KIT account (`uxxxx`). Without it the worker only indexes local files |
+| `ATHENA_ILIAS_PASSWORD` 🔒 | – | KIT password |
+| `ATHENA_ILIAS_TOTP_SECRET` 🔒 | – | Base32 secret of an authenticator token (the key behind the QR code, **not** a 6-digit code). Ideally a token created only for athena |
+| `ATHENA_CRAWL_INTERVAL_MINUTES` | `180` | Worker crawl interval; `0` disables crawling |
+| `ATHENA_CRAWL_VIDEOS` | `false` | Also download lecture videos (large) |
+
+## MCP connector
+
+| Variable | Default | Description |
+|---|---|---|
+| `ATHENA_MCP_TOKEN` 🔒 | – | Bearer token Claude must send. Required unless `ATHENA_MCP_HOST` is a localhost address. Generate with `python -c "import secrets; print(secrets.token_urlsafe(32))"` |
+| `ATHENA_MCP_HOST` | `0.0.0.0` | Listen address |
+| `ATHENA_MCP_PORT` | `8080` | Listen port |
+| `ATHENA_MCP_MAX_PAGES` | `20` | Maximum pages per `read_document` call |
+
+## Tests only
+
+| Variable | Description |
+|---|---|
+| `ATHENA_TEST_DATABASE_URL` | Database for the test suite. **Wiped on every test run.** Without it, DB tests are skipped |

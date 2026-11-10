@@ -15,7 +15,7 @@ from athena.db import migrate
 from athena.db.models import Base
 from athena.db.session import create_sessionmaker
 from sqlalchemy import text
-from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 SEMESTERS_DIR = Path(__file__).parents[1] / "semesters"
 TEST_DB_URL = os.environ.get("ATHENA_TEST_DATABASE_URL")
@@ -46,15 +46,21 @@ def migrated_db(database_url: str) -> str:
 
 
 @pytest.fixture
-async def session(migrated_db: str) -> AsyncIterator[AsyncSession]:
-    """A session on a clean database (all tables truncated before the test)."""
+async def sessions(migrated_db: str) -> AsyncIterator[async_sessionmaker[AsyncSession]]:
+    """A session factory on a clean database (all tables truncated before the test)."""
     engine = create_async_engine(migrated_db)
     tables = ", ".join(t.name for t in Base.metadata.sorted_tables)
     async with engine.begin() as conn:
         await conn.execute(text(f"TRUNCATE {tables} RESTART IDENTITY CASCADE"))
-    async with create_sessionmaker(engine)() as s:
-        yield s
+    yield create_sessionmaker(engine)
     await engine.dispose()
+
+
+@pytest.fixture
+async def session(sessions: async_sessionmaker[AsyncSession]) -> AsyncIterator[AsyncSession]:
+    """A session on a clean database."""
+    async with sessions() as s:
+        yield s
 
 
 def make_pdf(pages: list[str]) -> bytes:

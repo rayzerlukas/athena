@@ -33,3 +33,11 @@ class Settings(BaseAppSettings):
     @property
     def ilias_configured(self) -> bool:
         return bool(self.ilias_username and self.ilias_password)
+
+    # --- MCP connector (see docs/athena/connector.md) ---
+    mcp_token: SecretStr | None = None
+    """Bearer token Claude must send. Required unless the server only listens on localhost."""
+    mcp_host: str = "0.0.0.0"
+    mcp_port: int = 8080
+    mcp_max_pages: int = 20
+    """Maximum pages returned by one read_document call."""

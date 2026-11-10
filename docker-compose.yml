@@ -1,0 +1,61 @@
+# Run athena locally as containers (same images as on the server):
+#   cp .env.example .env    # fill in ILIAS credentials and ATHENA_MCP_TOKEN
+#   docker compose up -d --build
+# Services: postgres, athena-worker (crawl + index + extract), athena-mcp (connector on :8080).
+# Data lives in ./data (downloads) and the postgres-data volume.
+# See docs/athena/operations.md.
+
+x-athena: &athena
+  build:
+    context: .
+    dockerfile: athena/Dockerfile
+  env_file: .env
+  environment: &athena-env
+    ATHENA_DATABASE_URL: postgresql+asyncpg://athena:athena@postgres:5432/athena
+    ATHENA_DATA_DIR: /data/files
+    ATHENA_SEMESTERS_DIR: /config/semesters
+    ATHENA_LOG_JSON: "true"
+  volumes:
+    - ./data:/data/files
+    - ./athena/semesters:/config/semesters:ro
+  depends_on:
+    postgres:
+      condition: service_healthy
+  restart: unless-stopped
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: athena
+      POSTGRES_PASSWORD: athena
+      POSTGRES_DB: athena
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U athena -d athena"]
+      interval: 5s
+      retries: 10
+    restart: unless-stopped
+
+  athena-worker:
+    <<: *athena
+    command: ["python", "-m", "athena", "run"]
+
+  athena-mcp:
+    <<: *athena
+    command: ["python", "-m", "athena", "mcp"]
+    environment:
+      <<: *athena-env
+      ATHENA_MCP_HOST: 0.0.0.0
+      ATHENA_MCP_PORT: "8080"
+    ports:
+      - "127.0.0.1:8080:8080"  # local only; expose publicly via Tailscale Funnel
+    depends_on:
+      postgres:
+        condition: service_healthy
+      athena-worker:
+        condition: service_started
+
+volumes:
+  postgres-data:

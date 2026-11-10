@@ -1,0 +1,22 @@
+# Documentation
+
+| Document | Contents |
+|---|---|
+| [architecture.md](architecture.md) | How the pieces fit together: repo, CI/CD, server, data flow |
+| [development.md](development.md) | Local setup, tests, git workflow, releases |
+| [decisions.md](decisions.md) | Key technical decisions and why they were made |
+
+## athena (study tracker)
+
+| Document | Contents |
+|---|---|
+| [athena/operations.md](athena/operations.md) | Running athena locally or on the server, first start, troubleshooting |
+| [athena/configuration.md](athena/configuration.md) | All settings (`ATHENA_*` environment variables) |
+| [athena/semester-files.md](athena/semester-files.md) | Reference for the semester YAML files |
+| [athena/ilias-crawler.md](athena/ilias-crawler.md) | KIT login, crawling, file index, exercise-sheet detection |
+| [athena/search.md](athena/search.md) | Text extraction and full-text search |
+| [athena/connector.md](athena/connector.md) | MCP connector: tools, security, adding it to Claude |
+| [athena/data-model.md](athena/data-model.md) | Database tables and what writes them |
+
+Keep these documents in sync with the code: a change in behaviour, configuration or
+setup comes with a docs update in the same pull request.

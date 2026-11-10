@@ -1,0 +1,161 @@
+import datetime as dt
+from zoneinfo import ZoneInfo
+
+import pytest
+from athena.connector.app import create_app
+from athena.connector.server import build_server
+from athena.db.models import Item, ItemKind
+from athena.extract import extract_pending
+from athena.indexer import index_files
+from athena.semester import Semester
+from athena.sync import sync_semesters
+from mcp import Client
+from sqlalchemy import select
+from starlette.testclient import TestClient
+
+TZ = ZoneInfo("Europe/Berlin")
+TOKEN = "test-token-123"
+
+
+async def populate(sessions, tmp_path, pdf):
+    sem = Semester.model_validate(
+        {
+            "id": "ws25",
+            "label": "WS25/26",
+            "start": "2025-10-13",
+            "end": "2025-10-14",
+            "modules": [
+                {
+                    "id": "os",
+                    "name": "Betriebssysteme",
+                    "ects": 6,
+                    "exam": {"date": "2099-02-20T10:00:00"},
+                },
+                {"id": "la", "name": "Lineare Algebra"},
+            ],
+        }
+    )
+    os_dir = tmp_path / "ws25" / "os"
+    os_dir.mkdir(parents=True)
+    (os_dir / "VL03_Speicher.pdf").write_bytes(
+        pdf(
+            [f"Seite {i}: Seitentabellen und TLB" if i == 2 else f"Seite {i}" for i in range(1, 26)]
+        )
+    )
+    (os_dir / "Blatt01.pdf").write_bytes(pdf(["Aufgabe 1: Implementieren Sie einen Scheduler"]))
+    (os_dir / "Blatt02.pdf").write_bytes(pdf(["Aufgabe 1: Deadlocks"]))
+    async with sessions() as session:
+        await sync_semesters(session, [sem], TZ)
+        await index_files(session, tmp_path)
+        await extract_pending(session, tmp_path)
+        sheet1 = await session.scalar(
+            select(Item).where(Item.kind == ItemKind.EXERCISE_SHEET, Item.number == 1)
+        )
+        sheet1.submitted = True
+        sheet2 = await session.scalar(
+            select(Item).where(Item.kind == ItemKind.EXERCISE_SHEET, Item.number == 2)
+        )
+        sheet2.due_at = dt.datetime(2099, 1, 1, 23, 59, tzinfo=TZ)
+        await session.commit()
+
+
+def structured(result):
+    assert not result.is_error, result.content
+    data = result.structured_content
+    return data["result"] if isinstance(data, dict) and set(data) == {"result"} else data
+
+
+async def test_tools_are_listed_and_read_only(sessions):
+    async with Client(build_server(sessions)) as client:
+        tools = (await client.list_tools()).tools
+    assert {t.name for t in tools} == {
+        "search_documents",
+        "read_document",
+        "list_modules",
+        "list_files",
+        "open_assignments",
+    }
+    assert all(t.annotations.read_only_hint for t in tools)
+
+
+async def test_search_and_read(sessions, tmp_path, pdf):
+    await populate(sessions, tmp_path, pdf)
+    async with Client(build_server(sessions, max_pages=20)) as client:
+        hits = structured(await client.call_tool("search_documents", {"query": "Seitentabelle"}))
+        assert len(hits) == 1
+        hit = hits[0]
+        assert (hit["path"], hit["page"], hit["module"]) == ("ws25/os/VL03_Speicher.pdf", 2, "os")
+        assert "**Seitentabellen**" in hit["snippet"]
+
+        doc = structured(await client.call_tool("read_document", {"file_id": hit["file_id"]}))
+        assert doc["page_count"] == 25
+        assert [p["page"] for p in doc["pages"]] == list(range(1, 21))  # capped at max_pages
+        assert "first_page=21" in doc["note"]
+
+        rest = structured(
+            await client.call_tool("read_document", {"file_id": hit["file_id"], "first_page": 21})
+        )
+        assert [p["page"] for p in rest["pages"]] == [21, 22, 23, 24, 25]
+        assert rest["note"] is None
+
+        missing = await client.call_tool("read_document", {"file_id": 999999})
+        assert missing.is_error
+
+
+async def test_modules_files_and_assignments(sessions, tmp_path, pdf):
+    await populate(sessions, tmp_path, pdf)
+    async with Client(build_server(sessions)) as client:
+        modules = structured(await client.call_tool("list_modules", {}))
+        by_id = {m["id"]: m for m in modules}
+        assert by_id["os"]["files"] == 3
+        assert by_id["os"]["open_sheets"] == 1
+        assert by_id["os"]["ects"] == 6
+        assert by_id["la"]["files"] == 0
+
+        files = structured(await client.call_tool("list_files", {"module": "os"}))
+        assert {f["path"].split("/")[-1]: f["exercise_sheet"] for f in files} == {
+            "VL03_Speicher.pdf": None,
+            "Blatt01.pdf": 1,
+            "Blatt02.pdf": 2,
+        }
+        blatt = structured(
+            await client.call_tool("list_files", {"module": "os", "path_contains": "blatt"})
+        )
+        assert len(blatt) == 2
+
+        open_items = structured(await client.call_tool("open_assignments", {}))
+        assert [(a["kind"], a["number"]) for a in open_items] == [
+            ("exercise_sheet", 2),  # sheet 1 is submitted
+            ("exam", 1),
+        ]
+        assert open_items[0]["file_ids"]
+        assert open_items[0]["due_at"].startswith("2099-01-01")
+
+
+def test_http_requires_bearer_token(sessions):
+    app = create_app(sessions, token=TOKEN)
+    body = {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "initialize",
+        "params": {
+            "protocolVersion": "2025-06-18",
+            "capabilities": {},
+            "clientInfo": {"name": "test", "version": "0"},
+        },
+    }
+    headers = {"Accept": "application/json, text/event-stream"}
+    with TestClient(app) as http:
+        assert http.get("/health").json() == {"status": "ok"}
+        assert http.post("/mcp", json=body, headers=headers).status_code == 401
+        wrong = {**headers, "Authorization": "Bearer nope"}
+        assert http.post("/mcp", json=body, headers=wrong).status_code == 401
+        ok = http.post("/mcp", json=body, headers={**headers, "Authorization": f"Bearer {TOKEN}"})
+        assert ok.status_code == 200, ok.text
+        assert ok.json()["result"]["serverInfo"]["name"] == "athena"
+
+
+def test_token_required_for_public_binding(sessions):
+    with pytest.raises(ValueError, match="ATHENA_MCP_TOKEN"):
+        create_app(sessions, token=None, host="0.0.0.0")
+    create_app(sessions, token=None, host="127.0.0.1")  # local development is fine

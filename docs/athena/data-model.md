@@ -1,0 +1,22 @@
+# Data model
+
+Postgres, managed with Alembic (`athena/src/athena/db/`). Migrations run when the
+worker starts. A test fails if models and migrations drift apart.
+
+| Table | Contents | Written by |
+|---|---|---|
+| `semesters` | id, label, start/end date | semester sync |
+| `modules` | key (`os`), name, ECTS, `ilias_ref`, full YAML definition in `config` | semester sync |
+| `items` | things you attend, hand in or sit: `lecture`, `tutorial`, `exercise_sheet`, `exam`; dates (`starts_at`, `ends_at`, `due_at`), room, `cancelled`, and personal state (`attended`, `submitted`, `presented`, `points`, `max_points`, `grade`, `notes`) | sync (schedule), indexer (sheets), later the Telegram bot (personal state) |
+| `files` | downloaded documents: path relative to the data dir, SHA-256, size, MIME type, link to module and item, extraction status (`text_sha256`, `page_count`, `extraction_error`) | indexer, extractor |
+| `document_pages` | text per page with a generated `search` tsvector (German + English, GIN index) | extractor |
+| `events` | append-only log: source (`schedule`, `crawler`, `bot`, `manual`), action, JSON payload | sync, indexer |
+
+Conventions:
+
+- All timestamps are timezone-aware (`timestamptz`).
+- Enums are stored as strings, not native Postgres enums, so adding values needs no
+  type migration.
+- Items generated from the schedule have `source = schedule`; the sync only touches
+  those and never personal-state columns.
+- The connector only reads.

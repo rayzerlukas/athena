@@ -9,6 +9,12 @@ from athena.assignments import ModuleStatus, Overview
 
 WEEKDAYS = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"]
 
+
+def num(value: Decimal | float | int) -> str:
+    """18.00 -> "18", 17.50 -> "17.5", 6.0 -> "6" (database decimals keep their scale)."""
+    return format(Decimal(str(value)).normalize(), "f")
+
+
 HELP = """\
 <b>athena</b>, dein Studien-Assistent
 
@@ -83,14 +89,14 @@ def semester(statuses: list[ModuleStatus], semester_label: str) -> str:
         return "Keine Module für dieses Semester definiert."
     lines = [f"📚 <b>{escape(semester_label)}</b>", ""]
     for st in statuses:
-        ects = f" · {st.ects:g} ECTS" if st.ects is not None else ""
+        ects = f" · {num(st.ects)} ECTS" if st.ects is not None else ""
         lines.append(f"<b>{escape(st.name)}</b> ({escape(st.module)}){ects}")
         detail = f"   Blätter: {st.submitted}/{st.released} abgegeben"
         if st.percent is not None:
-            detail += f" · Punkte {st.points:g}/{st.max_points:g} ({st.percent:.0f} %)"
+            detail += f" · Punkte {num(st.points)}/{num(st.max_points)} ({st.percent:.0f} %)"
             if st.min_points_percent is not None:
                 ok = st.percent >= st.min_points_percent
-                detail += f" {'✅' if ok else '⚠️'} Zulassung ab {st.min_points_percent:g} %"
+                detail += f" {'✅' if ok else '⚠️'} Zulassung ab {num(st.min_points_percent)} %"
         lines.append(detail)
     return "\n".join(lines)
 
@@ -129,5 +135,9 @@ def parse_abgabe(args: list[str]) -> tuple[str, int, Decimal | None, Decimal | N
 def abgabe_confirmation(module_name: str, number: int, points, max_points) -> str:
     text = f"✅ <b>{escape(module_name)}</b> Blatt {number} als abgegeben markiert"
     if points is not None:
-        text += f" ({points:g}/{max_points:g} Punkte)" if max_points else f" ({points:g} Punkte)"
+        text += (
+            f" ({num(points)}/{num(max_points)} Punkte)"
+            if max_points
+            else f" ({num(points)} Punkte)"
+        )
     return text + "."

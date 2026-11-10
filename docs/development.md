@@ -22,6 +22,16 @@ uv add --package athena <dep>    # add a dependency to one app (commit uv.lock)
 ```
 
 Database tests use `ATHENA_TEST_DATABASE_URL`; that database is wiped on every run.
+
+End-to-end tests build the images and start the whole stack with Docker Compose
+(project `olymp-e2e`, ports 18080/18081, separate volumes):
+
+```bash
+uv run pytest tests/e2e
+```
+
+Run them for every change that affects how the apps start, talk to each other or are
+configured. Details: [quality.md](quality.md).
 Test file names must be unique across the repo (`test_<app>_*.py`).
 
 ### Database migrations (athena)
@@ -41,6 +51,11 @@ models and migrations disagree. Migrations run automatically when the worker sta
 
 What is checked locally, on every pull request, nightly and after deployment, and where
 each check lives: [quality.md](quality.md).
+
+## GitHub settings
+
+Branch rules, required checks, package permissions and other settings that must be set in
+the GitHub UI: [github-setup.md](github-setup.md).
 
 ## Git workflow
 
@@ -67,6 +82,13 @@ Release: **Actions → Release → Run workflow**, choose app and `patch` / `min
 | Pull request | built, not pushed |
 | Merge to `main` | `main`, `sha-<commit>` |
 | Release | `X.Y.Z`, `X.Y`, `latest`, `sha-<commit>` |
+
+## Image cleanup
+
+`cleanup-images.yml` runs weekly and deletes old `sha-*`-only image versions from GHCR
+(see [quality.md](quality.md#maintenance)). It can also be started by hand (dry run by
+default). For deletions to work, each package (`olymp-athena`, `olymp-apollo`) must grant
+this repository **Admin** access: *Package settings → Manage Actions access*.
 
 ## Adding a new app
 

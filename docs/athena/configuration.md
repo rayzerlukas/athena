@@ -55,6 +55,7 @@ Secrets are marked 🔒. Never commit them; keep a copy in a password manager.
 | `ATHENA_TELEGRAM_BOT_TOKEN` 🔒 | – | Bot token from @BotFather. Also used by the worker for problem alerts |
 | `ATHENA_TELEGRAM_CHAT_ID` | – | The only chat the bot answers and writes to. Unset: `/start` replies with your chat id |
 | `ATHENA_TELEGRAM_DAILY_TIME` | `07:30` | Local time (`ATHENA_TIMEZONE`) of the daily `/offen` message |
+| `ATHENA_TELEGRAM_API_URL` | `https://api.telegram.org` | Bot API server; only changed for tests (fake Telegram) or a self-hosted Bot API server |
 
 ## Tests only
 

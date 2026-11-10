@@ -28,7 +28,9 @@ and `.env.example`), CLI or setup updates the docs in the same PR.
 
 ## Quality
 Checks and where tests belong: `docs/quality.md`. Every bug found in real use gets a
-regression test in the earliest layer that would have caught it.
+regression test in the earliest layer that would have caught it. Run the end-to-end tests
+(`uv run pytest tests/e2e`, needs Docker) for changes to startup, configuration, Compose,
+Dockerfiles or the interaction between worker, connector and bot.
 
 ## Commands
 ```bash

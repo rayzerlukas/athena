@@ -1,0 +1,77 @@
+"""End-to-end: worker, connector and bot from the real images, talking to each other."""
+
+import json
+
+import httpx
+from conftest import MCP_URL, OWNER_CHAT, compose, mcp_client, result
+
+
+def test_services_are_running(stack):
+    """The stack started from an env file with empty values (regression: crash on `KEY=`)."""
+    ps = compose("ps", "--format", "json", env=stack["env"]).stdout
+    entries = [json.loads(line) for line in ps.splitlines() if line.strip()]
+    states = {e["Service"]: e["State"] for e in entries}
+    for service in ["postgres", "athena-worker", "athena-mcp", "athena-bot", "fake-telegram"]:
+        assert states.get(service) == "running", states
+
+
+def test_connector_requires_token(stack):
+    assert httpx.get(f"{MCP_URL}/health").json() == {"status": "ok"}
+    response = httpx.post(f"{MCP_URL}/mcp", json={}, headers={"Accept": "application/json"})
+    assert response.status_code == 401
+
+
+async def test_worker_indexed_and_connector_searches(indexed):
+    async with mcp_client() as client:
+        tools = {t.name for t in (await client.list_tools()).tools}
+        assert {"search_documents", "read_document", "open_assignments"} <= tools
+
+        (hit,) = result(await client.call_tool("search_documents", {"query": "Seitentabelle"}))
+        assert hit["path"] == "e2e/os/VL01_Speicher.pdf"
+        assert hit["page"] == 2 and hit["module"] == "os"
+
+        doc = result(await client.call_tool("read_document", {"file_id": hit["file_id"]}))
+        assert [p["page"] for p in doc["pages"]] == [1, 2, 3]
+        assert "TLB" in doc["pages"][1]["text"]
+
+
+async def test_sheet_rhythm_sets_deadlines(indexed):
+    async with mcp_client() as client:
+        items = result(await client.call_tool("open_assignments", {}))
+    sheet = next(a for a in items if a["kind"] == "exercise_sheet")
+    assert (sheet["module"], sheet["number"]) == ("os", 1)
+    assert sheet["due_at"] is not None  # from the rhythm in the semester file
+    assert any(a["kind"] == "exam" for a in items)
+
+
+async def test_bot_commands_change_what_the_connector_sees(indexed, telegram):
+    assert "setMyCommands" in telegram.calls()
+    telegram.reset()
+
+    telegram.send("/start")
+    assert "/offen" in telegram.wait_for_reply(0)["text"]
+
+    telegram.send("/offen")
+    offen = telegram.wait_for_reply(1)["text"]
+    assert "Betriebssysteme</b> Blatt 1: Abgabe" in offen
+    assert "Blatt 2: erscheint" in offen  # next sheet from the rhythm
+    assert "Klausur" in offen
+
+    telegram.send("/abgabe os 1 18/20")
+    assert "abgegeben" in telegram.wait_for_reply(2)["text"]
+
+    telegram.send("/semester")
+    assert "Punkte 18/20 (90 %) ✅" in telegram.wait_for_reply(3)["text"]
+
+    async with mcp_client() as client:  # the bot's change is visible to Claude
+        items = result(await client.call_tool("open_assignments", {}))
+    assert not [a for a in items if a["kind"] == "exercise_sheet" and a["number"] == 1]
+
+
+def test_bot_ignores_other_chats(indexed, telegram):
+    telegram.reset()
+    telegram.send("/offen", chat_id=999)
+    telegram.send("/hilfe")  # owner message after it, to know the bot processed both
+    telegram.wait_for_reply(0)
+    assert telegram.messages(999) == []
+    assert all(m["chat_id"] == OWNER_CHAT for m in telegram.messages())

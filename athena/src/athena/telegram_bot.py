@@ -107,6 +107,8 @@ def build_application(settings: Settings) -> Application:
     app = (
         Application.builder()
         .token(settings.telegram_bot_token.get_secret_value())
+        .base_url(settings.telegram_base_url)
+        .base_file_url(settings.telegram_base_file_url)
         .post_init(post_init)
         .post_shutdown(post_shutdown)
         .build()

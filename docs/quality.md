@@ -53,6 +53,7 @@ Principles:
 | unit and database tests | ✅ | logic errors | `<app>/tests/` | `ci.yml` / `lint-test` |
 | models ↔ migrations in sync | ✅ | missing migrations | `athena/tests/test_athena_migrations.py` | `ci.yml` / `lint-test` |
 | image builds | ✅ | broken Dockerfiles | `<app>/Dockerfile` | `<app>-image.yml` |
+| end-to-end with the real images | ✅ | integration bugs: `docker compose up` of postgres, worker, connector, bot and a fake Telegram API; worker indexes and extracts fixture PDFs; connector auth, search, read, open assignments; bot `/start`, `/offen`, `/abgabe`, `/semester`, foreign chats ignored; bot changes visible to the connector; env file with empty values | `tests/e2e/` (+ `tests/e2e/fakes/`, `tests/e2e/docker-compose.e2e.yml`) | `e2e.yml` |
 | strict type checking (pyright) | 🔜 | wrong types, unhandled `None` | `pyproject.toml` (`[tool.pyright]`) | `ci.yml` / `types` |
 | diff coverage ≥ 90 % of changed lines | 🔜 | new code without tests | `pyproject.toml` (`[tool.coverage]`) | `ci.yml` / `coverage` |
 | property-based tests (Hypothesis) | 🔜 | edge cases in parsers and time logic (sheet names, `/abgabe`, schedules, DST) | `<app>/tests/test_<app>_*_properties.py` | `ci.yml` / `lint-test` |
@@ -60,7 +61,6 @@ Principles:
 | upgrade test | 🔜 | broken upgrades: database of the last release → current migrations → checks | `tests/upgrade/` | `ci.yml` / `upgrade` |
 | configuration check | 🔜 | `.env.example` must load; every setting documented in `docs/<app>/configuration.md` and present in `.env.example` | `scripts/check_settings_docs.py` | `ci.yml` / `docs` |
 | docs links | 🔜 | broken relative links and anchors | `scripts/check_links.py` | `ci.yml` / `docs` |
-| end-to-end with the real images | 🔜 | integration bugs: `docker compose up`, health, MCP client calls, bot against a fake Telegram API, crawl/index/extract on fixture files | `tests/e2e/` (+ `tests/e2e/fakes/`) | `e2e.yml` |
 | dependency audit (pip-audit / OSV) | 🔜 | vulnerable dependencies | `uv.lock` | `security.yml` |
 | static security analysis (Semgrep / Bandit) | 🔜 | risky code patterns | `.semgrep.yml` | `security.yml` |
 | image scan (Trivy) | 🔜 | vulnerable OS packages in images | – | `security.yml` |
@@ -83,6 +83,12 @@ Failures create a GitHub issue and a Telegram message.
 | post-deploy smoke tests, rollback to the previous image on failure | 🔜 | deployment tooling (with the server setup) |
 | crawl failure alerts | ✅ | `athena/src/athena/notify.py` |
 
+## Maintenance
+
+| Job | Status | What | Where |
+|---|---|---|---|
+| image cleanup | ✅ | weekly: deletes container image versions that only have `sha-*` tags, keeping the newest 10, anything younger than 7 days, releases, `main`, `latest` and untagged versions | `scripts/cleanup_images.py`, `cleanup-images.yml` |
+
 ## Where tests live
 
 ```
@@ -93,6 +99,7 @@ olymp/
 ├── shared/tests/                # tests of the shared library
 ├── tests/                       # system-level tests across apps and images
 │   ├── e2e/                     # docker compose up + real images + fakes
+│   ├── scripts/                 # tests of the CI/maintenance scripts
 │   │   └── fakes/               # fake Telegram API, fake ILIAS where needed
 │   ├── upgrade/                 # last release → current
 │   └── live/                    # against real services, nightly only
@@ -107,7 +114,9 @@ needs running containers, several apps or a previous release goes into `tests/`.
 ```bash
 uv run pre-commit run --all-files        # layer ①
 uv run pytest                            # unit/DB tests (needs ATHENA_TEST_DATABASE_URL)
-uv run pytest tests/e2e                  # 🔜 end-to-end (needs Docker)
+uv run pytest tests/e2e                  # end-to-end (needs Docker; builds the images)
+E2E_NO_BUILD=1 uv run pytest tests/e2e   # reuse existing images (ATHENA_IMAGE)
+E2E_KEEP=1 uv run pytest tests/e2e       # keep the stack for inspection afterwards
 uv run pytest -m live tests/live         # 🔜 live smoke tests (needs real credentials)
 ```
 
@@ -115,7 +124,8 @@ uv run pytest -m live tests/live         # 🔜 live smoke tests (needs real cre
 
 Ordered by value; each item is independent.
 
-1. End-to-end tests with docker compose (would have caught both bugs from the first real test)
+1. ✅ End-to-end tests with docker compose. On its first run it found a real bug: `/semester`
+   showed database decimals as `18.00/20.00` and `6.0 ECTS`.
 2. Configuration and docs checks
 3. Strict type checking and diff coverage
 4. Property-based tests for parsers and time logic

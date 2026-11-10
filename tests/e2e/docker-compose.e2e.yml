@@ -1,0 +1,61 @@
+# End-to-end test stack: docker-compose.yml + this override, started by tests/e2e/conftest.py.
+#   docker compose -f docker-compose.yml -f tests/e2e/docker-compose.e2e.yml up -d --build --wait
+# Separate project name, ports and volumes, so it never touches a running local stack.
+# E2E_WORKDIR (set by the tests) holds the semester files and the data directory.
+name: olymp-e2e
+
+x-e2e-env: &e2e-env
+  ATHENA_DATABASE_URL: postgresql+asyncpg://athena:athena@postgres:5432/athena
+  ATHENA_DATA_DIR: /data/files
+  ATHENA_SEMESTERS_DIR: /config/semesters
+  ATHENA_LOG_JSON: "true"
+  ATHENA_MCP_TOKEN: e2e-token
+  ATHENA_TELEGRAM_BOT_TOKEN: "123456:E2E-TEST"
+  ATHENA_TELEGRAM_CHAT_ID: "4242"
+  ATHENA_TELEGRAM_API_URL: http://fake-telegram:8081
+  ATHENA_CRAWL_INTERVAL_MINUTES: "1"
+
+services:
+  athena-worker:
+    env_file: !override
+      - tests/e2e/e2e.env
+    environment: *e2e-env
+    volumes: !override
+      - ${E2E_WORKDIR:?set E2E_WORKDIR}/data:/data/files
+      - ${E2E_WORKDIR:?set E2E_WORKDIR}/semesters:/config/semesters:ro
+
+  athena-mcp:
+    env_file: !override
+      - tests/e2e/e2e.env
+    environment: *e2e-env
+    volumes: !override
+      - ${E2E_WORKDIR:?set E2E_WORKDIR}/data:/data/files
+      - ${E2E_WORKDIR:?set E2E_WORKDIR}/semesters:/config/semesters:ro
+    ports: !override
+      - "127.0.0.1:18080:8080"
+
+  athena-bot:
+    env_file: !override
+      - tests/e2e/e2e.env
+    environment: *e2e-env
+    volumes: !override
+      - ${E2E_WORKDIR:?set E2E_WORKDIR}/data:/data/files
+      - ${E2E_WORKDIR:?set E2E_WORKDIR}/semesters:/config/semesters:ro
+    depends_on:
+      fake-telegram:
+        condition: service_healthy
+
+  fake-telegram:
+    image: ${ATHENA_IMAGE:-olymp-athena:local}
+    command: ["python", "/fakes/fake_telegram.py"]
+    volumes:
+      - ./tests/e2e/fakes:/fakes:ro
+    ports:
+      - "127.0.0.1:18081:8081"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8081/health')"]
+      interval: 3s
+      retries: 20
+    depends_on:
+      postgres:
+        condition: service_healthy  # ensures the image is built before this service starts

@@ -21,7 +21,9 @@ Services (`docker-compose.yml`):
 | `athena-mcp` | `athena mcp`: connector on `127.0.0.1:8080` |
 | `athena-bot` | `athena bot`: Telegram bot ([telegram.md](telegram.md)) |
 
-Semester files are mounted from `athena/semesters/`, downloads go to `./data`.
+Semester files are mounted from `athena/semesters/`, downloads go to `./data`. `.env` is
+optional for Compose (missing values use the defaults). Images are tagged
+`olymp-athena:local`; set `ATHENA_IMAGE` to use another tag, e.g. a released image from GHCR.
 
 ## Option B: directly with uv (development)
 

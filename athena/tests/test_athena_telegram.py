@@ -69,6 +69,31 @@ def test_offen_text_when_nothing_is_open():
     assert "Keine offenen Blätter" in message
 
 
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        (Decimal("18.00"), "18"),
+        (Decimal("17.50"), "17.5"),
+        (Decimal("6.0"), "6"),
+        (Decimal("20"), "20"),
+        (50.0, "50"),
+        (Decimal("100"), "100"),
+    ],
+)
+def test_num_drops_database_scale(value, expected):
+    assert text.num(value) == expected
+
+
+def test_semester_text_with_database_decimals():
+    """Regression (found by the E2E test): Numeric columns come back as 18.00 / 6.0."""
+    status = ModuleStatus(
+        "os", "Betriebssysteme", Decimal("6.0"), 1, 1, Decimal("18.00"), Decimal("20.00"), 50.0
+    )
+    message = text.semester([status], "WS25/26")
+    assert "6 ECTS" in message
+    assert "Punkte 18/20 (90 %) ✅ Zulassung ab 50 %" in message
+
+
 def test_semester_text():
     statuses = [
         ModuleStatus("os", "Betriebssysteme", Decimal(6), 3, 2, Decimal(25), Decimal(40), 50),

@@ -97,3 +97,38 @@ def test_planned_sessions_handle_dst_change():
         dt.timedelta(hours=1),
     ]
     assert all(s.starts_at.hour == 10 for s in sessions)
+
+
+def test_sheet_schedule_weekly_with_holidays_and_due_dates():
+    from athena.semester import sheet_due, sheet_schedule
+
+    sem = make_semester(
+        start=dt.date(2025, 10, 13),  # Monday
+        end=dt.date(2025, 11, 9),
+        no_lectures=[dt.date(2025, 10, 28)],  # second release Tuesday skipped
+        modules=[
+            {
+                "id": "os",
+                "name": "OS",
+                "sheets": {"release_weekday": "tue", "due_weekday": "wed", "due_time": "12:00"},
+            }
+        ],
+    )
+    sheets = sheet_schedule(sem, sem.module("os"), TZ)
+    assert [(s.number, s.released_on) for s in sheets] == [
+        (1, dt.date(2025, 10, 14)),
+        (2, dt.date(2025, 10, 21)),
+        (3, dt.date(2025, 11, 4)),
+    ]
+    # released Tuesday, due one week later moved to Wednesday -> 8 days
+    assert sheets[0].due_at == dt.datetime(2025, 10, 22, 12, 0, tzinfo=TZ)
+
+    rules = sem.module("os").sheets.model_copy(update={"due_weeks_after": 0})
+    assert sheet_due(rules, dt.date(2025, 10, 14), TZ).date() == dt.date(2025, 10, 15)
+
+
+def test_sheet_schedule_needs_release_weekday():
+    from athena.semester import sheet_schedule
+
+    sem = make_semester(modules=[{"id": "os", "name": "OS", "sheets": {"due_weekday": "wed"}}])
+    assert sheet_schedule(sem, sem.module("os"), TZ) == []

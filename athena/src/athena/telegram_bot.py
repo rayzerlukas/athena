@@ -1,0 +1,177 @@
+"""Telegram bot: /offen (also every morning), /abgabe, /semester, /hilfe.
+
+Answers only the chat configured in ATHENA_TELEGRAM_CHAT_ID; everything else is
+ignored. Without a chat id, /start replies with the sender's chat id so it can be
+configured. Uses long polling, so no public endpoint is needed.
+"""
+
+import datetime as dt
+from zoneinfo import ZoneInfo
+
+from olymp_shared.logging import get_logger
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from telegram import BotCommand, Update
+from telegram.constants import ParseMode
+from telegram.ext import Application, CommandHandler, ContextTypes, filters
+
+from athena import telegram_text as text
+from athena.assignments import (
+    UnknownModule,
+    current_semester,
+    open_overview,
+    semester_status,
+    submit_sheet,
+)
+from athena.config import Settings
+from athena.db.session import create_engine, create_sessionmaker
+from athena.semester import load_semesters
+
+log = get_logger("athena.bot")
+
+COMMANDS = [
+    BotCommand("offen", "Offene und erwartete Übungsblätter"),
+    BotCommand("abgabe", "Blatt abhaken: /abgabe modul nr [punkte]"),
+    BotCommand("semester", "Überblick über alle Module"),
+    BotCommand("hilfe", "Hilfe"),
+]
+
+NO_SEMESTER = "Noch kein Semester angelegt. Lege eine Semester-Datei an (siehe Doku)."
+
+
+async def offen_text(
+    settings: Settings, sessions: async_sessionmaker[AsyncSession], now: dt.datetime
+) -> str:
+    tz = ZoneInfo(settings.timezone)
+    async with sessions() as session:
+        sem = await current_semester(session, now.astimezone(tz).date())
+        if sem is None:
+            return NO_SEMESTER
+        overview = await open_overview(
+            session, sem.id, load_semesters(settings.semesters_dir), now, tz
+        )
+    return text.offen(overview, now, tz, sem.label)
+
+
+async def semester_text(
+    settings: Settings, sessions: async_sessionmaker[AsyncSession], now: dt.datetime
+) -> str:
+    tz = ZoneInfo(settings.timezone)
+    async with sessions() as session:
+        sem = await current_semester(session, now.astimezone(tz).date())
+        if sem is None:
+            return NO_SEMESTER
+        return text.semester(await semester_status(session, sem.id), sem.label)
+
+
+async def abgabe_text(
+    settings: Settings,
+    sessions: async_sessionmaker[AsyncSession],
+    args: list[str],
+    now: dt.datetime,
+) -> str:
+    try:
+        module_key, number, points, max_points = text.parse_abgabe(args)
+    except text.UsageError as e:
+        return str(e)
+    tz = ZoneInfo(settings.timezone)
+    async with sessions() as session:
+        sem = await current_semester(session, now.astimezone(tz).date())
+        if sem is None:
+            return NO_SEMESTER
+        try:
+            module, _ = await submit_sheet(session, sem.id, module_key, number, points, max_points)
+        except UnknownModule as e:
+            return str(e)
+    return text.abgabe_confirmation(module.name, number, points, max_points)
+
+
+def _now() -> dt.datetime:
+    return dt.datetime.now(dt.UTC)
+
+
+def build_application(settings: Settings) -> Application:
+    if settings.telegram_bot_token is None:
+        raise ValueError("ATHENA_TELEGRAM_BOT_TOKEN is not set")
+
+    async def post_init(app: Application) -> None:
+        engine = create_engine(settings.database_url)
+        app.bot_data["engine"] = engine
+        app.bot_data["sessions"] = create_sessionmaker(engine)
+        if settings.telegram_chat_id is not None:
+            await app.bot.set_my_commands(COMMANDS)  # command menu in the Telegram app
+
+    async def post_shutdown(app: Application) -> None:
+        if engine := app.bot_data.get("engine"):
+            await engine.dispose()
+
+    app = (
+        Application.builder()
+        .token(settings.telegram_bot_token.get_secret_value())
+        .post_init(post_init)
+        .post_shutdown(post_shutdown)
+        .build()
+    )
+
+    async def reply(update: Update, message: str) -> None:
+        if update.effective_message:
+            await update.effective_message.reply_text(message, parse_mode=ParseMode.HTML)
+
+    if settings.telegram_chat_id is None:
+
+        async def show_chat_id(update: Update, _: ContextTypes.DEFAULT_TYPE) -> None:
+            chat_id = update.effective_chat.id if update.effective_chat else "?"
+            await reply(
+                update,
+                f"Deine Chat-ID: <code>{chat_id}</code>\n"
+                "Trage sie als ATHENA_TELEGRAM_CHAT_ID ein und starte den Bot neu.",
+            )
+
+        app.add_handler(CommandHandler(["start", "hilfe", "help"], show_chat_id))
+        log.warning("ATHENA_TELEGRAM_CHAT_ID not set: bot only replies with the chat id")
+        return app
+
+    owner = filters.Chat(chat_id=settings.telegram_chat_id)
+
+    def sessions(context: ContextTypes.DEFAULT_TYPE) -> async_sessionmaker[AsyncSession]:
+        return context.application.bot_data["sessions"]
+
+    async def cmd_help(update: Update, _: ContextTypes.DEFAULT_TYPE) -> None:
+        await reply(update, text.HELP)
+
+    async def cmd_offen(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        await reply(update, await offen_text(settings, sessions(context), _now()))
+
+    async def cmd_semester(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        await reply(update, await semester_text(settings, sessions(context), _now()))
+
+    async def cmd_abgabe(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        message = await abgabe_text(settings, sessions(context), context.args or [], _now())
+        await reply(update, message)
+
+    async def daily(context: ContextTypes.DEFAULT_TYPE) -> None:
+        message = await offen_text(settings, sessions(context), _now())
+        await context.bot.send_message(
+            settings.telegram_chat_id, message, parse_mode=ParseMode.HTML
+        )
+
+    async def on_error(update: object, context: ContextTypes.DEFAULT_TYPE) -> None:
+        log.error("bot handler failed", error=repr(context.error))
+        if isinstance(update, Update):
+            await reply(update, "⚠️ Da ist etwas schiefgelaufen. Details in den Logs.")
+
+    app.add_handler(CommandHandler(["start", "hilfe", "help"], cmd_help, filters=owner))
+    app.add_handler(CommandHandler("offen", cmd_offen, filters=owner))
+    app.add_handler(CommandHandler("semester", cmd_semester, filters=owner))
+    app.add_handler(CommandHandler("abgabe", cmd_abgabe, filters=owner))
+    app.add_error_handler(on_error)
+
+    daily_time = settings.telegram_daily_time.replace(tzinfo=ZoneInfo(settings.timezone))
+    assert app.job_queue is not None, "install python-telegram-bot[job-queue]"
+    app.job_queue.run_daily(daily, time=daily_time, name="daily-offen")
+    return app
+
+
+def run_bot(settings: Settings) -> None:
+    app = build_application(settings)
+    log.info("telegram bot started", daily_time=str(settings.telegram_daily_time))
+    app.run_polling(allowed_updates=Update.ALL_TYPES)

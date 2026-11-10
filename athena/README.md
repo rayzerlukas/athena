@@ -13,7 +13,7 @@ in any Claude app, on your own subscription.
 | 2. ILIAS crawler (KIT login with TOTP via PFERD), file index, sheet detection | done |
 | 3. Text extraction and full-text search (German + English) | done |
 | 4. MCP connector for Claude (search, read, modules, files, open assignments) | done |
-| 5. Telegram bot for fixed commands (`/offen` every morning, `/abgabe`, `/semester`, alerts) | planned |
+| 5. Telegram bot: `/offen` every morning, `/abgabe`, `/semester`, problem alerts; sheet rhythm in the semester files | done |
 
 ## Quick start
 
@@ -35,13 +35,14 @@ Then follow the first-start checklist in [docs/athena/operations.md](../docs/ath
 | ILIAS crawler and sheet detection | [ilias-crawler.md](../docs/athena/ilias-crawler.md) |
 | Text extraction and search | [search.md](../docs/athena/search.md) |
 | MCP connector and adding it to Claude | [connector.md](../docs/athena/connector.md) |
+| Telegram bot | [telegram.md](../docs/athena/telegram.md) |
 | Database tables | [data-model.md](../docs/athena/data-model.md) |
 
 ## Code layout
 
 ```
 athena/src/athena/
-├── app.py           CLI (run, migrate, sync-semesters, crawl, extract, search, mcp)
+├── app.py           CLI (run, migrate, sync-semesters, crawl, extract, search, mcp, bot)
 ├── config.py        settings (ATHENA_*)
 ├── semester.py      semester YAML schema and schedule expansion
 ├── sync.py          YAML → database
@@ -51,5 +52,8 @@ athena/src/athena/
 ├── extract.py       text per page → document_pages
 ├── search.py        full-text search, page reading
 ├── connector/       MCP server (tools) and HTTP app (auth)
+├── assignments.py   open/expected sheets, submissions, semester status
+├── telegram_bot.py  Telegram bot; telegram_text.py: German texts
+├── notify.py        problem alerts from the worker
 └── db/              models, sessions, Alembic migrations
 ```

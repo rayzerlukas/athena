@@ -18,7 +18,7 @@
 │        │                                                               │
 │        ▼                                                               │
 │  Postgres ◄──────── athena-mcp (read-only tools, bearer token)         │
-│  /data/files (PDFs)          ▲                                         │
+│  /data/files (PDFs)          ▲        athena-bot ⇄ Telegram (polling)  │
 └──────────────────────────────┼─────────────────────────────────────────┘
                                │ HTTPS (Tailscale Funnel)
                      Claude (app / web / mobile, own subscription)
@@ -42,12 +42,13 @@ Details: [development.md](development.md).
 
 ## athena at runtime
 
-One image, two processes:
+One image, three processes:
 
 | Process | Command | Does |
 |---|---|---|
 | worker | `python -m athena run` | migrates the database, syncs the semester YAML, then every `ATHENA_CRAWL_INTERVAL_MINUTES`: crawl ILIAS → index files → extract text |
 | connector | `python -m athena mcp` | serves the MCP tools for Claude over Streamable HTTP at `/mcp` |
+| bot | `python -m athena bot` | Telegram commands (`/offen`, `/abgabe`, `/semester`), daily `/offen` message |
 
 Data flow:
 
@@ -60,10 +61,11 @@ Data flow:
    ([search.md](athena/search.md)).
 5. **Connector** → Claude searches and reads pages, lists modules, files and open
    assignments ([connector.md](athena/connector.md)).
-6. Personal state (submitted sheets, points) will be set via a Telegram bot (planned).
+6. **Telegram bot** → `/offen` every morning, submissions via `/abgabe`
+   ([telegram.md](athena/telegram.md)); the worker alerts there when crawling fails.
 
-The connector only reads. The worker is the only process that writes, and it keeps an
-append-only `events` log of what changed.
+The connector only reads. The worker writes material and schedule data; the bot writes
+only submissions/points. Both log changes to the append-only `events` table.
 
 ## Security model
 

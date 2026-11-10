@@ -1,7 +1,8 @@
 # Run athena locally as containers (same images as on the server):
 #   cp .env.example .env    # fill in ILIAS credentials and ATHENA_MCP_TOKEN
 #   docker compose up -d --build
-# Services: postgres, athena-worker (crawl + index + extract), athena-mcp (connector on :8080).
+# Services: postgres, athena-worker (crawl + index + extract), athena-mcp (connector on :8080),
+# athena-bot (Telegram; needs ATHENA_TELEGRAM_* in .env).
 # Data lives in ./data (downloads) and the postgres-data volume.
 # See docs/athena/operations.md.
 
@@ -51,6 +52,15 @@ services:
       ATHENA_MCP_PORT: "8080"
     ports:
       - "127.0.0.1:8080:8080"  # local only; expose publicly via Tailscale Funnel
+    depends_on:
+      postgres:
+        condition: service_healthy
+      athena-worker:
+        condition: service_started
+
+  athena-bot:
+    <<: *athena
+    command: ["python", "-m", "athena", "bot"]
     depends_on:
       postgres:
         condition: service_healthy

@@ -7,6 +7,7 @@ from zoneinfo import ZoneInfo
 from olymp_shared.logging import configure_logging, get_logger
 from olymp_shared.version import app_version
 
+from athena import notify
 from athena.config import Settings
 from athena.crawl_job import crawl_once, extract_all
 from athena.db import migrate
@@ -43,12 +44,19 @@ async def _worker(settings: Settings) -> None:
     interval = settings.crawl_interval_minutes * 60
     if interval <= 0:
         log.info("crawling disabled (crawl_interval_minutes=0), idling")
+    status: str | None = None  # last crawl status, for alerts on changes
     while not stop.is_set():
         if interval > 0:
+            error = None
             try:
-                await crawl_once(settings)
-            except Exception:
+                result = await crawl_once(settings)
+                new_status = "failed" if result.download_ok is False else "ok"
+            except Exception as e:
                 log.exception("crawl failed, retrying next cycle")
+                new_status, error = "error", type(e).__name__
+            if alert := notify.crawl_alert(status, new_status, error):
+                await notify.send(settings, alert)
+            status = new_status
         with contextlib.suppress(TimeoutError):
             await asyncio.wait_for(stop.wait(), timeout=interval if interval > 0 else None)
     log.info("worker stopped")
@@ -107,6 +115,7 @@ def build_parser() -> argparse.ArgumentParser:
     search_cmd.add_argument("--module", help="module id or part of its name")
     search_cmd.add_argument("--limit", type=int, default=10)
     sub.add_parser("mcp", help="serve the MCP connector for Claude (Streamable HTTP at /mcp)")
+    sub.add_parser("bot", help="run the Telegram bot (/offen, /abgabe, /semester, daily /offen)")
     return parser
 
 
@@ -130,5 +139,9 @@ def main(argv: list[str] | None = None) -> None:
         asyncio.run(_search(settings, args.query, args.module, args.limit))
     if command == "mcp":
         _serve_mcp(settings)
+    if command == "bot":
+        from athena.telegram_bot import run_bot
+
+        run_bot(settings)
     if command == "run":
         asyncio.run(_worker(settings))

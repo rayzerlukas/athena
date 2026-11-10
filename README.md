@@ -9,7 +9,7 @@ detailed guides per app.
 | App | Purpose |
 |---|---|
 | [`apollo/`](apollo/) | Stock watcher and news bot: watches my portfolio, analyses news and filings with Claude, checks investment theses, alerts via Telegram. |
-| [`athena/`](athena/) | Study tracker and source for Claude: crawls KIT ILIAS, makes lecture material searchable, exposes it to Claude as an MCP connector; Telegram commands for open assignments (planned). |
+| [`athena/`](athena/) | Study tracker and source for Claude: crawls KIT ILIAS, makes lecture material searchable, exposes it to Claude as an MCP connector; Telegram bot for open assignments and submissions. |
 | [`shared/`](shared/) | Shared building blocks (`olymp_shared`): config, logging, later Telegram and Claude clients. |
 
 ## Layout

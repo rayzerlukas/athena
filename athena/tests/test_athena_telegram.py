@@ -1,0 +1,155 @@
+import datetime as dt
+from decimal import Decimal
+from zoneinfo import ZoneInfo
+
+import pytest
+from athena.assignments import Deadline, ExpectedSheet, ModuleStatus, OpenSheet, Overview
+from athena.config import Settings
+from athena.notify import CRAWL_FAILED, CRAWL_RECOVERED, crawl_alert
+from athena.sync import sync_semesters
+from athena.telegram_bot import abgabe_text, build_application, offen_text
+
+from athena import telegram_text as text
+
+TZ = ZoneInfo("Europe/Berlin")
+NOW = dt.datetime(2025, 10, 22, 8, 0, tzinfo=TZ)
+
+
+@pytest.mark.parametrize(
+    ("args", "expected"),
+    [
+        (["os", "5"], ("os", 5, None, None)),
+        (["os", "#5", "18"], ("os", 5, Decimal(18), None)),
+        (["os", "5", "17,5/20"], ("os", 5, Decimal("17.5"), Decimal(20))),
+    ],
+)
+def test_parse_abgabe(args, expected):
+    assert text.parse_abgabe(args) == expected
+
+
+@pytest.mark.parametrize(
+    "args", [[], ["os"], ["os", "x"], ["os", "5", "a/b"], ["os", "5", "1/2/3"]]
+)
+def test_parse_abgabe_rejects(args):
+    with pytest.raises(text.UsageError):
+        text.parse_abgabe(args)
+
+
+def test_offen_text_lists_everything():
+    overview = Overview(
+        open_sheets=[
+            OpenSheet("os", "Betriebssysteme", 1, dt.datetime(2025, 10, 22, 23, 59, tzinfo=TZ), 1),
+            OpenSheet("os", "Betriebssysteme", 2, dt.datetime(2025, 10, 29, 23, 59, tzinfo=TZ), 1),
+            OpenSheet("la", "Lineare <Algebra>", 1, None, 1),
+        ],
+        expected=[
+            ExpectedSheet(
+                "os",
+                "Betriebssysteme",
+                3,
+                dt.date(2025, 10, 28),
+                dt.datetime(2025, 11, 5, 23, 59, tzinfo=TZ),
+            )
+        ],
+        deadlines=[
+            Deadline("os", "Betriebssysteme", "exam_registration", NOW + dt.timedelta(days=8))
+        ],
+    )
+    message = text.offen(overview, NOW, TZ, "WS25/26")
+    assert "Mi 22.10." in message
+    assert "❗ <b>Betriebssysteme</b> Blatt 1: Abgabe Mi 22.10. 23:59 (heute)" in message
+    assert "Blatt 2: Abgabe Mi 29.10. 23:59 (in 7 Tagen)" in message
+    assert "Lineare &lt;Algebra&gt;</b> Blatt 1: Abgabe unbekannt" in message  # HTML-escaped
+    assert "Blatt 3: erscheint Di 28.10., Abgabe Mi 05.11. 23:59" in message
+    assert "Klausuranmeldung bis" in message
+
+
+def test_offen_text_when_nothing_is_open():
+    message = text.offen(Overview(), NOW, TZ, "WS25/26")
+    assert "Keine offenen Blätter" in message
+
+
+def test_semester_text():
+    statuses = [
+        ModuleStatus("os", "Betriebssysteme", Decimal(6), 3, 2, Decimal(25), Decimal(40), 50),
+        ModuleStatus("la", "Lineare Algebra", None, 0, 0, None, None, None),
+    ]
+    message = text.semester(statuses, "WS25/26")
+    assert "Blätter: 2/3 abgegeben · Punkte 25/40 (62 %) ✅ Zulassung ab 50 %" in message
+    assert "Lineare Algebra</b> (la)\n   Blätter: 0/0 abgegeben" in message
+
+
+@pytest.mark.parametrize(
+    ("previous", "current", "expected"),
+    [
+        (None, "ok", None),
+        ("ok", "ok", None),
+        (None, "failed", CRAWL_FAILED),
+        ("ok", "failed", CRAWL_FAILED),
+        ("failed", "failed", None),  # no repeated alerts
+        ("failed", "ok", CRAWL_RECOVERED),
+        ("error", "ok", CRAWL_RECOVERED),
+    ],
+)
+def test_crawl_alert_only_on_changes(previous, current, expected):
+    assert crawl_alert(previous, current) == expected
+
+
+def test_crawl_alert_error_names_exception():
+    assert "TimeoutError" in crawl_alert("ok", "error", "TimeoutError")
+
+
+def settings(tmp_path, **overrides) -> Settings:
+    values = {
+        "telegram_bot_token": "123456:TEST",
+        "telegram_chat_id": 42,
+        "semesters_dir": tmp_path,
+    } | overrides
+    return Settings(_env_file=None, **values)
+
+
+def test_build_application_registers_commands_and_daily_job(tmp_path):
+    app = build_application(settings(tmp_path))
+    commands = {c for h in app.handlers[0] for c in getattr(h, "commands", ())}
+    assert {"offen", "abgabe", "semester", "hilfe", "start"} <= commands
+    (job,) = app.job_queue.jobs()
+    assert job.name == "daily-offen"
+    assert job.trigger.fields[5].expressions[0].first == 7  # hour of the daily message
+
+
+def test_without_chat_id_only_the_id_helper_is_registered(tmp_path):
+    app = build_application(settings(tmp_path, telegram_chat_id=None))
+    commands = {c for h in app.handlers[0] for c in getattr(h, "commands", ())}
+    assert commands == {"start", "hilfe", "help"}
+
+
+def test_build_application_requires_token(tmp_path):
+    with pytest.raises(ValueError, match="TOKEN"):
+        build_application(settings(tmp_path, telegram_bot_token=None))
+
+
+async def test_offen_and_abgabe_texts_against_database(sessions, tmp_path):
+    (tmp_path / "ws25.yaml").write_text(
+        "label: WS25/26\nstart: 2025-10-13\nend: 2026-02-13\n"
+        "modules:\n  - id: os\n    name: Betriebssysteme\n"
+        "    sheets: {release_weekday: tue, due_weekday: wed}\n"
+    )
+    from athena.semester import load_semesters
+
+    async with sessions() as session:
+        await sync_semesters(session, load_semesters(tmp_path), TZ)
+    cfg = settings(tmp_path)
+
+    message = await offen_text(cfg, sessions, NOW)
+    assert "Keine offenen Blätter" in message
+    # sheet 1 should be out (released Tue 14.10., due today) but isn't in ILIAS yet
+    assert "Blatt 1: seit Di 14.10. erwartet, noch nicht in ILIAS" in message
+
+    assert "abgegeben" in await abgabe_text(cfg, sessions, ["os", "2", "18/20"], NOW)
+    assert "Unbekanntes Modul" in await abgabe_text(cfg, sessions, ["xx", "1"], NOW)
+    assert "Benutzung" in await abgabe_text(cfg, sessions, ["os"], NOW)
+
+
+async def test_texts_without_semester(sessions, tmp_path):
+    message = await offen_text(settings(tmp_path), sessions, NOW)
+    assert "Noch kein Semester" in message

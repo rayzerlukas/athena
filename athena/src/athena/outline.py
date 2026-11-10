@@ -83,7 +83,8 @@ def from_slides(pages: list[str]) -> list[OutlineItem]:
         return []
     candidates = [_candidates(p) for p in pages]
     counts = Counter(line for lines in candidates for line in set(lines))
-    threshold = max(3, HEADER_SHARE * len(pages))
+    # a line starting every page of a short deck, or >= 30 % of a longer one
+    threshold = max(min(3, len(pages)), HEADER_SHARE * len(pages))
     running = {line for line, n in counts.items() if n >= threshold}
 
     entries: list[tuple[str, int, int]] = []

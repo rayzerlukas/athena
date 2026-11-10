@@ -32,6 +32,11 @@ def test_slide_titles_skip_running_headers_page_numbers_and_merge_animations():
     ]
 
 
+def test_running_header_in_a_short_deck():
+    pages = [f"{HEADER}\nSpeicherverwaltung\nÜberblick", f"{HEADER}\nPaging\nTLB"]
+    assert [i.title for i in from_slides(pages)] == ["Speicherverwaltung", "Paging"]
+
+
 def test_slide_titles_need_something_to_outline():
     assert from_slides([]) == []
     assert from_slides(["Nur eine Seite"]) == []

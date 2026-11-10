@@ -22,7 +22,11 @@ uv run python -m athena --help   # athena CLI
 uv add --package athena <dep>    # add a dependency to one app (commit uv.lock)
 ```
 
-Database tests use `ATHENA_TEST_DATABASE_URL`; that database is wiped on every run.
+Database tests use `ATHENA_TEST_DATABASE_URL`, read from the environment or, if not set
+there, from `.env` in the repository root (`.env.example` already contains the value for
+`docker-compose.dev.yml`). That database is wiped on every run. Without it the database
+tests are skipped; pytest lists every skipped test with its reason at the end of the run
+(`-rs` in the pytest options), so check that summary if the test count looks low.
 
 End-to-end tests build the images and start the whole stack with Docker Compose
 (project `olymp-e2e`, ports 18080/18081, separate volumes):

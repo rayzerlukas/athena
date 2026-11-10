@@ -29,5 +29,7 @@ select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF"]
 
 [tool.pytest.ini_options]
 testpaths = ["shared/tests", "apollo/tests", "athena/tests", "tests/scripts"]
+# -rs: list skipped tests with their reason, so missing DB tests never go unnoticed.
+addopts = "-rs"
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"

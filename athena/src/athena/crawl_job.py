@@ -1,9 +1,10 @@
-"""One crawl cycle: download from ILIAS (PFERD), then index into the database."""
+"""One crawl cycle: download from ILIAS (PFERD), index files, extract their text."""
 
 from olymp_shared.logging import get_logger
 
 from athena.config import Settings
 from athena.db.session import create_engine, create_sessionmaker
+from athena.extract import ExtractReport, extract_pending
 from athena.ilias.crawl import crawl_targets, run_pferd
 from athena.indexer import IndexReport, index_files
 from athena.semester import load_semesters
@@ -32,6 +33,7 @@ async def crawl_once(
     try:
         async with create_sessionmaker(engine)() as session:
             report = await index_files(session, settings.data_dir)
+            extracted = await extract_pending(session, settings.data_dir)
     finally:
         await engine.dispose()
 
@@ -45,4 +47,24 @@ async def crawl_once(
         log.info("new file", path=path)
     for d in report.unknown_dirs:
         log.warning("directory does not match a module in the semester YAML", dir=d)
+    log_extract_report(extracted)
+    return report
+
+
+def log_extract_report(report: ExtractReport) -> None:
+    log.info("text extracted", files=len(report.extracted), failed=len(report.failed))
+    for path, error in report.failed.items():
+        log.warning("text extraction failed", path=path, error=error)
+    for path in report.without_text:
+        log.warning("no text found (scanned document?)", path=path)
+
+
+async def extract_all(settings: Settings, force: bool = False) -> ExtractReport:
+    engine = create_engine(settings.database_url)
+    try:
+        async with create_sessionmaker(engine)() as session:
+            report = await extract_pending(session, settings.data_dir, force=force)
+    finally:
+        await engine.dispose()
+    log_extract_report(report)
     return report

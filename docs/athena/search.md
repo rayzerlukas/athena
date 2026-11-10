@@ -25,6 +25,26 @@ After indexing, every new or changed file is processed (`athena/extract.py`):
   that improves the extractor (the release notes say so); otherwise only new or changed
   files get the new text.
 
+## Outline
+
+During extraction athena also builds an outline per document (`outline_entries`,
+`athena/outline.py`), rule-based:
+
+1. **PDF bookmarks**, with their levels (LaTeX beamer and most scripts have them),
+2. otherwise **slide titles**: the first meaningful line of each page. Lines that start
+   at least 30 % of the pages (course name, running headers) and page numbers are skipped;
+   consecutive pages with the same title (animation steps) become one entry. Not used for
+   documents over 200 pages without bookmarks (books, manuals),
+3. Markdown (`#`) and LaTeX (`\section`, …) headings for text files.
+
+Each entry covers a page range. Search hits name the deepest entry containing their page
+(`chapter`), and the connector's `outline` tool returns the whole outline, so Claude can
+go to the right section before reading pages.
+
+The migration that introduced outlines marks all documents for re-extraction; the next
+crawl rebuilds text and outlines (this also applies the umlaut normalisation to older
+documents).
+
 ## Search
 
 Own submissions (files in ILIAS submission folders, see

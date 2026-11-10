@@ -17,7 +17,8 @@ from pypdf import PdfReader
 from sqlalchemy import delete, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from athena.db.models import DocumentPage, File
+from athena.db.models import DocumentPage, File, OutlineEntry
+from athena.outline import build_outline
 
 TEXT_SUFFIXES = {".txt", ".md", ".tex", ".csv", ".py", ".java", ".c", ".h", ".hs", ".sql"}
 PDF_SUFFIXES = {".pdf"}
@@ -81,14 +82,43 @@ def _clean(text: str) -> str:
     return "\n".join(line.rstrip() for line in text.split("\n")).strip()
 
 
-def extract_pages(path: Path) -> list[str]:
-    """Text per page (1 entry per PDF page, or 1 entry for text files)."""
+def _bookmarks(reader: PdfReader) -> list[tuple[str, int, int]]:
+    """(title, level, 1-based page) of the PDF's bookmarks; empty if unreadable."""
+    found: list[tuple[str, int, int]] = []
+
+    def walk(items, level: int) -> None:
+        for item in items:
+            if isinstance(item, list):
+                walk(item, level + 1)
+                continue
+            try:
+                page = reader.get_destination_page_number(item)
+            except Exception:  # broken destinations are common
+                continue
+            if page is not None and page >= 0:
+                found.append((_clean(str(item.title or "")), level, page + 1))
+
+    try:
+        walk(reader.outline, 1)
+    except Exception:
+        return []
+    return found
+
+
+def extract_document(path: Path) -> tuple[list[str], list[tuple[str, int, int]]]:
+    """Text per page (1 entry per PDF page, or 1 entry for text files) and PDF bookmarks."""
     if path.suffix.lower() in PDF_SUFFIXES:
         reader = PdfReader(path)
         if reader.is_encrypted:
             reader.decrypt("")  # many lecture PDFs are "encrypted" with an empty password
-        return [_clean(page.extract_text() or "") for page in reader.pages]
-    return [_clean(path.read_text(encoding="utf-8", errors="replace"))]
+        pages = [_clean(page.extract_text() or "") for page in reader.pages]
+        return pages, _bookmarks(reader)
+    return [_clean(path.read_text(encoding="utf-8", errors="replace"))], []
+
+
+def extract_pages(path: Path) -> list[str]:
+    """Text per page (1 entry per PDF page, or 1 entry for text files)."""
+    return extract_document(path)[0]
 
 
 @dataclass
@@ -112,7 +142,7 @@ async def extract_pending(
     for file in files:
         path = data_dir / file.path
         try:
-            pages = await asyncio.to_thread(extract_pages, path)
+            pages, bookmarks = await asyncio.to_thread(extract_document, path)
         except Exception as e:  # broken PDFs, missing files, ...
             file.extraction_error = f"{type(e).__name__}: {e}"[:2000]
             file.text_sha256 = file.sha256  # don't retry until the file changes
@@ -121,8 +151,21 @@ async def extract_pending(
             continue
 
         await session.execute(delete(DocumentPage).where(DocumentPage.file_id == file.id))
+        await session.execute(delete(OutlineEntry).where(OutlineEntry.file_id == file.id))
         session.add_all(
             DocumentPage(file_id=file.id, page=i, text=text) for i, text in enumerate(pages, 1)
+        )
+        outline = build_outline(pages, bookmarks, Path(file.path).suffix.lower())
+        session.add_all(
+            OutlineEntry(
+                file_id=file.id,
+                position=i,
+                level=entry.level,
+                title=entry.title,
+                first_page=entry.first_page,
+                last_page=entry.last_page,
+            )
+            for i, entry in enumerate(outline)
         )
         file.page_count = len(pages)
         file.text_sha256 = file.sha256

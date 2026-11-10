@@ -4,7 +4,7 @@ Monorepo for my self-hosted projects. Everything runs as Docker containers, loca
 on an Umbrel home server; images are built by GitHub Actions and published to GHCR.
 
 📖 **Documentation:** [docs/](docs/README.md): architecture, development, decisions and
-detailed guides per app.
+detailed guides per app. Open setup steps in GitHub: [docs/github-setup.md](docs/github-setup.md).
 
 | App | Purpose |
 |---|---|

@@ -52,6 +52,11 @@ models and migrations disagree. Migrations run automatically when the worker sta
 What is checked locally, on every pull request, nightly and after deployment, and where
 each check lives: [quality.md](quality.md).
 
+## GitHub settings
+
+Branch rules, required checks, package permissions and other settings that must be set in
+the GitHub UI: [github-setup.md](github-setup.md).
+
 ## Git workflow
 
 - `main` is protected: no direct pushes; every change is a pull request with green CI,

@@ -4,12 +4,13 @@ import datetime as dt
 from decimal import Decimal
 
 from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
 from mcp_types import ToolAnnotations
 from pydantic import BaseModel, Field
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from athena.assignments import open_sheets
+from athena.assignments import exam_day, open_sheets
 from athena.db.models import File, Item, ItemKind, Module
 from athena.search import read_pages, search
 
@@ -78,7 +79,9 @@ class Assignment(BaseModel):
     kind: str = Field(description="exercise_sheet or exam")
     number: int | None
     title: str | None
-    starts_at: dt.datetime | None = Field(None, description="Exam date")
+    starts_at: dt.datetime | dt.date | None = Field(
+        None, description="Exam date and time; only a date if the time is not known yet"
+    )
     due_at: dt.datetime | None = Field(None, description="Submission / registration deadline")
     overdue: bool = Field(False, description="Deadline has passed (only with include_overdue)")
     file_ids: list[int] = []
@@ -86,6 +89,38 @@ class Assignment(BaseModel):
 
 def _float(value: Decimal | None) -> float | None:
     return float(value) if value is not None else None
+
+
+async def _check_filters(
+    session: AsyncSession, module: str | None, semester: str | None, by_name: bool = False
+) -> None:
+    """Raise a ToolError naming the valid ids if a module/semester filter matches nothing.
+
+    Without this, a typo in a filter silently returns an empty result, which reads as
+    "no material" rather than "wrong id".
+    """
+    if semester:
+        semesters = (await session.scalars(select(Module.semester_id).distinct())).all()
+        if semester not in semesters:
+            valid = ", ".join(sorted(semesters, reverse=True)) or "none"
+            raise ToolError(f"Unknown semester {semester!r}. Valid semester ids: {valid}.")
+    if module:
+        stmt = select(Module.key).order_by(Module.key).distinct()
+        if semester:
+            stmt = stmt.where(Module.semester_id == semester)
+        keys = (await session.scalars(stmt)).all()
+        match = Module.key == module
+        if by_name:
+            match = or_(match, Module.name.ilike(f"%{module}%"))
+        found = await session.scalar(stmt.where(match).limit(1))
+        if found is None:
+            where = f" in semester {semester}" if semester else ""
+            hint = " or part of a module name" if by_name else ""
+            valid = ", ".join(keys) or "none"
+            raise ToolError(
+                f"Unknown module {module!r}{where}. Use a module id{hint}; "
+                f"valid module ids: {valid}."
+            )
 
 
 def build_server(
@@ -115,6 +150,7 @@ def build_server(
             limit: Maximum number of hits (1-50).
         """
         async with sessions() as session:
+            await _check_filters(session, module, semester, by_name=True)
             hits = await search(
                 session, query, module=module, semester=semester, limit=max(1, min(limit, 50))
             )
@@ -149,7 +185,10 @@ def build_server(
         async with sessions() as session:
             file = await session.get(File, file_id)
             if file is None:
-                raise ValueError(f"No document with file_id {file_id}")
+                raise ToolError(
+                    f"No document with file_id {file_id}. "
+                    "Get file ids from search_documents or list_files."
+                )
             pages = await read_pages(session, file_id, first_page, last)
 
         note = None
@@ -192,6 +231,7 @@ def build_server(
         if semester:
             stmt = stmt.where(Module.semester_id == semester)
         async with sessions() as session:
+            await _check_filters(session, None, semester)
             rows = (await session.execute(stmt)).all()
         return [
             ModuleInfo(
@@ -229,6 +269,7 @@ def build_server(
         if path_contains:
             stmt = stmt.where(File.path.ilike(f"%{path_contains}%"))
         async with sessions() as session:
+            await _check_filters(session, module, semester)
             rows = (await session.execute(stmt)).all()
         return [
             FileInfo(
@@ -258,6 +299,7 @@ def build_server(
         """
         now = dt.datetime.now(dt.UTC)
         async with sessions() as session:
+            await _check_filters(session, None, semester)
             sheets = await open_sheets(
                 session,
                 now,
@@ -315,7 +357,7 @@ def build_server(
                 kind=item.kind.value,
                 number=item.number,
                 title=item.title,
-                starts_at=item.starts_at,
+                starts_at=exam_day(m) or item.starts_at,
                 due_at=item.due_at,
             )
             for item, m in exams

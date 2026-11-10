@@ -21,6 +21,8 @@ NOW = dt.datetime(2025, 10, 22, 8, 0, tzinfo=TZ)
         (["os", "5"], ("os", 5, None, None)),
         (["os", "#5", "18"], ("os", 5, Decimal(18), None)),
         (["os", "5", "17,5/20"], ("os", 5, Decimal("17.5"), Decimal(20))),
+        (["os", "5", "0/20"], ("os", 5, Decimal(0), Decimal(20))),
+        (["os", "5", "20/20"], ("os", 5, Decimal(20), Decimal(20))),
     ],
 )
 def test_parse_abgabe(args, expected):
@@ -28,10 +30,25 @@ def test_parse_abgabe(args, expected):
 
 
 @pytest.mark.parametrize(
-    "args", [[], ["os"], ["os", "x"], ["os", "5", "a/b"], ["os", "5", "1/2/3"]]
+    ("args", "message"),
+    [
+        ([], "Benutzung"),
+        (["os"], "Benutzung"),
+        (["os", "x"], "Benutzung"),
+        (["os", "5", "a/b"], "Benutzung"),
+        (["os", "5", "1/2/3"], "Benutzung"),
+        (["os", "5", "NaN"], "Benutzung"),
+        (["os", "5", "Infinity/20"], "Benutzung"),
+        # Found in real use: these were accepted and stored.
+        (["os", "0"], "beginnen bei 1"),
+        (["os", "-2"], "beginnen bei 1"),
+        (["os", "5", "-3"], "negativ"),
+        (["os", "5", "25/20"], "Mehr Punkte als möglich: 25 von 20"),
+        (["os", "5", "3/0"], "größer als 0"),
+    ],
 )
-def test_parse_abgabe_rejects(args):
-    with pytest.raises(text.UsageError):
+def test_parse_abgabe_rejects(args, message):
+    with pytest.raises(text.UsageError, match=message):
         text.parse_abgabe(args)
 
 
@@ -54,7 +71,14 @@ def test_offen_text_lists_everything():
             )
         ],
         deadlines=[
-            Deadline("os", "Betriebssysteme", "exam_registration", NOW + dt.timedelta(days=8))
+            Deadline("os", "Betriebssysteme", "exam_registration", NOW + dt.timedelta(days=8)),
+            Deadline(
+                "ro",
+                "Rechnerorg",
+                "exam",
+                dt.datetime(2025, 11, 3, 0, 0, tzinfo=TZ),
+                date_only=True,
+            ),
         ],
     )
     message = text.offen(overview, NOW, TZ, "WS25/26")
@@ -66,6 +90,7 @@ def test_offen_text_lists_everything():
     assert "Lineare &lt;Algebra&gt;</b> Blatt 1: Abgabe unbekannt" in message  # HTML-escaped
     assert "Blatt 3: erscheint Di 28.10., Abgabe Mi 05.11. 23:59" in message
     assert "Klausuranmeldung bis" in message
+    assert "Rechnerorg: Klausur Mo 03.11.\n" in message + "\n"  # no 00:00 for a date only
 
 
 def test_offen_text_when_nothing_is_open():

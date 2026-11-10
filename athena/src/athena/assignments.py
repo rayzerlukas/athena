@@ -20,6 +20,17 @@ class UnknownModule(LookupError):
     pass
 
 
+def exam_day(module: Module) -> dt.date | None:
+    """The exam date if the semester file gives only a day and no time (`date: 2027-03-08`).
+
+    Such exams are stored at local midnight; this tells callers to show the day only.
+    """
+    value = ((module.config or {}).get("exam") or {}).get("date")
+    if isinstance(value, str) and len(value) == len("2027-03-08"):
+        return dt.date.fromisoformat(value)
+    return None
+
+
 async def current_semester(session: AsyncSession, today: dt.date) -> Semester | None:
     """The semester containing `today`, else the latest one that has started, else the latest."""
     semesters = (await session.scalars(select(Semester).order_by(Semester.start_date))).all()
@@ -60,6 +71,8 @@ class Deadline:
     module_name: str
     what: str  # "exam" or "exam_registration"
     at: dt.datetime
+    date_only: bool = False
+    """Only the day is known (exam without a time)."""
 
 
 @dataclass
@@ -210,7 +223,9 @@ async def open_overview(
         if item.due_at and now <= item.due_at <= horizon:
             overview.deadlines.append(Deadline(m.key, m.name, "exam_registration", item.due_at))
         if item.starts_at and now <= item.starts_at <= horizon:
-            overview.deadlines.append(Deadline(m.key, m.name, "exam", item.starts_at))
+            overview.deadlines.append(
+                Deadline(m.key, m.name, "exam", item.starts_at, date_only=exam_day(m) is not None)
+            )
     overview.deadlines.sort(key=lambda d: d.at)
     return overview
 

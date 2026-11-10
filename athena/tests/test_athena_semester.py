@@ -4,6 +4,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 from athena.semester import (
+    Exam,
     Semester,
     Slot,
     Weekday,
@@ -132,3 +133,18 @@ def test_sheet_schedule_needs_release_weekday():
 
     sem = make_semester(modules=[{"id": "os", "name": "OS", "sheets": {"due_weekday": "wed"}}])
     assert sheet_schedule(sem, sem.module("os"), TZ) == []
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("2027-03-08", dt.date(2027, 3, 8)),  # a day without time stays a date
+        (dt.date(2027, 3, 8), dt.date(2027, 3, 8)),  # what YAML yields for 2027-03-08
+        ("2027-03-08T09:00", dt.datetime(2027, 3, 8, 9, 0)),
+        (dt.datetime(2027, 3, 8, 9, 0), dt.datetime(2027, 3, 8, 9, 0)),
+    ],
+)
+def test_exam_date_keeps_whether_a_time_was_given(value, expected):
+    date = Exam.model_validate({"date": value}).date
+    assert date == expected
+    assert type(date) is type(expected)

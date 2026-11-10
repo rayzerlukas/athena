@@ -64,7 +64,7 @@ modules:
 | `sheets` | no | Exercise-sheet rhythm, see below |
 | `track_sheets` | no | Default `true`. `false`: the module's exercise sheets never count as open (e.g. a course that only contains old material) |
 | `admission` | no | Exam admission rules: `min_points_percent`, `min_presentations`, `notes` |
-| `exam` | no | `date` (date or date-time), `registration_deadline` (date), `room` |
+| `exam` | no | `date` (date or date-time; a date alone is shown without a time), `registration_deadline` (date), `room` |
 
 ### Sheet rhythm (`sheets`)
 

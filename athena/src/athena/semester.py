@@ -68,7 +68,9 @@ class Admission(_Model):
 
 
 class Exam(_Model):
-    date: dt.datetime | dt.date | None = None
+    # `date` first: "2027-03-08" stays a day without time (shown without a time),
+    # "2027-03-08T09:00" becomes a datetime.
+    date: dt.date | dt.datetime | None = None
     registration_deadline: dt.date | None = None
     room: str | None = None
 

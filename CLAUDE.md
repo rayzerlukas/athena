@@ -26,6 +26,10 @@ Settings classes extend `olymp_shared.config.BaseAppSettings` with an app-specif
 Every change in behaviour, configuration (new settings → `docs/athena/configuration.md`
 and `.env.example`), CLI or setup updates the docs in the same PR.
 
+## Quality
+Checks and where tests belong: `docs/quality.md`. Every bug found in real use gets a
+regression test in the earliest layer that would have caught it.
+
 ## Commands
 ```bash
 uv sync --all-packages

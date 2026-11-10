@@ -75,7 +75,7 @@ Named after the smith of the gods who forged their tools. Its roles:
  ② Hephaistos ─ branch auto/<issue>-<slug>: code, tests, docs → pull request
         │
         ▼
- ③ CI ───────── deterministic validation in GitHub Actions     red → ② fix (max 3)
+ ③ CI ───────── required checks (docs/quality.md) in Actions  red → ② fix (max 3)
         │
         ▼
  ④ Argos ────── review · acceptance · attack (risky only)      findings → ② fix (max 3)
@@ -124,29 +124,18 @@ Counters as labels (`forge:fix-1` … `forge:fix-3`) limit fix rounds per PR.
 
 ## Validation layers
 
-### A. Deterministic, on every PR (required checks)
+### A. Deterministic checks (prerequisite, not part of hephaistos)
 
-| Check | Catches |
-|---|---|
-| ruff lint and format, `uv lock --check` | style, obvious errors, stale lockfile |
-| strict type checking (pyright or mypy) | wrong types, unhandled `None` |
-| unit and database tests | logic errors |
-| diff coverage (e.g. ≥ 90 % of changed lines) | new code without tests |
-| property-based tests (Hypothesis) for parsers and time logic | edge cases (sheet names, `/abgabe`, schedules, DST) |
-| golden/contract tests (recorded, anonymised ILIAS pages; MCP tool schemas; bot texts) | unnoticed interface changes |
-| migration test: database of the last release → upgrade → checks | broken upgrades |
-| end-to-end: `docker compose up` with the real images, health checks, MCP client calls, bot against a fake Telegram API, `.env.example` loads | integration bugs (e.g. nested data dirs, empty env values) |
-| docs check: every setting documented in `configuration.md` and `.env.example`, links valid | stale docs |
-| security: gitleaks, dependency audit (pip-audit/OSV), static analysis (Semgrep/Bandit), image scan (Trivy) | secrets, vulnerable dependencies, risky code |
+The deterministic checks are the repo's general quality checks, defined in
+[docs/quality.md](../docs/quality.md): pre-commit, required pull-request checks in GitHub
+Actions (lint, types, tests, diff coverage, E2E, docs, security), nightly mutation and live
+smoke tests. They apply to every change, not only automated ones, and they are what hephaistos
+is measured against: an agent's PR merges only if all required checks are green.
 
-### B. Scheduled (nightly)
+hephaistos adds nothing to this layer and cannot change it. It only reads the results
+(red → fix round, green → Argos).
 
-- **Mutation testing** of core modules (e.g. mutmut): checks that tests actually detect
-  injected bugs.
-- **Live smoke tests** (read-only): one ILIAS course crawl, connector queries, bot health.
-  Detect changes on the outside (KIT, PFERD, Telegram) before they hit daily use.
-
-### C. AI reviewers (Argos), on every PR
+### B. AI reviewers (Argos), on every PR
 
 | Reviewer | Mandate | Output |
 |---|---|---|
@@ -155,7 +144,7 @@ Counters as labels (`forge:fix-1` … `forge:fix-3`) limit fix rounds per PR.
 | Attack (risk ≥ high) | try to bypass auth, inject prompts through documents, escape paths, leak secrets | findings + `VERDICT` |
 | Docs reader (optional) | can someone set up and use the change from the docs alone? | findings |
 
-### D. Deployment
+### C. Deployment
 
 Staging instance with its own database → smoke tests → production → health checks →
 automatic rollback to the previous image if checks fail.
@@ -395,32 +384,36 @@ olymp/
     │                               # argos-acceptance.md, argos-attack.md
     ├── risk.yml
     ├── ISSUE_TEMPLATE/feature.yml, bug.yml
-    └── workflows/                  # ci, e2e, security, nightly, release (referee only)
+    └── workflows/                  # ci, e2e, security, nightly, release: the referee,
+                                    # defined in docs/quality.md, not by hephaistos
 ```
 
 ## Roadmap
+
+**Prerequisite:** the required pull-request checks from [docs/quality.md](../docs/quality.md),
+at least end-to-end tests, configuration/docs checks, type checking and diff coverage. They are
+built independently of hephaistos and are useful without it.
 
 Each phase is useful on its own; later phases build on earlier ones.
 
 | Phase | Scope | Done when |
 |---|---|---|
 | 0 | This design | merged |
-| 1 | Referee: deterministic checks in GitHub Actions (types, diff coverage, property tests, migration test, E2E with docker compose, docs check, security scans) as required checks | the two bugs from the first local test (nested data dir, empty env values) would have been caught |
-| 2 | Core library: `state`, `gate`/`risk`, `verdict`, `budget`, `prompts`, ports and fakes, fully tested; `risk.yml` | the whole flow runs in tests against fake GitHub and fake agents |
-| 3 | Orchestrator skeleton on the server: GitHub App, poller, queue, scheduler, worker, Telegram notifications and `/status`; agent sandbox image | a labeled issue moves through states with a stub agent; Telegram reports it |
-| 4 | Argos (review + acceptance) on PRs, report only | verdicts with evidence appear on real PRs; quality evaluated |
-| 5 | Daidalos + Hephaistos: issue → spec → PR, fix loops, limits; `/idee` intake | a small issue ends as a green PR without manual steps |
-| 6 | Talos enforces auto-merge per risk class; web UI | low-risk changes merge without the owner |
-| 7 | Release automation, staging/smoke/rollback on the server, nightly live checks, alert issues | changes reach production automatically with rollback |
+| 1 | Core library: `state`, `gate`/`risk`, `verdict`, `budget`, `prompts`, ports and fakes, fully tested; `risk.yml` | the whole flow runs in tests against fake GitHub and fake agents |
+| 2 | Orchestrator skeleton on the server: GitHub App, poller, queue, scheduler, worker, Telegram notifications and `/status`; agent sandbox image | a labeled issue moves through states with a stub agent; Telegram reports it |
+| 3 | Argos (review + acceptance) on PRs, report only | verdicts with evidence appear on real PRs; quality evaluated |
+| 4 | Daidalos + Hephaistos: issue → spec → PR, fix loops, limits; `/idee` intake | a small issue ends as a green PR without manual steps |
+| 5 | Talos enforces auto-merge per risk class; web UI | low-risk changes merge without the owner |
+| 6 | Release automation, staging/smoke/rollback on the server, alert issues | changes reach production automatically with rollback |
 
 ## Open questions
 
 - Headless Claude Code with the subscription token in a container: authentication, usage
-  limits and long runs — verify in phase 3.
+  limits and long runs — verify in phase 2.
 - Sandbox network policy on Umbrel (egress allowlist) and how Umbrel's app framework
-  handles the orchestrator starting sibling containers — evaluate in phase 3.
+  handles the orchestrator starting sibling containers — evaluate in phase 2.
 - Server capacity (Intel N150, 16 GB): one agent job at a time plus E2E tests is expected to
-  fit; measure in phase 3.
+  fit; measure in phase 2.
 - Model choice per role (e.g. a stronger model for Argos attack) within subscription limits.
 - Recorded ILIAS fixtures: how to anonymise course pages reliably.
 - Whether release automation should infer the version bump from Conventional Commits or keep

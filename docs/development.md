@@ -37,6 +37,11 @@ ATHENA_DATABASE_URL=postgresql+asyncpg://athena:athena@localhost:5432/athena \
 Review the generated file, then run the tests: `test_migrations_match_models` fails if
 models and migrations disagree. Migrations run automatically when the worker starts.
 
+## Quality checks
+
+What is checked locally, on every pull request, nightly and after deployment, and where
+each check lives: [quality.md](quality.md).
+
 ## Git workflow
 
 - `main` is protected: no direct pushes; every change is a pull request with green CI,

@@ -6,8 +6,11 @@ Claude connector (MCP).
 
 ## Status
 
-Milestone 1 (foundation) is done: semester definitions, database model,
-migrations and the YAML → database sync. Crawler, bot and MCP server follow.
+- Milestone 1 (foundation): semester definitions, database model, migrations,
+  YAML → database sync. Done.
+- Milestone 2 (ILIAS crawler): unattended KIT login with TOTP, downloads via
+  PFERD, file index with exercise-sheet detection, periodic worker. Done.
+- Next: Telegram bot, PDF processing and deadlines, MCP connector.
 
 ## Semester definitions
 
@@ -25,6 +28,33 @@ into the database:
 - sessions removed from the schedule are deleted, or marked cancelled if they
   already carry personal state; removed modules are kept and logged.
 
+## ILIAS crawler
+
+Login, crawling and downloading are done by [PFERD](https://github.com/Garmelon/PFERD)
+(MIT, built for KIT ILIAS), pinned to an exact version and used as a library. athena
+only adds non-interactive authenticators (credentials from settings, TOTP code generated
+from `ATHENA_ILIAS_TOTP_SECRET`) and generates PFERD's config from the semester YAML:
+
+- one crawler per module with an `ilias_ref`, output to `<data_dir>/<semester>/<module>/`
+- polite defaults: one request at a time with a delay, no videos/forums unless enabled
+- never prompts and never deletes local copies of files removed on ILIAS
+- PFERD keeps cookies and reports in hidden files inside the data directory
+
+After downloading, the **indexer** walks the data directory, stores every file with its
+SHA-256 in `files`, logs new/changed files as events, and attaches files that look like
+exercise sheets (`Blatt05.pdf`, `Übungsblatt 3 Lösung.pdf`, `Sheet 7.pdf`, ...) to an
+`exercise_sheet` item with that number. Indexing works on any files you put there, with
+or without ILIAS.
+
+`python -m athena run` crawls every `ATHENA_CRAWL_INTERVAL_MINUTES` (default 180) and
+stops cleanly on SIGTERM. Without ILIAS credentials it only indexes.
+
+### First local test
+
+1. Put your real semester file (with `ilias_ref`s from the course URLs) into `semesters/`.
+2. Fill `ATHENA_ILIAS_*` in `.env` (never commit it).
+3. `uv run python -m athena crawl --module <id>` for one course, then without `--module`.
+
 ## Data model
 
 | Table | Contents |
@@ -37,9 +67,10 @@ into the database:
 ## Commands
 
 ```bash
-uv run python -m athena                  # migrate, sync, start worker (default: run)
+uv run python -m athena                  # migrate, sync, crawl periodically (default: run)
 uv run python -m athena migrate
 uv run python -m athena sync-semesters
+uv run python -m athena crawl [--module os] [--index-only]
 cd athena && uv run alembic revision --autogenerate -m "describe change"
 ```
 

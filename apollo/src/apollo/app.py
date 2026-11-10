@@ -5,7 +5,7 @@ from apollo.config import Settings
 
 
 def main() -> None:
-    settings = Settings()
+    settings = Settings.load()
     configure_logging(settings.log_level, json=settings.log_json)
     log = get_logger("apollo")
     log.info("starting", version=app_version())

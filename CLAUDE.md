@@ -8,6 +8,9 @@ The owner communicates in German; code, comments, commit messages and docs are i
   the existing code lives in the separate `APOLLO` repo and will be migrated here later.
 - `athena/` – study tracker (ILIAS crawler, deadlines, attendance, Telegram, MCP connector).
   Static semester definitions live in `athena/semesters/*.yaml`; dynamic state goes in the database.
+  ILIAS access goes through PFERD (pinned exact version, used as a library via
+  `athena/ilias/`); keep PFERD-specific code inside that package. Tests must never
+  hit the real ILIAS.
 - `shared/` – package `olymp_shared`, used by all apps. Put code here only when at least
   two apps need it.
 

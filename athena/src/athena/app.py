@@ -1,11 +1,14 @@
 import argparse
 import asyncio
+import contextlib
+import signal
 from zoneinfo import ZoneInfo
 
 from olymp_shared.logging import configure_logging, get_logger
 from olymp_shared.version import app_version
 
 from athena.config import Settings
+from athena.crawl_job import crawl_once
 from athena.db import migrate
 from athena.db.session import create_engine, create_sessionmaker
 from athena.semester import load_semesters
@@ -28,27 +31,57 @@ async def _sync(settings: Settings) -> SyncReport:
     return report
 
 
+async def _worker(settings: Settings) -> None:
+    """Long-running loop: crawl ILIAS every `crawl_interval_minutes` until stopped."""
+    stop = asyncio.Event()
+    loop = asyncio.get_running_loop()
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        with contextlib.suppress(NotImplementedError):  # not available on Windows
+            loop.add_signal_handler(sig, stop.set)
+
+    interval = settings.crawl_interval_minutes * 60
+    if interval <= 0:
+        log.info("crawling disabled (crawl_interval_minutes=0), idling")
+    while not stop.is_set():
+        if interval > 0:
+            try:
+                await crawl_once(settings)
+            except Exception:
+                log.exception("crawl failed, retrying next cycle")
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(stop.wait(), timeout=interval if interval > 0 else None)
+    log.info("worker stopped")
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="athena", description="Study tracker.")
     sub = parser.add_subparsers(dest="command")
-    sub.add_parser("run", help="migrate, sync semesters and start the worker (default)")
+    sub.add_parser("run", help="migrate, sync semesters, then crawl periodically (default)")
     sub.add_parser("migrate", help="apply database migrations")
     sub.add_parser("sync-semesters", help="import semester YAML files into the database")
+    crawl = sub.add_parser("crawl", help="download new files from ILIAS once and index them")
+    crawl.add_argument(
+        "--module", action="append", dest="modules", metavar="ID", help="only this module"
+    )
+    crawl.add_argument(
+        "--index-only", action="store_true", help="skip ILIAS, only index files on disk"
+    )
     return parser
 
 
 def main(argv: list[str] | None = None) -> None:
     args = build_parser().parse_args(argv)
-    settings = Settings()
+    settings = Settings.load()
     configure_logging(settings.log_level, json=settings.log_json)
     command = args.command or "run"
     log.info("starting", version=app_version(), command=command)
 
-    if command in ("run", "migrate"):
+    if command in ("run", "migrate", "crawl"):
         migrate.upgrade(settings.database_url)
-        log.info("database migrated")
-    if command in ("run", "sync-semesters"):
+    if command in ("run", "sync-semesters", "crawl"):
         asyncio.run(_sync(settings))
+    if command == "crawl":
+        modules = set(args.modules) if args.modules else None
+        asyncio.run(crawl_once(settings, modules, download=not args.index_only))
     if command == "run":
-        # TODO(milestone 2+): scheduler with crawler, reminders and Telegram bot.
-        log.info("worker has no jobs yet, exiting")
+        asyncio.run(_worker(settings))

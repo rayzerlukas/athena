@@ -3,7 +3,8 @@
 Values come from environment variables, a local `.env` file and, on the
 server, an optional env file named by `<PREFIX>ENV_FILE` (e.g.
 `ATHENA_ENV_FILE=/data/config/athena.env`). Real environment variables win
-over files. Each app defines its own subclass with an `env_prefix`.
+over files. Empty values (`KEY=`) count as not set. Each app defines its own
+subclass with an `env_prefix`.
 """
 
 import os
@@ -14,7 +15,13 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class BaseAppSettings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+        # `KEY=` (as in .env.example) means "not set", not an empty string.
+        env_ignore_empty=True,
+    )
 
     log_level: str = "INFO"
     log_json: bool = True

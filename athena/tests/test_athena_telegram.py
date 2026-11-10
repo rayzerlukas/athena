@@ -153,3 +153,19 @@ async def test_offen_and_abgabe_texts_against_database(sessions, tmp_path):
 async def test_texts_without_semester(sessions, tmp_path):
     message = await offen_text(settings(tmp_path), sessions, NOW)
     assert "Noch kein Semester" in message
+
+
+def test_env_example_loads_with_empty_values(tmp_path, monkeypatch):
+    """Copying .env.example unchanged must not crash (empty values = not set)."""
+    from pathlib import Path
+
+    example = Path(__file__).parents[2] / ".env.example"
+    (tmp_path / ".env").write_text(example.read_text())
+    monkeypatch.chdir(tmp_path)
+    for key in [k for k in __import__("os").environ if k.startswith("ATHENA_")]:
+        monkeypatch.delenv(key)
+    loaded = Settings.load()
+    assert loaded.telegram_chat_id is None
+    assert loaded.mcp_token is None
+    assert loaded.ilias_totp_secret is None
+    assert not loaded.ilias_configured

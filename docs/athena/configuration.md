@@ -7,6 +7,8 @@ in increasing priority:
 2. the file named by `ATHENA_ENV_FILE` (e.g. a secrets file on the server),
 3. real environment variables.
 
+Empty values (`KEY=`, as in `.env.example`) count as not set.
+
 Secrets are marked 🔒. Never commit them; keep a copy in a password manager.
 
 ## General

@@ -14,6 +14,7 @@
 | Document | Contents |
 |---|---|
 | [athena/operations.md](athena/operations.md) | Running athena locally or on the server, first start, troubleshooting |
+| [athena/deployment.md](athena/deployment.md) | Server: install, first start, update and rollback with released images |
 | [athena/configuration.md](athena/configuration.md) | All settings (`ATHENA_*` environment variables) |
 | [athena/semester-files.md](athena/semester-files.md) | Reference for the semester YAML files |
 | [athena/ilias-crawler.md](athena/ilias-crawler.md) | KIT login, crawling, file index, exercise-sheet detection |

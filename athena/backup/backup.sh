@@ -2,11 +2,11 @@
 # Database backups for athena (Compose service athena-backup, image postgres:17-alpine).
 #
 #   backup.sh loop     back up now, then every BACKUP_INTERVAL_HOURS (default 24)
-#   backup.sh once     one backup + rotation
+#   backup.sh once [label]  one backup + rotation; a label (e.g. pre-0.2.0) gives its own file
 #   backup.sh rotate   only delete old backups
 #
-# Backups: $BACKUP_DIR/athena-YYYY-MM-DD.dump (pg_dump custom format; a second run on the
-# same day replaces that day's file). Kept: every backup of the last 7 days and the
+# Backups: $BACKUP_DIR/athena-YYYY-MM-DD[-label].dump (pg_dump custom format; a second run
+# on the same day replaces that day's file). Kept: every backup of the last 7 days and the
 # Sunday backups of the last 35 days. Each run records its outcome as the heartbeat
 # `backup` in the database, which the bot (alerts) and the status page read.
 # Connection: the usual libpq variables (PGHOST, PGUSER, PGPASSWORD, PGDATABASE).
@@ -27,7 +27,7 @@ rotate() {
   TODAY="${BACKUP_TODAY:-$(date +%Y-%m-%d)}"  # per run: the loop runs for days; override in tests
   for file in "$BACKUP_DIR"/athena-*.dump; do
     [ -e "$file" ] || continue
-    day=$(basename "$file" .dump | sed 's/^athena-//')
+    day=$(basename "$file" .dump | sed 's/^athena-//' | cut -c1-10)  # without a label
     age=$(days_between "$day" "$TODAY" 2>/dev/null) || { log "skipping $file"; continue; }
     weekday=$(date -d "$day" +%u)
     if [ "$age" -gt "$KEEP_DAYS" ] && { [ "$weekday" != 7 ] || [ "$age" -gt "$KEEP_WEEKLY_DAYS" ]; }; then
@@ -49,10 +49,11 @@ record() {  # record() ok|failed <detail json fields>
     || log "could not record the result in the database"
 }
 
-backup() {
+backup() {  # backup [label]
   TODAY="${BACKUP_TODAY:-$(date +%Y-%m-%d)}"
   mkdir -p "$BACKUP_DIR"
-  target="$BACKUP_DIR/athena-$TODAY.dump"
+  label=$(printf %s "${1:-}" | tr -c "A-Za-z0-9._-" "_")
+  target="$BACKUP_DIR/athena-$TODAY${label:+-$label}.dump"
   if pg_dump --format=custom --file="$target.tmp" 2>"$BACKUP_DIR/.error"; then
     mv "$target.tmp" "$target"
     size=$(wc -c < "$target" | tr -d ' ')
@@ -69,7 +70,7 @@ backup() {
 }
 
 case "${1:-loop}" in
-  once) backup ;;
+  once) backup "${2:-}" ;;
   rotate) rotate ;;
   loop)
     while true; do

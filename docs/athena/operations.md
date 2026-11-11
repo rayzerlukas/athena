@@ -25,7 +25,8 @@ Services (`docker-compose.yml`):
 
 Semester files are mounted from `athena/semesters/`, downloads go to `./data`. `.env` is
 optional for Compose (missing values use the defaults). Images are tagged
-`olymp-athena:local`; set `ATHENA_IMAGE` to use another tag, e.g. a released image from GHCR.
+`olymp-athena:local`; set `ATHENA_IMAGE` to use another tag. On the server, released images
+are used instead: [deployment.md](deployment.md).
 
 The development database (`docker-compose.dev.yml`, project `olymp-dev`) and this stack
 (project `olymp`) use separate volumes. Before November 2026 both shared the volume

@@ -1,0 +1,26 @@
+# Server: released images from GHCR instead of local builds. Used together with
+# docker-compose.yml; set in the server's .env (see docs/athena/deployment.md):
+#   COMPOSE_FILE=docker-compose.yml:docker-compose.prod.yml
+#   ATHENA_VERSION=0.1.0        # written by scripts/deploy-athena.sh
+# Everything else (services, ports on 127.0.0.1, volumes, health checks, backups) comes
+# from docker-compose.yml.
+
+# Each service is written out: `!reset` inside a YAML anchor is not applied by every
+# Compose version (the build section survived on the CI runner).
+services:
+  athena-worker:
+    image: ghcr.io/rayzerlukas/olymp-athena:${ATHENA_VERSION:?set ATHENA_VERSION in .env (scripts/deploy-athena.sh does)}
+    build: !reset null
+    pull_policy: missing
+  athena-mcp:
+    image: ghcr.io/rayzerlukas/olymp-athena:${ATHENA_VERSION:?set ATHENA_VERSION in .env (scripts/deploy-athena.sh does)}
+    build: !reset null
+    pull_policy: missing
+  athena-status:
+    image: ghcr.io/rayzerlukas/olymp-athena:${ATHENA_VERSION:?set ATHENA_VERSION in .env (scripts/deploy-athena.sh does)}
+    build: !reset null
+    pull_policy: missing
+  athena-bot:
+    image: ghcr.io/rayzerlukas/olymp-athena:${ATHENA_VERSION:?set ATHENA_VERSION in .env (scripts/deploy-athena.sh does)}
+    build: !reset null
+    pull_policy: missing

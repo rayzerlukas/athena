@@ -77,13 +77,13 @@ the GitHub UI: [github-setup.md](github-setup.md).
 
 ## Versioning and releases
 
-Each app has its own [SemVer](https://semver.org/) version, stored only in git tags
-`<app>-vX.Y.Z`. `pyproject.toml` versions stay `0.0.0`. The version reaches the app as
-`APP_VERSION` at image build time (`olymp_shared.version.app_version()`, `dev` locally).
+athena has its own [SemVer](https://semver.org/) version, stored only in git tags
+`athena-vX.Y.Z` (`vX.Y.Z` after the rename, #53). `pyproject.toml` versions stay `0.0.0`. The version reaches the app as
+`APP_VERSION` at image build time (`athena.common.version.app_version()`, `dev` locally).
 
-Release: **Actions → Release → Run workflow**, choose app and `patch` / `minor` / `major`.
+Release: **Actions → Release → Run workflow**, choose `patch` / `minor` / `major`.
 
-| Event | Image tags (`ghcr.io/<owner>/olymp-<app>`) |
+| Event | Image tags (`ghcr.io/<owner>/olymp-athena`) |
 |---|---|
 | Pull request | built, not pushed |
 | Merge to `main` | `main`, `sha-<commit>` |
@@ -93,12 +93,12 @@ Release: **Actions → Release → Run workflow**, choose app and `patch` / `min
 
 `cleanup-images.yml` runs weekly and deletes old `sha-*`-only image versions from GHCR
 (see [quality.md](quality.md#maintenance)). It can also be started by hand (dry run by
-default). For deletions to work, each package (`olymp-athena`, `olymp-apollo`) must grant
+default). For deletions to work, the package `olymp-athena` must grant
 this repository **Admin** access: *Package settings → Manage Actions access*.
 
-## Adding a new app
+## A new app
 
-1. Create `<app>/` with `pyproject.toml`, `src/<app>/`, `tests/`, `Dockerfile`.
-2. Add it to `[tool.uv.workspace]` and the pytest `testpaths` in the root `pyproject.toml`.
-3. Copy its `pyproject.toml` in the dependency stage of every Dockerfile.
-4. Add `.github/workflows/<app>-image.yml` and the app to the Release workflow's choices.
+Every app gets its own private repository ([decisions.md](decisions.md)). Start from a copy
+of this repository's scaffolding (CI, pre-commit, docs and settings checks, Dockerfile,
+Release workflow) and keep the minimum bar: tests, lint and types in CI and required on
+`main`, secret scan, backups, money integrations read-only.

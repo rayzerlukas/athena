@@ -1,9 +1,9 @@
 """Alerts to the owner's Telegram chat (used by the worker for technical problems)."""
 
-from olymp_shared.logging import get_logger
 from telegram import Bot
 from telegram.constants import ParseMode
 
+from athena.common.logging import get_logger
 from athena.config import Settings
 
 log = get_logger("athena.notify")

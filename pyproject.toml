@@ -1,7 +1,7 @@
 [project]
 name = "olymp"
 version = "0.0.0"
-description = "Monorepo for personal self-hosted projects (apollo, athena)."
+description = "athena: study tracker for KIT (repository root)."
 requires-python = ">=3.13"
 dependencies = []
 
@@ -22,7 +22,7 @@ dev = [
 package = false
 
 [tool.uv.workspace]
-members = ["shared", "apollo", "athena"]
+members = ["athena"]
 
 [tool.ruff]
 line-length = 100
@@ -32,14 +32,14 @@ target-version = "py313"
 select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF"]
 
 [tool.pytest.ini_options]
-testpaths = ["shared/tests", "apollo/tests", "athena/tests", "tests/scripts"]
+testpaths = ["athena/tests", "tests/scripts"]
 # -rs: list skipped tests with their reason, so missing DB tests never go unnoticed.
 addopts = "-rs"
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 
 [tool.pyright]
-include = ["shared/src", "apollo/src", "athena/src", "scripts"]
+include = ["athena/src", "scripts"]
 pythonVersion = "3.13"
 venvPath = "."
 venv = ".venv"
@@ -52,7 +52,7 @@ reportPrivateUsage = "error"
 reportUnnecessaryTypeIgnoreComment = "error"
 
 [tool.coverage.run]
-source = ["shared/src", "apollo/src", "athena/src", "scripts"]
+source = ["athena/src", "scripts"]
 relative_files = true  # paths in coverage.xml match `git diff`, for diff-cover
 # SQLAlchemy's asyncio layer runs on greenlets; without this, lines after a database
 # call inside `async with` blocks are reported as not covered.

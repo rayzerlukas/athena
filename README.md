@@ -1,31 +1,29 @@
-# olymp
+# athena (olymp)
 
-Monorepo for my self-hosted projects. Everything runs as Docker containers, locally or
-on an Umbrel home server; images are built by GitHub Actions and published to GHCR.
+Study tracker for KIT and, above all, a source for Claude: athena crawls ILIAS, makes
+lecture material searchable page by page, exposes it to Claude as an MCP connector (on the
+owner's subscription) and runs a Telegram bot for open assignments and deadlines. It runs
+as Docker containers, locally or on the Umbrel home server; images are built by GitHub
+Actions and published to GHCR.
 
-📖 **Documentation:** [docs/](docs/README.md): architecture, development, decisions and
-detailed guides per app. Open setup steps in GitHub: [docs/github-setup.md](docs/github-setup.md).
+This repository is being renamed from `olymp` to `athena` (#53): "olymp" is the name for
+all of the owner's self-hosted apps, each in its own repository. Material for apollo and
+hephaistos waits in [`_migrate/`](_migrate/README.md) until it has moved.
 
-| App | Purpose |
-|---|---|
-| [`apollo/`](apollo/) | Stock watcher and news bot: watches my portfolio, analyses news and filings with Claude, checks investment theses, alerts via Telegram. |
-| [`athena/`](athena/) | Study tracker and source for Claude: crawls KIT ILIAS, makes lecture material searchable, exposes it to Claude as an MCP connector; Telegram bot for open assignments and submissions. |
-| [`hephaistos/`](hephaistos/) | Automated development pipeline (design only): an orchestrator on the home server takes ideas (issues, Telegram) through spec, implementation, independent validation, gated merge and release, with Claude agents on the subscription. |
-| [`shared/`](shared/) | Shared building blocks (`olymp_shared`): config, logging, later Telegram and Claude clients. |
+📖 **Documentation:** [docs/](docs/README.md), app overview in [athena/README.md](athena/README.md).
+Open setup steps in GitHub: [docs/github-setup.md](docs/github-setup.md).
 
 ## Layout
 
 ```
-olymp/
-├── apollo/            # app: src/apollo, tests, Dockerfile
-├── athena/            # app: src/athena, tests, Dockerfile, semesters/*.yaml
-├── hephaistos/        # automated dev pipeline (design document for now)
-├── shared/            # library used by all apps
+├── athena/            # src/athena, tests, Dockerfile, semesters/, backup/
 ├── docs/              # documentation
-├── .github/workflows/ # CI (lint + tests) and image builds
-├── docker-compose.yml # run athena locally as containers
-├── docker-compose.dev.yml # Postgres for development and tests
-├── pyproject.toml     # uv workspace root, ruff + pytest config
+├── scripts/           # deploy, docs/settings checks, image cleanup
+├── tests/             # E2E (compose) and script tests
+├── _migrate/          # apollo + hephaistos material, temporary
+├── .github/workflows/ # CI, E2E, image builds, release
+├── docker-compose.yml, docker-compose.prod.yml, docker-compose.dev.yml
+├── pyproject.toml     # uv workspace root, ruff, pytest, pyright, coverage
 └── uv.lock
 ```
 
@@ -39,7 +37,7 @@ uv run pre-commit install     # once per clone: enables the git hooks
 uv run pytest                 # tests
 uv run ruff check .           # lint
 uv run ruff format .          # format
-uv run python -m apollo       # run an app locally
+uv run python -m athena --help
 ```
 
 Database tests need Postgres. Start it with
@@ -47,7 +45,7 @@ Database tests need Postgres. Start it with
 without `ATHENA_TEST_DATABASE_URL` those tests are skipped (CI always runs them).
 
 Configuration comes from environment variables or a local `.env`
-(see [`.env.example`](.env.example)). Each app uses its own prefix (`APOLLO_`, `ATHENA_`).
+(see [`.env.example`](.env.example)) with the prefix `ATHENA_`.
 
 ## Git workflow
 
@@ -55,18 +53,18 @@ Configuration comes from environment variables or a local `.env`
   that needs a green `CI` check. Merge with **squash**.
 - Branch names: `feat/...`, `fix/...`, `chore/...`, `docs/...`.
 - Commit / PR titles follow [Conventional Commits](https://www.conventionalcommits.org/)
-  with the app as scope, e.g. `feat(athena): parse semester yaml`, `fix(apollo): ...`.
+  with the app as scope, e.g. `feat(athena): parse semester yaml`.
 - The pre-commit hooks block commits on `main`, files > 1 MB, private keys and
   leaked tokens, and run ruff and `uv lock`.
 - Dependabot opens weekly PRs for GitHub Actions, Python and Docker base images.
 
 ## Versioning & releases
 
-Each app is versioned independently with [SemVer](https://semver.org/), using git tags
-`<app>-vX.Y.Z` (e.g. `apollo-v1.4.0`). The version in `pyproject.toml` stays `0.0.0`;
+athena is versioned with [SemVer](https://semver.org/), using git tags `athena-vX.Y.Z`
+(simply `vX.Y.Z` after the rename, #53). The version in `pyproject.toml` stays `0.0.0`;
 the tag is the single source of truth and is passed into the image as `APP_VERSION`.
 
-To release: **Actions → Release → Run workflow**, pick the app and `patch` / `minor` /
+To release: **Actions → Release → Run workflow**, pick `patch` / `minor` /
 `major`. The workflow tags the commit, creates a GitHub Release with notes generated
 from the merged PRs, and pushes the image.
 
@@ -76,13 +74,11 @@ from the merged PRs, and pushes the image.
 | Merge to `main` | `main`, `sha-<commit>` |
 | Release | `X.Y.Z`, `X.Y`, `latest`, `sha-<commit>` |
 
-Build locally from the repo root: `docker build -f apollo/Dockerfile .`
+Build locally from the repo root: `docker build -f athena/Dockerfile .`
 
 ## Deployment
 
-The Umbrel runs released images only. A separate public app-store repo holds the
-Umbrel app definitions (no code) and pins each app to an exact release version.
-Updating that repo is the deploy step.
+The server runs released images only: [docs/athena/deployment.md](docs/athena/deployment.md).
 
 ## Rules
 

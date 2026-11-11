@@ -22,7 +22,7 @@ from typing import Any
 import httpx
 
 API = "https://api.github.com"
-DEFAULT_PACKAGES = ["olymp-athena", "olymp-apollo"]
+DEFAULT_PACKAGES = ["olymp-athena"]
 
 
 @dataclass(frozen=True)

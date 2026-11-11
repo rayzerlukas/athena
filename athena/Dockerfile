@@ -6,14 +6,11 @@ WORKDIR /app
 
 # 1) Dependencies only (cached as long as lockfile/manifests don't change)
 COPY pyproject.toml uv.lock ./
-COPY shared/pyproject.toml shared/
-COPY apollo/pyproject.toml apollo/
 COPY athena/pyproject.toml athena/
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --frozen --no-dev --package athena --no-install-workspace
 
-# 2) Source code of this app and shared
-COPY shared shared
+# 2) Source code
 COPY athena athena
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --frozen --no-dev --package athena --no-editable

@@ -4,10 +4,8 @@
 
 ```
 ┌──────────────────────────────── GitHub ────────────────────────────────┐
-│ olymp (private monorepo)                                               │
-│  ├─ shared/   olymp_shared: settings, logging, version                 │
-│  ├─ apollo/   stock watcher (skeleton, migration pending)              │
-│  └─ athena/   study tracker                                            │
+│ olymp → athena (private repository, one per app)                       │
+│  └─ athena/   study tracker (athena.common: settings, logging, version)│
 │                                                                        │
 │ GitHub Actions: CI (ruff, pytest + Postgres) → images → GHCR           │
 │   ghcr.io/<owner>/olymp-athena  :main  :sha-<commit>  :X.Y.Z  :latest  │
@@ -27,16 +25,16 @@
 
 ## Repository
 
-A uv workspace with three members. Each app has its own `pyproject.toml`, `src/`,
-`tests/` and `Dockerfile`; `shared/` holds code used by more than one app. One lockfile
-(`uv.lock`) pins every dependency for all members.
+One app per repository ([decisions.md](decisions.md)). athena lives in `athena/` (a uv
+workspace with one member until the layout is flattened, #53); `uv.lock` pins every
+dependency. Material of other apps waits in `_migrate/`.
 
 ## Build and release
 
-- Every pull request runs lint and tests (with a Postgres service) and builds both
-  images without pushing.
-- A merge to `main` pushes `:main` and `:sha-<commit>` for the apps whose code changed.
-- The manual **Release** workflow tags `<app>-vX.Y.Z`, creates a GitHub Release and
+- Every pull request runs lint, types and tests (with a Postgres service), E2E, and builds
+  the image without pushing.
+- A merge to `main` pushes `:main` and `:sha-<commit>`.
+- The manual **Release** workflow tags `athena-vX.Y.Z`, creates a GitHub Release and
   pushes `:X.Y.Z`, `:X.Y` and `:latest`. Servers run released versions only.
 
 Details: [development.md](development.md); all checks: [quality.md](quality.md).

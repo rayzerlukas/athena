@@ -16,7 +16,7 @@ repositories on the free plan.
 - [ ] **Actions permissions** (*Settings → Actions → General → Workflow permissions*):
       *Read repository contents and packages permissions* (workflows request more
       themselves where needed).
-- [ ] **Image cleanup may delete**: for each package `olymp-athena` and `olymp-apollo`
+- [ ] **Image cleanup may delete**: for the package `olymp-athena`
       (*Profile → Packages → package → Package settings → Manage Actions access*): add
       repository `olymp` with role **Admin**. Then run *Actions → Cleanup images* once by
       hand (dry run) and check the list.
@@ -38,13 +38,3 @@ repositories on the free plan.
 - [ ] **Secret scanning + push protection** (*Settings → Code security*), if offered for
       private repositories on your plan.
 - [ ] **Check**: open a test PR with a failing test; *Merge* must be blocked.
-
-## For hephaistos (later)
-
-See [hephaistos/README.md](../hephaistos/README.md); needed only when its phases start.
-
-- [ ] *Allow auto-merge* (*Settings → General*), so Talos can enable it.
-- [ ] GitHub App for the orchestrator (minimal permissions, never `workflows`), installed
-      only on the repositories it works on.
-- [ ] Repository secrets / server env: Claude token from `claude setup-token`, Telegram
-      bot token and chat id.

@@ -5,7 +5,6 @@ on:
     branches: [main]
     paths:
       - "athena/**"
-      - "shared/**"
       - "pyproject.toml"
       - "uv.lock"
       - ".github/workflows/_build-image.yml"
@@ -13,7 +12,6 @@ on:
   pull_request:
     paths:
       - "athena/**"
-      - "shared/**"
       - "pyproject.toml"
       - "uv.lock"
       - ".github/workflows/_build-image.yml"

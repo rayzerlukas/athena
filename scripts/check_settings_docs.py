@@ -35,7 +35,6 @@ APPS = [
         # ENV_FILE: read by BaseAppSettings.load; IMAGE, VERSION: Docker Compose only
         frozenset({"ENV_FILE", "TEST_DATABASE_URL", "IMAGE", "VERSION"}),
     ),
-    App("apollo", "apollo.config:Settings", frozenset({"ENV_FILE"})),
 ]
 
 

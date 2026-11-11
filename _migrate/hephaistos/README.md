@@ -128,7 +128,7 @@ Counters as labels (`forge:fix-1` … `forge:fix-3`) limit fix rounds per PR.
 ### A. Deterministic checks (prerequisite, not part of hephaistos)
 
 The deterministic checks are the repo's general quality checks, defined in
-[docs/quality.md](../docs/quality.md): pre-commit, required pull-request checks in GitHub
+[docs/quality.md](../../docs/quality.md): pre-commit, required pull-request checks in GitHub
 Actions (lint, types, tests, diff coverage, E2E, docs, security), nightly mutation and live
 smoke tests. They apply to every change, not only automated ones, and they are what hephaistos
 is measured against: an agent's PR merges only if all required checks are green.
@@ -468,7 +468,7 @@ olymp/
 
 ## Roadmap
 
-**Prerequisite:** the required pull-request checks from [docs/quality.md](../docs/quality.md),
+**Prerequisite:** the required pull-request checks from [docs/quality.md](../../docs/quality.md),
 at least end-to-end tests, configuration/docs checks, type checking and diff coverage. They are
 built independently of hephaistos and are useful without it.
 

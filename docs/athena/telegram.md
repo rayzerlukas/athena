@@ -80,7 +80,7 @@ only. These checks run in the bot, so they still work when the worker hangs.
 ## Security
 
 - The bot token never appears in logs: HTTP client loggers (which would log request URLs
-  containing the token) are kept at WARNING (`olymp_shared.logging`); the E2E tests check
+  containing the token) are kept at WARNING (`athena.common.logging`); the E2E tests check
   the container logs.
 - The bot only reacts to messages from `ATHENA_TELEGRAM_CHAT_ID`; everything else is
   ignored (except `/start` while no chat id is configured).

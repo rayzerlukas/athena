@@ -46,6 +46,11 @@ class Settings(BaseAppSettings):
     mcp_max_pages: int = 20
     """Maximum pages returned by one read_document call."""
 
+    # --- status page (see docs/athena/status-page.md) ---
+    status_host: str = "127.0.0.1"
+    """Address of the status page. No authentication: never expose it publicly."""
+    status_port: int = 8081
+
     # --- Telegram bot (see docs/athena/telegram.md) ---
     telegram_bot_token: SecretStr | None = None
     """Token from @BotFather."""

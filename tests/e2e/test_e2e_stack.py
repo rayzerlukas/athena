@@ -2,10 +2,13 @@
 
 import datetime as dt
 import json
+import re
+import subprocess
+import time
 from zoneinfo import ZoneInfo
 
 import httpx
-from conftest import MCP_URL, OWNER_CHAT, TODAY, compose, mcp_client, result
+from conftest import MCP_URL, OWNER_CHAT, ROOT, STATUS_URL, TODAY, compose, mcp_client, result
 
 
 def test_services_are_running(stack):
@@ -13,7 +16,8 @@ def test_services_are_running(stack):
     ps = compose("ps", "--format", "json", env=stack["env"]).stdout
     entries = [json.loads(line) for line in ps.splitlines() if line.strip()]
     states = {e["Service"]: e["State"] for e in entries}
-    for service in ["postgres", "athena-worker", "athena-mcp", "athena-bot", "fake-telegram"]:
+    services = ["postgres", "athena-worker", "athena-mcp", "athena-status", "athena-bot"]
+    for service in [*services, "fake-telegram"]:
         assert states.get(service) == "running", states
 
 
@@ -89,3 +93,43 @@ def test_bot_token_never_logged(indexed, telegram):
     telegram.wait_for_reply(0)
     logs = compose("logs", "--no-color", "athena-bot", "athena-worker", env=indexed["env"]).stdout
     assert "123456:E2E-TEST" not in logs
+
+
+def test_status_page(indexed):
+    """Status page renders the fixture data and links search hits to the PDF page."""
+    deadline = time.monotonic() + 90
+    while "Noch kein Crawl" in (page := httpx.get(STATUS_URL + "/").text):
+        assert time.monotonic() < deadline, "worker did not record its crawl"
+        time.sleep(2)
+    # sheet 1 may already be submitted by the bot test; the exam is always within 14 days
+    assert "Betriebssysteme: Klausur" in page
+    assert ">ok<" in page and "ohne ILIAS-Download" in page
+    assert "Version " in page
+
+    page = httpx.get(STATUS_URL + "/", params={"q": "Seitentabelle"}).text
+    match = re.search(r'href="(/files/\d+)#page=2"', page)
+    assert match, page
+    pdf = httpx.get(STATUS_URL + match.group(1))
+    assert pdf.status_code == 200 and pdf.content.startswith(b"%PDF")
+
+
+def test_status_page_not_on_the_connector(stack):
+    """The connector port (the one behind Funnel) never serves the status page or files."""
+    assert httpx.get(MCP_URL + "/").status_code == 401
+    assert httpx.get(MCP_URL + "/files/1").status_code == 401
+    auth = {"Authorization": "Bearer e2e-token"}
+    assert httpx.get(MCP_URL + "/", headers=auth).status_code == 404
+    assert httpx.get(MCP_URL + "/files/1", headers=auth).status_code == 404
+
+
+def test_status_page_only_published_locally(stack):
+    """docker-compose.yml publishes the unauthenticated status page on localhost only."""
+    config = subprocess.run(
+        ["docker", "compose", "-f", str(ROOT / "docker-compose.yml"), "config", "--format", "json"],
+        cwd=ROOT,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout
+    ports = json.loads(config)["services"]["athena-status"]["ports"]
+    assert ports and all(p["host_ip"] == "127.0.0.1" for p in ports), ports

@@ -1,6 +1,7 @@
 import argparse
 import asyncio
 import contextlib
+import datetime as dt
 import signal
 from zoneinfo import ZoneInfo
 
@@ -9,7 +10,7 @@ from olymp_shared.version import app_version
 
 from athena import notify
 from athena.config import Settings
-from athena.crawl_job import crawl_once, extract_all
+from athena.crawl_job import crawl_once, extract_all, record_crawl
 from athena.db import migrate
 from athena.db.session import create_engine, create_sessionmaker
 from athena.search import search
@@ -48,12 +49,18 @@ async def _worker(settings: Settings) -> None:
     while not stop.is_set():
         if interval > 0:
             error = None
+            result = None
+            started_at = dt.datetime.now(dt.UTC)
             try:
                 result = await crawl_once(settings)
-                new_status = "failed" if result.download_ok is False else "ok"
+                new_status = result.status
             except Exception as e:
                 log.exception("crawl failed, retrying next cycle")
                 new_status, error = "error", type(e).__name__
+            try:
+                await record_crawl(settings, started_at, result, error)
+            except Exception:
+                log.exception("could not record the crawl for the status page")
             if alert := notify.crawl_alert(status, new_status, error):
                 await notify.send(settings, alert)
             status = new_status
@@ -99,6 +106,23 @@ def _serve_mcp(settings: Settings) -> None:
     uvicorn.run(app, host=settings.mcp_host, port=settings.mcp_port, log_level="warning")
 
 
+def _serve_status(settings: Settings) -> None:
+    import uvicorn
+
+    from athena.status_page import create_status_app
+
+    engine = create_engine(settings.database_url)
+    app = create_status_app(
+        create_sessionmaker(engine),
+        data_dir=settings.data_dir,
+        tz=ZoneInfo(settings.timezone),
+        semesters_loader=lambda: load_semesters(settings.semesters_dir),
+        max_age_days=settings.open_sheet_max_age_days,
+    )
+    log.info("status page listening", host=settings.status_host, port=settings.status_port)
+    uvicorn.run(app, host=settings.status_host, port=settings.status_port, log_level="warning")
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="athena", description="Study tracker.")
     sub = parser.add_subparsers(dest="command")
@@ -119,6 +143,7 @@ def build_parser() -> argparse.ArgumentParser:
     search_cmd.add_argument("--module", help="module id or part of its name")
     search_cmd.add_argument("--limit", type=int, default=10)
     sub.add_parser("mcp", help="serve the MCP connector for Claude (Streamable HTTP at /mcp)")
+    sub.add_parser("status", help="serve the read-only status page (browser, port 8081)")
     sub.add_parser("bot", help="run the Telegram bot (/offen, /abgabe, /semester, daily /offen)")
     return parser
 
@@ -143,6 +168,8 @@ def main(argv: list[str] | None = None) -> None:
         asyncio.run(_search(settings, args.query, args.module, args.limit))
     if command == "mcp":
         _serve_mcp(settings)
+    if command == "status":
+        _serve_status(settings)
     if command == "bot":
         from athena.telegram_bot import run_bot
 

@@ -1,7 +1,7 @@
 # Running athena
 
-athena runs the same way on a laptop and on the server: two processes from one image
-plus Postgres.
+athena runs the same way on a laptop and on the server: four processes from one image
+(worker, connector, status page, bot) plus Postgres.
 
 ## Option A: Docker Compose (recommended)
 
@@ -19,6 +19,7 @@ Services (`docker-compose.yml`):
 | `postgres` | database (volume `postgres-data`) |
 | `athena-worker` | `athena run`: migrate, sync semesters, crawl/index/extract every interval |
 | `athena-mcp` | `athena mcp`: connector on `127.0.0.1:8080` |
+| `athena-status` | `athena status`: status page on `127.0.0.1:8081` ([status-page.md](status-page.md)) |
 | `athena-bot` | `athena bot`: Telegram bot ([telegram.md](telegram.md)) |
 
 Semester files are mounted from `athena/semesters/`, downloads go to `./data`. `.env` is
@@ -38,6 +39,7 @@ cp .env.example .env
 uv run python -m athena run                      # worker (Ctrl+C to stop)
 uv run python -m athena mcp                      # connector, in a second terminal
 uv run python -m athena bot                      # Telegram bot, in a third terminal
+uv run python -m athena status                   # status page on http://127.0.0.1:8081
 ```
 
 ## First start checklist
@@ -50,6 +52,8 @@ uv run python -m athena bot                      # Telegram bot, in a third term
 5. Set `ATHENA_MCP_TOKEN`, start the connector and try it with Claude Code
    ([connector.md](connector.md)).
 6. Create the Telegram bot and get your chat id ([telegram.md](telegram.md#setup)).
+7. Open the status page at <http://127.0.0.1:8081> and check the last crawl
+   ([status-page.md](status-page.md)).
 
 ## CLI reference
 
@@ -62,6 +66,7 @@ uv run python -m athena bot                      # Telegram bot, in a third term
 | `athena extract [--force]` | extract text from new/changed files (or all) |
 | `athena search QUERY [--module M] [--limit N]` | full-text search from the terminal |
 | `athena mcp` | serve the MCP connector |
+| `athena status` | serve the read-only status page ([status-page.md](status-page.md)) |
 | `athena bot` | run the Telegram bot |
 
 Run them as `uv run python -m athena …` locally or

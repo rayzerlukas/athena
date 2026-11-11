@@ -13,7 +13,7 @@ worker starts. A test fails if models and migrations drift apart.
 | `exam_tasks` | tasks of past exams: exam file, number, title, pages, solution file and pages ([past exams](search.md#past-exams)) | exam index (rebuilt after crawls) |
 | `exam_task_links` | lecture/sheet pages related to an exam task: file, page, score, rank | exam index |
 | `outline_entries` | outline per document: title, level, page range, position ([outline](search.md#outline)) | extractor |
-| `events` | append-only log: source (`schedule`, `crawler`, `bot`, `manual`), action, JSON payload | sync, indexer, bot |
+| `events` | append-only log: source (`schedule`, `crawler`, `bot`, `manual`), action, JSON payload | sync, indexer, bot, worker (`crawl`: outcome of each crawl, for the status page) |
 
 Conventions:
 

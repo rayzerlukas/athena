@@ -35,6 +35,7 @@ Then follow the first-start checklist in [docs/athena/operations.md](../docs/ath
 | ILIAS crawler and sheet detection | [ilias-crawler.md](../docs/athena/ilias-crawler.md) |
 | Text extraction and search | [search.md](../docs/athena/search.md) |
 | MCP connector and adding it to Claude | [connector.md](../docs/athena/connector.md) |
+| Status page in the browser | [status-page.md](../docs/athena/status-page.md) |
 | Telegram bot | [telegram.md](../docs/athena/telegram.md) |
 | Database tables | [data-model.md](../docs/athena/data-model.md) |
 

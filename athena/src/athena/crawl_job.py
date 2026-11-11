@@ -2,12 +2,13 @@
 sheet deadlines (ILIAS assignments, sheet text, semester-file rhythm)."""
 
 import datetime as dt
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from zoneinfo import ZoneInfo
 
 from olymp_shared.logging import get_logger
 
 from athena.config import Settings
+from athena.db.models import Event, Source
 from athena.db.session import create_engine, create_sessionmaker
 from athena.deadlines import DeadlineReport, apply_deadlines
 from athena.exams import has_exam_index, rebuild_exam_index
@@ -27,6 +28,11 @@ class CrawlResult:
     index: IndexReport
     download_ok: bool | None
     """True/False for a download attempt, None if no download was attempted."""
+    extract: ExtractReport = field(default_factory=ExtractReport)
+
+    @property
+    def status(self) -> str:
+        return "failed" if self.download_ok is False else "ok"
 
 
 async def crawl_once(
@@ -94,7 +100,7 @@ async def crawl_once(
         log.info("sheet submitted (found own submission)", sheet=sheet)
     for path in submissions.unmatched:
         log.warning("own submission without a sheet number", path=path)
-    return CrawlResult(index=report, download_ok=download_ok)
+    return CrawlResult(index=report, download_ok=download_ok, extract=extracted)
 
 
 def log_deadline_report(report: DeadlineReport) -> None:
@@ -122,3 +128,45 @@ async def extract_all(settings: Settings, force: bool = False) -> ExtractReport:
         await engine.dispose()
     log_extract_report(report)
     return report
+
+
+MAX_LISTED = 50
+"""Paths stored per list in a crawl event (the counts are always complete)."""
+
+
+async def record_crawl(
+    settings: Settings,
+    started_at: dt.datetime,
+    result: CrawlResult | None,
+    error: str | None = None,
+) -> None:
+    """Store the outcome of a worker crawl as an `Event` (action `crawl`) for the status page.
+
+    `result` is None when the crawl raised; `error` then names the exception.
+    """
+    finished_at = dt.datetime.now(dt.UTC)
+    data: dict = {
+        "status": result.status if result else "error",
+        "started_at": started_at.isoformat(),
+        "finished_at": finished_at.isoformat(),
+        "error": error,
+    }
+    if result is not None:
+        data |= {
+            "download_ok": result.download_ok,
+            "added": result.index.added[:MAX_LISTED],
+            "added_count": len(result.index.added),
+            "changed_count": len(result.index.changed),
+            "extracted_count": len(result.extract.extracted),
+            "failed": dict(list(result.extract.failed.items())[:MAX_LISTED]),
+            "failed_count": len(result.extract.failed),
+            "without_text": result.extract.without_text[:MAX_LISTED],
+            "without_text_count": len(result.extract.without_text),
+        }
+    engine = create_engine(settings.database_url)
+    try:
+        async with create_sessionmaker(engine)() as session:
+            session.add(Event(source=Source.CRAWLER, action="crawl", entity="crawl", data=data))
+            await session.commit()
+    finally:
+        await engine.dispose()

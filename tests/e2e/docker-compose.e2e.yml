@@ -34,6 +34,18 @@ services:
     ports: !override
       - "127.0.0.1:18080:8080"
 
+  athena-status:
+    env_file: !override
+      - tests/e2e/e2e.env
+    environment:
+      <<: *e2e-env
+      ATHENA_STATUS_HOST: 0.0.0.0
+    volumes: !override
+      - ${E2E_WORKDIR:?set E2E_WORKDIR}/data:/data/files
+      - ${E2E_WORKDIR:?set E2E_WORKDIR}/semesters:/config/semesters:ro
+    ports: !override
+      - "127.0.0.1:18082:8081"
+
   athena-bot:
     env_file: !override
       - tests/e2e/e2e.env

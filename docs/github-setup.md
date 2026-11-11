@@ -23,6 +23,13 @@ repositories on the free plan.
 - [ ] **Dependabot alerts** on (*Settings → Code security*).
 - [ ] **Local**: `uv run pre-commit install` once per clone.
 
+- [ ] **Store token** for the Release workflow's `store` job
+      ([development.md](development.md#versioning-and-releases)): a fine-grained personal
+      access token with access to **only** `rayzerlukas/olymp`, permissions *Contents:
+      write* and *Pull requests: write*. Save it as the Actions secret `OLYMP_STORE_TOKEN`
+      in this repository (*Settings → Secrets and variables → Actions*). Until then the job
+      prints the store change instead of opening a PR.
+
 ## When GitHub Pro is active
 
 - [ ] **Ruleset for `main`** (*Settings → Rules → Rulesets → New branch ruleset*):

@@ -3,8 +3,11 @@
 athena runs on the home server (Umbrel, or any Linux machine with Docker) from **released
 images** (`ghcr.io/rayzerlukas/athena:X.Y.Z`), never from a local build. The same
 `docker-compose.yml` as locally is used, plus `docker-compose.prod.yml`, which swaps the
-local build for the release image. Packaging as an Umbrel app with its own icon is planned
-separately (#47); until then athena runs next to umbrelOS via SSH and Docker Compose.
+local build for the release image. Packaging as an Umbrel app is prepared in the public app store
+[`rayzerlukas/olymp`](https://github.com/rayzerlukas/olymp) (`olymp-athena`, #47) and still
+needs testing on the device; until then athena runs next to umbrelOS via SSH and Docker
+Compose. The image also contains the backup script (`/opt/athena/backup/backup.sh`), which
+the Umbrel app runs in its backup service.
 
 ```
 server: ~/athena  (git checkout of the release tag vX.Y.Z)

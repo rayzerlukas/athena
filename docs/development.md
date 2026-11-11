@@ -82,6 +82,14 @@ athena has its own [SemVer](https://semver.org/) version, stored only in git tag
 
 Release: **Actions → Release → Run workflow**, choose `patch` / `minor` / `major`.
 
+After the image is pushed, the workflow's `store` job reads the image's index digest and
+opens a pull request in the public Umbrel app store
+[`rayzerlukas/olymp`](https://github.com/rayzerlukas/olymp) that sets `olymp-athena`'s
+`version` and image references (`ghcr.io/<owner>/athena:X.Y.Z@sha256:…`), using
+`scripts/update_store.py`. It needs the secret `OLYMP_STORE_TOKEN`
+([github-setup.md](github-setup.md)); without it, the job prints the change to make by hand
+in the run summary.
+
 | Event | Image tags (`ghcr.io/<owner>/athena`) |
 |---|---|
 | Pull request | built, not pushed |

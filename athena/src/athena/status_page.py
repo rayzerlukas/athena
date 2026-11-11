@@ -9,6 +9,7 @@ Tailscale Funnel in front of the connector (port 8080) never reaches it; bind it
 localhost and reach it through Tailscale (`tailscale serve`, not Funnel) or the Umbrel.
 """
 
+import contextlib
 import datetime as dt
 import re
 from collections.abc import Callable
@@ -28,6 +29,7 @@ from starlette.routing import Route
 
 from athena.assignments import Overview, current_semester, open_overview, open_sheets
 from athena.db.models import DocumentPage, Event, File, Semester
+from athena.health import Beat, fmt_age, heartbeats
 from athena.search import SearchHit, search
 from athena.semester import Semester as SemesterSpec
 from athena.telegram_text import fmt_date, relative_days
@@ -128,6 +130,30 @@ def render_overview(overview: Overview, now: dt.datetime, tz: ZoneInfo) -> str:
             items.append(f"<li>{escape(d.module_name)}: {what} {when}</li>")
         body += f"<h2 style='margin-top:12px'>Fristen</h2><ul>{''.join(items)}</ul>"
     return body
+
+
+def render_processes(beats: dict[str, Beat], now: dt.datetime, tz: ZoneInfo) -> str:
+    """Heartbeats of worker and bot, and the worker's next planned crawl."""
+    names = {"worker": "Worker", "bot": "Telegram-Bot"}
+    items = []
+    for component, name in names.items():
+        found = beats.get(component)
+        if found is None:
+            items.append(f"<li>{name}: <span class='muted'>noch kein Lebenszeichen</span></li>")
+            continue
+        age = fmt_age(found.age(now))
+        if not found.alive(now):
+            items.append(f"<li>{name}: <span class='warn'>meldet sich seit {age} nicht</span></li>")
+            continue
+        detail = ""
+        if component == "worker":
+            if found.data.get("state") == "crawling":
+                detail = " · crawlt gerade"
+            elif next_at := found.data.get("next_crawl_at"):
+                with contextlib.suppress(ValueError):
+                    detail = f" · nächster Crawl {fmt_date(dt.datetime.fromisoformat(next_at), tz)}"
+        items.append(f"<li>{name}: <span class='ok'>läuft</span> (vor {age}){detail}</li>")
+    return f"<ul>{''.join(items)}</ul>"
 
 
 def render_crawl(event: Event | None, now: dt.datetime, tz: ZoneInfo) -> str:
@@ -246,6 +272,7 @@ async def render_page(
         open_html = render_overview(overview, now, tz)
         sem_label = sem.label
 
+    beats = await heartbeats(session)
     crawl = await session.scalar(
         select(Event).where(Event.action == "crawl").order_by(Event.id.desc()).limit(1)
     )
@@ -284,6 +311,7 @@ async def render_page(
 </section>
 {search_html}
 <section><h2>Offen</h2>{open_html}</section>
+<section><h2>Prozesse</h2>{render_processes(beats, now, tz)}</section>
 <section><h2>Letzter Crawl</h2>{render_crawl(crawl, now, tz)}</section>
 <section><h2>Dokumente <span class="muted">({n_files})</span></h2>
 {render_problems(failed, n_failed, empty, n_empty)}</section>

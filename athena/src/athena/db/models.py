@@ -285,3 +285,14 @@ class Event(Base):
     entity: Mapped[str | None] = mapped_column(String(32))
     entity_id: Mapped[str | None] = mapped_column(String(64))
     data: Mapped[dict[str, Any]] = mapped_column(JsonDict, default=dict)
+
+
+class Heartbeat(Base):
+    """Last sign of life of a long-running process (`worker`, `bot`), see athena.health."""
+
+    __tablename__ = "heartbeats"
+
+    component: Mapped[str] = mapped_column(String(32), primary_key=True)
+    at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True))
+    data: Mapped[dict[str, Any]] = mapped_column(JsonDict, default=dict)
+    """E.g. the worker's state (`idle`, `crawling`), start time and next planned crawl."""

@@ -19,6 +19,10 @@ def test_services_are_running(stack):
     services = ["postgres", "athena-worker", "athena-mcp", "athena-status", "athena-bot"]
     for service in [*services, "fake-telegram"]:
         assert states.get(service) == "running", states
+    # heartbeat-based health checks (athena health worker / bot)
+    health = {e["Service"]: e.get("Health") for e in entries}
+    assert health["athena-worker"] == "healthy", health
+    assert health["athena-bot"] == "healthy", health
 
 
 def test_connector_requires_token(stack):
@@ -133,3 +137,9 @@ def test_status_page_only_published_locally(stack):
     ).stdout
     ports = json.loads(config)["services"]["athena-status"]["ports"]
     assert ports and all(p["host_ip"] == "127.0.0.1" for p in ports), ports
+
+
+def test_status_page_shows_processes(indexed):
+    page = httpx.get(STATUS_URL + "/").text
+    assert "Worker: <span class='ok'>läuft</span>" in page
+    assert "Telegram-Bot: <span class='ok'>läuft</span>" in page

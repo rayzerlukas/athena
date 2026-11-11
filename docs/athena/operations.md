@@ -66,11 +66,29 @@ uv run python -m athena status                   # status page on http://127.0.0
 | `athena extract [--force]` | extract text from new/changed files (or all) |
 | `athena search QUERY [--module M] [--limit N]` | full-text search from the terminal |
 | `athena mcp` | serve the MCP connector |
+| `athena health worker\|bot` | exit 0 if the process beat within 5 minutes (container health check) |
 | `athena status` | serve the read-only status page ([status-page.md](status-page.md)) |
 | `athena bot` | run the Telegram bot |
 
 Run them as `uv run python -m athena …` locally or
 `docker compose exec athena-worker python -m athena …` in Docker.
+
+## Health checks
+
+The worker and the bot write a heartbeat into the database every minute (`heartbeats`
+table, [data-model.md](data-model.md)). `athena health worker` / `athena health bot`
+exit 0 if the heartbeat is younger than 5 minutes; Compose uses them as container health
+checks, so `docker compose ps` shows a hanging worker as `unhealthy` even though its
+container still runs. The connector and the status page answer `/health`.
+
+On top of that:
+- the bot alerts in Telegram when the worker stops beating or no crawl finished for
+  two crawl intervals ([telegram.md](telegram.md#problem-alerts));
+- the status page shows both heartbeats and the next planned crawl
+  ([status-page.md](status-page.md));
+- with `ATHENA_HEALTHCHECK_URL` set (e.g. a healthchecks.io ping URL), the worker
+  requests it after every successful crawl, so an outside service notices when the
+  whole server is down.
 
 ## Logs
 
@@ -86,6 +104,7 @@ PFERD prints its own progress and a summary of added/changed files.
 | `ILIAS rejected the username or password` | Check `ATHENA_ILIAS_USERNAME` / `_PASSWORD`; log in once in the browser |
 | `ILIAS rejected the TOTP code` | Wrong secret, or the machine's clock is off (TOTP needs correct time) |
 | `ILIAS Shibboleth entitlements changed` | Log in once in the browser and accept the consent screen |
+| `athena-worker` is `unhealthy` | No heartbeat for 5 minutes: `docker compose logs athena-worker`; a hanging worker is restarted with `docker compose restart athena-worker` |
 | `ILIAS credentials not set, skipping download` | Credentials missing; the worker still indexes local files |
 | `directory does not match a module` | A folder in the data dir has no module with that id in the semester file |
 | `no text found (scanned document?)` | PDF contains images only; not searchable until OCR exists |

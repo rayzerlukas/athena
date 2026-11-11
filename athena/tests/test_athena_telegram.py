@@ -179,8 +179,9 @@ def test_build_application_registers_commands_and_daily_job(tmp_path):
     app = build_application(settings(tmp_path))
     commands = {c for h in app.handlers[0] for c in getattr(h, "commands", ())}
     assert {"offen", "abgabe", "semester", "hilfe", "start"} <= commands
-    (job,) = app.job_queue.jobs()
-    assert job.name == "daily-offen"
+    jobs = {j.name: j for j in app.job_queue.jobs()}
+    assert set(jobs) == {"daily-offen", "heartbeat", "watch"}
+    job = jobs["daily-offen"]
     assert job.trigger.fields[5].expressions[0].first == 7  # hour of the daily message
 
 
@@ -188,6 +189,8 @@ def test_without_chat_id_only_the_id_helper_is_registered(tmp_path):
     app = build_application(settings(tmp_path, telegram_chat_id=None))
     commands = {c for h in app.handlers[0] for c in getattr(h, "commands", ())}
     assert commands == {"start", "hilfe", "help"}
+    # the heartbeat runs without a chat id too, so the container health check works
+    assert [j.name for j in app.job_queue.jobs()] == ["heartbeat"]
 
 
 def test_build_application_requires_token(tmp_path):

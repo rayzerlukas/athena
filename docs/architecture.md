@@ -19,6 +19,7 @@
 │        ▼                                                               │
 │  Postgres ◄──────── athena-mcp (read-only tools, bearer token)         │
 │  /data/files (PDFs)          ▲        athena-bot ⇄ Telegram (polling)  │
+│                              │        athena-status (browser, tailnet) │
 └──────────────────────────────┼─────────────────────────────────────────┘
                                │ HTTPS (Tailscale Funnel)
                      Claude (app / web / mobile, own subscription)
@@ -42,12 +43,13 @@ Details: [development.md](development.md); all checks: [quality.md](quality.md).
 
 ## athena at runtime
 
-One image, three processes:
+One image, four processes:
 
 | Process | Command | Does |
 |---|---|---|
 | worker | `python -m athena run` | migrates the database, syncs the semester YAML, then every `ATHENA_CRAWL_INTERVAL_MINUTES`: crawl ILIAS → index files → extract text |
 | connector | `python -m athena mcp` | serves the MCP tools for Claude over Streamable HTTP at `/mcp` |
+| status page | `python -m athena status` | read-only page in the browser: open sheets, last crawl, search ([status-page.md](athena/status-page.md)) |
 | bot | `python -m athena bot` | Telegram commands (`/offen`, `/abgabe`, `/semester`), daily `/offen` message |
 
 Data flow:

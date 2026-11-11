@@ -49,6 +49,13 @@ Secrets are marked 🔒. Never commit them; keep a copy in a password manager.
 | `ATHENA_MCP_PORT` | `8080` | Listen port |
 | `ATHENA_MCP_MAX_PAGES` | `20` | Maximum pages per `read_document` call |
 
+## Status page
+
+| Variable | Default | Description |
+|---|---|---|
+| `ATHENA_STATUS_HOST` | `127.0.0.1` | Listen address of the status page. It has no authentication: never expose it publicly ([status-page.md](status-page.md#access)) |
+| `ATHENA_STATUS_PORT` | `8081` | Listen port |
+
 ## Telegram bot
 
 | Variable | Default | Description |

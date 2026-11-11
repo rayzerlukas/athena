@@ -5,8 +5,8 @@ Env:  E2E_NO_BUILD=1   use existing images (ATHENA_IMAGE, default olymp-athena:l
       E2E_KEEP=1       leave the stack running after the tests (inspect, then
                        `docker compose -p olymp-e2e down -v`)
 
-The stack runs as compose project `olymp-e2e` on ports 18080 (connector) and 18081
-(fake Telegram), so it never touches a local athena stack.
+The stack runs as compose project `olymp-e2e` on ports 18080 (connector), 18081
+(fake Telegram) and 18082 (status page), so it never touches a local athena stack.
 """
 
 import asyncio
@@ -33,6 +33,7 @@ COMPOSE = [
 ]
 MCP_URL = "http://127.0.0.1:18080"
 TELEGRAM_URL = "http://127.0.0.1:18081"
+STATUS_URL = "http://127.0.0.1:18082"
 MCP_TOKEN = "e2e-token"
 OWNER_CHAT = 4242
 WEEKDAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]

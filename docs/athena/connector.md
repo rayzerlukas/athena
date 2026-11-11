@@ -88,6 +88,9 @@ The connector is then available at `https://<machine>.<tailnet>.ts.net/mcp`. Che
 `curl https://<machine>.<tailnet>.ts.net/health`. The exact steps on the Umbrel follow
 when the device is set up.
 
+Only port 8080 goes behind Funnel. The [status page](status-page.md) on port 8081 has no
+authentication and stays in your tailnet (`tailscale serve`, never `tailscale funnel`).
+
 ## Adding it to Claude
 
 In Claude (web or desktop): **Settings → Connectors → Add custom connector**:

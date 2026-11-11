@@ -19,6 +19,7 @@
 | [athena/ilias-crawler.md](athena/ilias-crawler.md) | KIT login, crawling, file index, exercise-sheet detection |
 | [athena/search.md](athena/search.md) | Text extraction and full-text search |
 | [athena/connector.md](athena/connector.md) | MCP connector: tools, security, adding it to Claude |
+| [athena/status-page.md](athena/status-page.md) | Status page in the browser: open sheets, last crawl, search |
 | [athena/telegram.md](athena/telegram.md) | Telegram bot: `/offen`, `/abgabe`, `/semester`, daily message, alerts |
 | [athena/data-model.md](athena/data-model.md) | Database tables and what writes them |
 

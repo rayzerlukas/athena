@@ -8,10 +8,8 @@ resolution-markers = [
 
 [manifest]
 members = [
-    "apollo",
     "athena",
     "olymp",
-    "olymp-shared",
 ]
 
 [[package]]
@@ -195,17 +193,6 @@ wheels = [
 ]
 
 [[package]]
-name = "apollo"
-version = "0.0.0"
-source = { editable = "apollo" }
-dependencies = [
-    { name = "olymp-shared" },
-]
-
-[package.metadata]
-requires-dist = [{ name = "olymp-shared", editable = "shared" }]
-
-[[package]]
 name = "apscheduler"
 version = "3.11.3"
 source = { registry = "https://pypi.org/simple" }
@@ -278,13 +265,14 @@ dependencies = [
     { name = "alembic" },
     { name = "asyncpg" },
     { name = "mcp" },
-    { name = "olymp-shared" },
     { name = "pferd" },
+    { name = "pydantic-settings" },
     { name = "pyotp" },
     { name = "pypdf" },
     { name = "python-telegram-bot", extra = ["job-queue"] },
     { name = "pyyaml" },
     { name = "sqlalchemy", extra = ["asyncio"] },
+    { name = "structlog" },
     { name = "tzdata" },
     { name = "uvicorn" },
 ]
@@ -294,13 +282,14 @@ requires-dist = [
     { name = "alembic", specifier = ">=1.20.1" },
     { name = "asyncpg", specifier = ">=0.32.0" },
     { name = "mcp", specifier = ">=2.3.0" },
-    { name = "olymp-shared", editable = "shared" },
     { name = "pferd", specifier = "==3.10.1" },
+    { name = "pydantic-settings", specifier = ">=2.6" },
     { name = "pyotp", specifier = ">=2.10.0" },
     { name = "pypdf", specifier = ">=7.0.1" },
     { name = "python-telegram-bot", extras = ["job-queue"], specifier = ">=22.8" },
     { name = "pyyaml", specifier = ">=6.0.3" },
     { name = "sqlalchemy", extras = ["asyncio"], specifier = ">=2.0" },
+    { name = "structlog", specifier = ">=24.4" },
     { name = "tzdata", specifier = ">=2026.6" },
     { name = "uvicorn", specifier = ">=0.54.0" },
 ]
@@ -1329,21 +1318,6 @@ dev = [
     { name = "pytest-cov", specifier = ">=7.1.0" },
     { name = "python-dotenv", specifier = ">=1.2.4" },
     { name = "ruff", specifier = ">=0.11" },
-]
-
-[[package]]
-name = "olymp-shared"
-version = "0.0.0"
-source = { editable = "shared" }
-dependencies = [
-    { name = "pydantic-settings" },
-    { name = "structlog" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "pydantic-settings", specifier = ">=2.6" },
-    { name = "structlog", specifier = ">=24.4" },
 ]
 
 [[package]]

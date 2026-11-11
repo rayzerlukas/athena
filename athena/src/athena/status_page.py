@@ -18,8 +18,6 @@ from pathlib import Path
 from urllib.parse import quote
 from zoneinfo import ZoneInfo
 
-from olymp_shared.logging import get_logger
-from olymp_shared.version import app_version
 from sqlalchemy import exists, func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from starlette.applications import Starlette
@@ -28,6 +26,8 @@ from starlette.responses import FileResponse, HTMLResponse, JSONResponse, Respon
 from starlette.routing import Route
 
 from athena.assignments import Overview, current_semester, open_overview, open_sheets
+from athena.common.logging import get_logger
+from athena.common.version import app_version
 from athena.db.models import DocumentPage, Event, File, Semester
 from athena.health import Beat, backup_problem, fmt_age, heartbeats, parse_time
 from athena.search import SearchHit, search

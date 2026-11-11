@@ -1,9 +1,10 @@
 import datetime as dt
 from pathlib import Path
 
-from olymp_shared.config import BaseAppSettings
 from pydantic import SecretStr
 from pydantic_settings import SettingsConfigDict
+
+from athena.common.config import BaseAppSettings
 
 
 class Settings(BaseAppSettings):

@@ -9,7 +9,6 @@ import datetime as dt
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from olymp_shared.logging import get_logger
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from telegram import BotCommand, Update
 from telegram.constants import ParseMode
@@ -24,6 +23,7 @@ from athena.assignments import (
     semester_status,
     submit_sheet,
 )
+from athena.common.logging import get_logger
 from athena.config import Settings
 from athena.db.session import create_engine, create_sessionmaker
 from athena.semester import load_semesters

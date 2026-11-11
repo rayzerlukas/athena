@@ -1,5 +1,5 @@
-from olymp_shared.config import BaseAppSettings
-from olymp_shared.logging import configure_logging, get_logger
+from athena.common.config import BaseAppSettings
+from athena.common.logging import configure_logging, get_logger
 from pydantic_settings import SettingsConfigDict
 
 
@@ -23,7 +23,7 @@ def test_logging_configures():
 
 
 def test_app_version(monkeypatch):
-    from olymp_shared.version import app_version
+    from athena.common.version import app_version
 
     monkeypatch.delenv("APP_VERSION", raising=False)
     assert app_version() == "dev"

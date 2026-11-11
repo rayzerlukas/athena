@@ -6,10 +6,9 @@ import signal
 import sys
 from zoneinfo import ZoneInfo
 
-from olymp_shared.logging import configure_logging, get_logger
-from olymp_shared.version import app_version
-
 from athena import health, notify
+from athena.common.logging import configure_logging, get_logger
+from athena.common.version import app_version
 from athena.config import Settings
 from athena.crawl_job import crawl_once, extract_all, record_crawl
 from athena.db import migrate

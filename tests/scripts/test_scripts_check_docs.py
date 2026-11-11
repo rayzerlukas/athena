@@ -2,7 +2,7 @@ import importlib.util
 from pathlib import Path
 
 import pytest
-from olymp_shared.config import BaseAppSettings
+from athena.common.config import BaseAppSettings
 from pydantic_settings import SettingsConfigDict
 
 SCRIPTS = Path(__file__).parents[2] / "scripts"

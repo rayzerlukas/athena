@@ -2,7 +2,7 @@
 
 How changes are verified in this repo, where each check lives and when it runs. These checks
 apply to every change, whether written by hand, in an interactive Claude session or later by
-[hephaistos](../hephaistos/README.md), which relies on them as its independent referee.
+[hephaistos](../_migrate/hephaistos/README.md), which relies on them as its independent referee.
 
 Status: ✅ in place · 🔜 planned
 
@@ -98,12 +98,11 @@ Failures create a GitHub issue and a Telegram message.
 ## Where tests live
 
 ```
-olymp/
-├── <app>/tests/                 # tests of one app (unit, DB, property, golden)
+athena/  (repository)
+├── athena/tests/                # unit, DB, property and golden tests
 │   ├── fixtures/                # recorded inputs (anonymised ILIAS pages, PDFs)
 │   └── golden/                  # expected outputs (tool schemas, bot texts)
-├── shared/tests/                # tests of the shared library
-├── tests/                       # system-level tests across apps and images
+├── tests/                       # system-level tests: containers and images
 │   ├── e2e/                     # docker compose up + real images + fakes
 │   ├── scripts/                 # tests of the CI/maintenance scripts
 │   │   └── fakes/               # fake Telegram API, fake ILIAS where needed
@@ -112,8 +111,8 @@ olymp/
 └── scripts/                     # check scripts used by CI (docs, settings, links)
 ```
 
-Rule of thumb: a test that needs only one app's code goes into `<app>/tests/`; a test that
-needs running containers, several apps or a previous release goes into `tests/`.
+Rule of thumb: a test that needs only athena's code goes into `athena/tests/`; a test that
+needs running containers, the scripts or a previous release goes into `tests/`.
 
 ## Running checks locally
 

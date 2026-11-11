@@ -2,6 +2,15 @@
 
 Short records of choices that shape the project. Newest first.
 
+### One private repository per app, no monorepo
+athena, apollo and hephaistos each get their own private repository; "olymp" is only the
+name for the whole (GitHub topic). The apps share almost nothing (the former
+`olymp_shared` is ~100 lines and now part of athena), and a central tooling repository
+would have to be public to be convenient. Repositories may diverge in details; each must
+meet the minimum bar: tests, lint and types in CI and required on `main`, secret scan,
+backups for state that can't be recreated, money integrations read-only. A new app
+starts as a copy of athena's scaffolding. Supersedes "Monorepo with a uv workspace".
+
 ### TypeScript frontends on a Python JSON API
 The web apps (athena's web app, later apollo's dashboards with charts and live data) are
 TypeScript single-page apps; the backends stay Python. Server-rendered HTML (the first
@@ -20,27 +29,11 @@ and one frontend stack for both apps beats two. Choices:
   `.nvmrc`, Biome for lint + format (one fast tool, like ruff), `tsc --noEmit`, Vitest +
   Testing Library for components, Playwright (Python, in `tests/e2e`) for the browser E2E
   tests. All of them run in CI and pre-commit; Dependabot also updates npm.
-- **Layout**: `<app>/web/` per app (`athena/web/`, later `apollo/web/`); shared UI code
-  only when two apps need it, like `shared/`.
+- **Layout**: `web/` in each app's repository (`athena/web/` here); no shared UI package
+  across repositories.
 - **Access**: the web apps stay in the tailnet (`tailscale serve`), never behind Funnel.
 
 Set up with the first web app (athena, #42).
-
-### hephaistos serves many repositories and gets its own repository
-The pipeline is generic: repositories bring their own config, risk rules, required checks
-and sandbox image (devcontainer). One orchestrator serves all of them with isolated jobs
-and a shared budget. hephaistos moves into its own repository before implementation; olymp
-becomes one of its users. Team repositories run without auto-merge; use for graded
-university work only where course rules allow it.
-
-### hephaistos: orchestrator on the home server, GitHub Actions as referee
-The automated pipeline runs as an orchestrator service on the Umbrel: it polls GitHub (no
-inbound exposure), queues jobs in Postgres, runs each agent in a disposable sandbox container
-with Claude Code on the subscription, and reports via Telegram. The deterministic checks stay
-in GitHub Actions, where agents cannot change them, and are required for every merge. Pipeline
-logic (state machine, risk gate, verdict parsing, budgets) is a pure Python core behind ports.
-The risk class comes from path rules, never from an agent. Design:
-[hephaistos/README.md](../hephaistos/README.md).
 
 ### Telegram bot with polling and change-only alerts
 Long polling needs no public endpoint. The worker alerts only when the crawl status
@@ -73,10 +66,6 @@ only adds non-interactive authenticators (incl. TOTP). All PFERD-specific code l
 ### Versions in git tags only
 No version strings to bump by hand; the Release workflow computes the next SemVer from
 the app's last tag and injects it into the image.
-
-### Monorepo with a uv workspace
-One person, several small apps sharing code and tooling: one repo, one lockfile, one CI,
-separate images per app.
 
 ### Umbrel as the home server
 Easy to run at home with an app store for standard apps. athena and apollo are deployed

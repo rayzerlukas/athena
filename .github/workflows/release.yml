@@ -11,7 +11,7 @@ on:
         description: App to release
         required: true
         type: choice
-        options: [apollo, athena]
+        options: [athena]
       bump:
         description: Version bump
         required: true

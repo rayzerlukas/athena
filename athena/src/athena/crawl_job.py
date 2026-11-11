@@ -6,8 +6,7 @@ from dataclasses import dataclass, field
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from olymp_shared.logging import get_logger
-
+from athena.common.logging import get_logger
 from athena.config import Settings
 from athena.db.models import Event, Source
 from athena.db.session import create_engine, create_sessionmaker

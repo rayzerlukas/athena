@@ -7,7 +7,6 @@
 | [github-setup.md](github-setup.md) | ✅ Checklist: GitHub settings to click (branch rules, packages, GitHub Pro) |
 | [quality.md](quality.md) | Quality checks: what is verified, where the checks live, when they run |
 | [decisions.md](decisions.md) | Key technical decisions and why they were made |
-| [../hephaistos/README.md](../hephaistos/README.md) | hephaistos: design of the automated development pipeline and its orchestrator |
 
 ## athena (study tracker)
 

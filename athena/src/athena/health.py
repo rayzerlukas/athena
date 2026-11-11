@@ -17,11 +17,11 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-from olymp_shared.logging import get_logger
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from athena.common.logging import get_logger
 from athena.db.models import Event, Heartbeat
 
 log = get_logger("athena.health")

@@ -24,7 +24,8 @@ Settings classes extend `olymp_shared.config.BaseAppSettings` with an app-specif
 ## Documentation
 `docs/` holds the documentation (index: `docs/README.md`); app READMEs link into it.
 Every change in behaviour, configuration (new settings → `docs/athena/configuration.md`
-and `.env.example`), CLI or setup updates the docs in the same PR.
+and `.env.example`), CLI or setup updates the docs in the same PR; `scripts/check_settings_docs.py`
+and `scripts/check_links.py` enforce settings docs and links.
 
 ## Quality
 Checks and where tests belong: `docs/quality.md`. Every bug found in real use gets a

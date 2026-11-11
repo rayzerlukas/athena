@@ -44,6 +44,7 @@ Principles:
 | `uv lock` up to date | ✅ | `.pre-commit-config.yaml` |
 | no commits on `main`, files ≤ 1 MB, no private keys | ✅ | `.pre-commit-config.yaml` |
 | secret scan (gitleaks) | ✅ | `.pre-commit-config.yaml` |
+| settings documented, docs links valid (when `.md`, `.env.example` or settings change) | ✅ | `.pre-commit-config.yaml` (local hooks) |
 
 ### ② Pull request (required)
 
@@ -59,8 +60,8 @@ Principles:
 | property-based tests (Hypothesis) | 🔜 | edge cases in parsers and time logic (sheet names, `/abgabe`, schedules, DST) | `<app>/tests/test_<app>_*_properties.py` | `ci.yml` / `lint-test` |
 | golden / contract tests | 🔜 | unnoticed interface changes: recorded anonymised ILIAS pages, MCP tool schemas, bot texts | `<app>/tests/fixtures/`, `<app>/tests/golden/` | `ci.yml` / `lint-test` |
 | upgrade test | 🔜 | broken upgrades: database of the last release → current migrations → checks | `tests/upgrade/` | `ci.yml` / `upgrade` |
-| configuration check | 🔜 | `.env.example` must load; every setting documented in `docs/<app>/configuration.md` and present in `.env.example` | `scripts/check_settings_docs.py` | `ci.yml` / `docs` |
-| docs links | 🔜 | broken relative links and anchors | `scripts/check_links.py` | `ci.yml` / `docs` |
+| configuration check | ✅ | `.env.example` must load; every setting documented in `docs/<app>/configuration.md` and present in `.env.example` (commented lines count); no stale variables in either | `scripts/check_settings_docs.py`, `tests/scripts/` | `ci.yml` / `lint-test` |
+| docs links | ✅ | broken relative links and anchors (GitHub heading slugs) in all Markdown files | `scripts/check_links.py`, `tests/scripts/` | `ci.yml` / `lint-test` |
 | dependency audit (pip-audit / OSV) | 🔜 | vulnerable dependencies | `uv.lock` | `security.yml` |
 | static security analysis (Semgrep / Bandit) | 🔜 | risky code patterns | `.semgrep.yml` | `security.yml` |
 | image scan (Trivy) | 🔜 | vulnerable OS packages in images | – | `security.yml` |
@@ -114,6 +115,8 @@ needs running containers, several apps or a previous release goes into `tests/`.
 ```bash
 uv run pre-commit run --all-files        # layer ①
 uv run pytest                            # unit/DB tests (needs ATHENA_TEST_DATABASE_URL)
+uv run python scripts/check_settings_docs.py  # settings ↔ .env.example ↔ docs
+uv run python scripts/check_links.py     # Markdown links and anchors
 uv run pytest tests/e2e                  # end-to-end (needs Docker; builds the images)
 E2E_NO_BUILD=1 uv run pytest tests/e2e   # reuse existing images (ATHENA_IMAGE)
 E2E_KEEP=1 uv run pytest tests/e2e       # keep the stack for inspection afterwards
@@ -126,7 +129,8 @@ Ordered by value; each item is independent.
 
 1. ✅ End-to-end tests with docker compose. On its first run it found a real bug: `/semester`
    showed database decimals as `18.00/20.00` and `6.0 ECTS`.
-2. Configuration and docs checks
+2. ✅ Configuration and docs checks. On their first run they found two settings missing
+   in `.env.example` (`ATHENA_MCP_MAX_PAGES`, `ATHENA_TELEGRAM_API_URL`).
 3. Strict type checking and diff coverage
 4. Property-based tests for parsers and time logic
 5. Security workflow (dependency audit, Semgrep, Trivy)

@@ -1,15 +1,15 @@
 # Deployment on the server
 
 athena runs on the home server (Umbrel, or any Linux machine with Docker) from **released
-images** (`ghcr.io/rayzerlukas/olymp-athena:X.Y.Z`), never from a local build. The same
+images** (`ghcr.io/rayzerlukas/athena:X.Y.Z`), never from a local build. The same
 `docker-compose.yml` as locally is used, plus `docker-compose.prod.yml`, which swaps the
 local build for the release image. Packaging as an Umbrel app with its own icon is planned
 separately (#47); until then athena runs next to umbrelOS via SSH and Docker Compose.
 
 ```
-server: ~/olymp  (git checkout of the release tag athena-vX.Y.Z)
+server: ~/athena  (git checkout of the release tag vX.Y.Z)
   .env               secrets and settings (chmod 600), COMPOSE_FILE, ATHENA_VERSION
-  athena/semesters/  your semester file(s)
+  semesters/         your semester file(s)
   data/              downloads (uid 1000)
   backups/           daily database backups → copy them off the server
 ```
@@ -29,10 +29,10 @@ server: ~/olymp  (git checkout of the release tag athena-vX.Y.Z)
 ## Install
 
 ```bash
-git clone git@github.com:rayzerlukas/olymp.git ~/olymp && cd ~/olymp
+git clone git@github.com:rayzerlukas/athena.git ~/athena && cd ~/athena
 cp .env.example .env && chmod 600 .env
 mkdir -p data backups && sudo chown 1000:1000 data
-cp athena/semesters/_example.yaml athena/semesters/ws26.yaml   # then edit it
+cp semesters/_example.yaml semesters/ws26.yaml   # then edit it
 ```
 
 In `.env`:
@@ -47,7 +47,7 @@ In `.env`:
 Then deploy the release:
 
 ```bash
-scripts/deploy-athena.sh 0.1.0
+scripts/deploy.sh 0.1.0
 ```
 
 ## First start checklist
@@ -69,18 +69,21 @@ scripts/deploy-athena.sh 0.1.0
 
 Only port 8080 (connector, bearer token) goes behind Funnel. The status page has no
 authentication and stays in the tailnet: never `tailscale funnel` port 8081. Compose
-publishes both ports on `127.0.0.1` only; Postgres is not published at all.
+publishes both ports on `127.0.0.1` only; Postgres is not published at all. If another
+app on the server already uses 8080 or 8081, set `ATHENA_MCP_PUBLISH_PORT` or
+`ATHENA_STATUS_PUBLISH_PORT` in `.env` ([configuration.md](configuration.md#docker-compose))
+and use those ports for `tailscale funnel` and `tailscale serve`.
 
 ## Update
 
 ```bash
-cd ~/olymp && scripts/deploy-athena.sh 0.2.0
+cd ~/athena && scripts/deploy.sh 0.2.0
 ```
 
 The script
 
 1. backs up the database to `backups/athena-YYYY-MM-DD-pre-0.2.0.dump` (if the stack runs),
-2. checks out the tag `athena-v0.2.0` (compose files, backup script),
+2. checks out the tag `v0.2.0` (compose files, backup script),
 3. sets `ATHENA_VERSION=0.2.0` in `.env`, pulls the images and restarts what changed.
 
 The worker applies database migrations when it starts. Read the release notes
@@ -89,7 +92,7 @@ The worker applies database migrations when it starts. Read the release notes
 ## Rollback
 
 ```bash
-scripts/deploy-athena.sh 0.1.0
+scripts/deploy.sh 0.1.0
 ```
 
 If the newer version changed the database schema (a migration in its release notes),

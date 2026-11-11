@@ -1,11 +1,12 @@
 from zoneinfo import ZoneInfo
 
 import pytest
+from sqlalchemy import func, select
+
 from athena.db.models import Event, File, Item, ItemKind, Source
 from athena.indexer import index_files, is_solution, sheet_number
 from athena.semester import Semester
 from athena.sync import sync_semesters
-from sqlalchemy import func, select
 
 
 @pytest.mark.parametrize(

@@ -1,4 +1,4 @@
-"""Rotation of athena/backup/backup.sh (GNU date here; busybox date in the container is
+"""Rotation of backup/backup.sh (GNU date here; busybox date in the container is
 covered by the E2E backup test)."""
 
 import os
@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-SCRIPT = Path(__file__).parents[2] / "athena" / "backup" / "backup.sh"
+SCRIPT = Path(__file__).parents[2] / "backup" / "backup.sh"
 
 pytestmark = pytest.mark.skipif(shutil.which("sh") is None, reason="needs a POSIX shell")
 

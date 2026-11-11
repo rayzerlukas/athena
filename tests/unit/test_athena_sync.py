@@ -1,10 +1,11 @@
 import datetime as dt
 from zoneinfo import ZoneInfo
 
+from sqlalchemy import func, select
+
 from athena.db.models import Event, Item, ItemKind, Module
 from athena.semester import Semester
 from athena.sync import sync_semesters
-from sqlalchemy import func, select
 
 TZ = ZoneInfo("Europe/Berlin")
 

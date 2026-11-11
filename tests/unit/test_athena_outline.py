@@ -1,6 +1,10 @@
 import io
 from zoneinfo import ZoneInfo
 
+from mcp import Client
+from pypdf import PdfReader, PdfWriter
+from sqlalchemy import select
+
 from athena.connector.server import build_server
 from athena.db.models import OutlineEntry
 from athena.extract import extract_document, extract_pending
@@ -9,9 +13,6 @@ from athena.outline import OutlineItem, from_bookmarks, from_slides, from_text
 from athena.search import search
 from athena.semester import Semester
 from athena.sync import sync_semesters
-from mcp import Client
-from pypdf import PdfReader, PdfWriter
-from sqlalchemy import select
 
 HEADER = "Betriebssysteme WS25"
 

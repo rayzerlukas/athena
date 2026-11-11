@@ -6,10 +6,10 @@ Requires [uv](https://docs.astral.sh/uv/) and, for database tests, Docker (or an
 Postgres ≥ 16).
 
 ```bash
-uv sync --all-packages                         # install all workspace members + dev tools
+uv sync                                       # install athena + dev tools into .venv
 uv run pre-commit install                      # git hooks (once per clone)
 docker compose -f docker-compose.dev.yml up -d # Postgres on localhost:5432 (+ athena_test DB),
-                                               # project olymp-dev, separate from docker-compose.yml
+                                               # project athena-dev, separate from docker-compose.yml
 cp .env.example .env                           # local settings, never committed
 ```
 
@@ -20,7 +20,7 @@ uv run pytest                    # all tests (DB tests skip without ATHENA_TEST_
 uv run ruff check . && uv run ruff format --check .
 uv run pyright                   # type check
 uv run python -m athena --help   # athena CLI
-uv add --package athena <dep>    # add a dependency to one app (commit uv.lock)
+uv add <dep>                     # add a dependency (commit uv.lock)
 ```
 
 Database tests use `ATHENA_TEST_DATABASE_URL`, read from the environment or, if not set
@@ -30,7 +30,7 @@ tests are skipped; pytest lists every skipped test with its reason at the end of
 (`-rs` in the pytest options), so check that summary if the test count looks low.
 
 End-to-end tests build the images and start the whole stack with Docker Compose
-(project `olymp-e2e`, ports 18080/18081, separate volumes):
+(project `athena-e2e`, ports 18080/18081, separate volumes):
 
 ```bash
 uv run pytest tests/e2e
@@ -38,14 +38,13 @@ uv run pytest tests/e2e
 
 Run them for every change that affects how the apps start, talk to each other or are
 configured. Details: [quality.md](quality.md).
-Test file names must be unique across the repo (`test_<app>_*.py`).
+Test file names must be unique across the repo (`test_athena_*.py`, `test_scripts_*.py`).
 
 ### Database migrations (athena)
 
-Models live in `athena/src/athena/db/models.py`. After changing them:
+Models live in `src/athena/db/models.py`. After changing them, from the repository root:
 
 ```bash
-cd athena
 ATHENA_DATABASE_URL=postgresql+asyncpg://athena:athena@localhost:5432/athena \
   uv run alembic revision --autogenerate -m "describe the change"
 ```
@@ -78,12 +77,12 @@ the GitHub UI: [github-setup.md](github-setup.md).
 ## Versioning and releases
 
 athena has its own [SemVer](https://semver.org/) version, stored only in git tags
-`athena-vX.Y.Z` (`vX.Y.Z` after the rename, #53). `pyproject.toml` versions stay `0.0.0`. The version reaches the app as
+`vX.Y.Z`. The version in `pyproject.toml` stays `0.0.0`. The version reaches the app as
 `APP_VERSION` at image build time (`athena.common.version.app_version()`, `dev` locally).
 
 Release: **Actions → Release → Run workflow**, choose `patch` / `minor` / `major`.
 
-| Event | Image tags (`ghcr.io/<owner>/olymp-athena`) |
+| Event | Image tags (`ghcr.io/<owner>/athena`) |
 |---|---|
 | Pull request | built, not pushed |
 | Merge to `main` | `main`, `sha-<commit>` |
@@ -93,7 +92,7 @@ Release: **Actions → Release → Run workflow**, choose `patch` / `minor` / `m
 
 `cleanup-images.yml` runs weekly and deletes old `sha-*`-only image versions from GHCR
 (see [quality.md](quality.md#maintenance)). It can also be started by hand (dry run by
-default). For deletions to work, the package `olymp-athena` must grant
+default). For deletions to work, the package `athena` must grant
 this repository **Admin** access: *Package settings → Manage Actions access*.
 
 ## A new app

@@ -27,7 +27,7 @@ jobs:
         with:
           version: "0.11.32"
           enable-cache: true
-      - run: uv sync --all-packages --locked
+      - run: uv sync --locked
       - name: Clean up
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

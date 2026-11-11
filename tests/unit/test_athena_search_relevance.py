@@ -8,11 +8,12 @@ import hashlib
 from zoneinfo import ZoneInfo
 
 import pytest
+from sqlalchemy import select
+
 from athena.db.models import DocumentPage, File, Item, ItemKind, Module, Source
 from athena.search import fold, score, search, sheet_reference
 from athena.semester import Semester
 from athena.sync import sync_semesters
-from sqlalchemy import select
 
 FORK_PAPER = (
     "The fork() system call: fork duplicates the process. Fork is no longer simple; "

@@ -2,6 +2,10 @@ import datetime as dt
 from zoneinfo import ZoneInfo
 
 import pytest
+from mcp import Client
+from sqlalchemy import select
+from starlette.testclient import TestClient
+
 from athena.connector.app import create_app
 from athena.connector.server import build_server
 from athena.db.models import Item, ItemKind
@@ -9,9 +13,6 @@ from athena.extract import extract_pending
 from athena.indexer import index_files
 from athena.semester import Semester
 from athena.sync import sync_semesters
-from mcp import Client
-from sqlalchemy import select
-from starlette.testclient import TestClient
 
 TZ = ZoneInfo("Europe/Berlin")
 TOKEN = "test-token-123"

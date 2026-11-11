@@ -1,10 +1,11 @@
 import asyncio
 
 from alembic import context
-from athena.config import Settings
-from athena.db.models import Base
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import create_async_engine
+
+from athena.config import Settings
+from athena.db.models import Base
 
 config = context.config
 target_metadata = Base.metadata

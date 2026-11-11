@@ -72,8 +72,10 @@ Read by Compose (from `.env` next to the compose files), not by athena itself.
 | Variable | Default | Description |
 |---|---|---|
 | `COMPOSE_FILE` | `docker-compose.yml` | On the server: `docker-compose.yml:docker-compose.prod.yml` ([deployment.md](deployment.md)) |
-| `ATHENA_VERSION` | – | Server: released image version (`X.Y.Z`); set by `scripts/deploy-athena.sh` |
-| `ATHENA_IMAGE` | `olymp-athena:local` | Local stack and E2E tests: image to run instead of building |
+| `ATHENA_VERSION` | – | Server: released image version (`X.Y.Z`); set by `scripts/deploy.sh` |
+| `ATHENA_IMAGE` | `athena:local` | Local stack and E2E tests: image to run instead of building |
+| `ATHENA_MCP_PUBLISH_PORT` | `8080` | Host port of the connector (`athena-mcp`), bound to `127.0.0.1`; change it when another app on the machine uses 8080 |
+| `ATHENA_STATUS_PUBLISH_PORT` | `8081` | Host port of the status page (`athena-status`), bound to `127.0.0.1` |
 
 ## Tests only
 

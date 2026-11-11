@@ -108,10 +108,10 @@ Claude apps, including mobile. Menu names follow Anthropic's help article
 
 ## Implementation
 
-- `athena/connector/server.py`: tool definitions (`build_server`), using the official
+- `src/athena/connector/server.py`: tool definitions (`build_server`), using the official
   MCP Python SDK (`mcp` 2.x, `MCPServer`).
-- `athena/connector/app.py`: HTTP app (`create_app`) with `/health`, `/mcp` and the
+- `src/athena/connector/app.py`: HTTP app (`create_app`) with `/health`, `/mcp` and the
   bearer-token middleware. DNS-rebinding host checks are disabled because the token
   protects the endpoint and the public hostname is not known in advance.
-- Tests (`athena/tests/test_athena_connector.py`) call every tool through a real MCP
+- Tests (`tests/unit/test_athena_connector.py`) call every tool through a real MCP
   client in-process and check the HTTP authentication.

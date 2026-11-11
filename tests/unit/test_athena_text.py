@@ -1,13 +1,14 @@
 from zoneinfo import ZoneInfo
 
 import pytest
+from sqlalchemy import func, select
+
 from athena.db.models import DocumentPage, File
 from athena.extract import extract_pages, extract_pending
 from athena.indexer import index_files
 from athena.search import read_pages, search
 from athena.semester import Semester
 from athena.sync import sync_semesters
-from sqlalchemy import func, select
 
 
 def test_extract_pages_from_pdf(tmp_path, pdf):

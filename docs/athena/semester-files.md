@@ -1,9 +1,9 @@
 # Semester files
 
-One YAML file per semester in the semesters directory (`athena/semesters/` in the repo,
+One YAML file per semester in the semesters directory (`semesters/` in the repo,
 `ATHENA_SEMESTERS_DIR` at runtime). The **file name is the semester id**: `ws25.yaml` →
 `ws25`. Files starting with `_` are templates and ignored
-([`_example.yaml`](../../athena/semesters/_example.yaml)).
+([`_example.yaml`](../../semesters/_example.yaml)).
 
 Unknown keys are rejected, so typos fail with an error instead of being ignored.
 

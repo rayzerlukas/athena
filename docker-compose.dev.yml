@@ -1,7 +1,7 @@
 # Local development services:  docker compose -f docker-compose.dev.yml up -d
 # Own project name: keeps this database separate from the docker-compose.yml stack
 # (both files live in the same directory and would otherwise share project and volumes).
-name: olymp-dev
+name: athena-dev
 
 services:
   postgres:

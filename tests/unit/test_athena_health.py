@@ -5,15 +5,15 @@ import threading
 from types import SimpleNamespace
 
 import pytest
+from sqlalchemy import select
+
+from athena import health
 from athena.app import _health
 from athena.config import Settings
 from athena.db.models import Event
 from athena.health import Beat, Problem
 from athena.status_page import render_processes
 from athena.telegram_bot import build_application
-from sqlalchemy import select
-
-from athena import health
 
 NOW = dt.datetime(2026, 11, 11, 12, 0, tzinfo=dt.UTC)
 TZ = dt.UTC
@@ -253,10 +253,9 @@ def worker_settings(migrated_db, tmp_path):
 
 
 async def test_worker_cycle_beats_records_and_pings(sessions, worker_settings, monkeypatch):
+    from athena import app
     from athena.crawl_job import CrawlResult
     from athena.indexer import IndexReport
-
-    from athena import app
 
     stop = asyncio.Event()
     seen = {}

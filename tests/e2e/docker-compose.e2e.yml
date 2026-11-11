@@ -2,7 +2,7 @@
 #   docker compose -f docker-compose.yml -f tests/e2e/docker-compose.e2e.yml up -d --build --wait
 # Separate project name, ports and volumes, so it never touches a running local stack.
 # E2E_WORKDIR (set by the tests) holds the semester files and the data directory.
-name: olymp-e2e
+name: athena-e2e
 
 x-e2e-env: &e2e-env
   ATHENA_DATABASE_URL: postgresql+asyncpg://athena:athena@postgres:5432/athena
@@ -59,11 +59,11 @@ services:
 
   athena-backup:
     volumes: !override
-      - ./athena/backup:/backup:ro
+      - ./backup:/backup:ro
       - ${E2E_WORKDIR:?set E2E_WORKDIR}/backups:/backups
 
   fake-telegram:
-    image: ${ATHENA_IMAGE:-olymp-athena:local}
+    image: ${ATHENA_IMAGE:-athena:local}
     command: ["python", "/fakes/fake_telegram.py"]
     volumes:
       - ./tests/e2e/fakes:/fakes:ro

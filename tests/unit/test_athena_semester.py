@@ -3,6 +3,8 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import pytest
+from pydantic import ValidationError
+
 from athena.semester import (
     Exam,
     Semester,
@@ -12,10 +14,9 @@ from athena.semester import (
     load_semesters,
     planned_sessions,
 )
-from pydantic import ValidationError
 
 TZ = ZoneInfo("Europe/Berlin")
-EXAMPLE = Path(__file__).parents[1] / "semesters" / "_example.yaml"
+EXAMPLE = Path(__file__).parents[2] / "semesters" / "_example.yaml"
 
 
 def make_semester(**overrides) -> Semester:

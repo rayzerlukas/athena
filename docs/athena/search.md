@@ -2,7 +2,7 @@
 
 ## Extraction
 
-After indexing, every new or changed file is processed (`athena/extract.py`):
+After indexing, every new or changed file is processed (`src/athena/extract.py`):
 
 | File type | Result |
 |---|---|
@@ -28,7 +28,7 @@ After indexing, every new or changed file is processed (`athena/extract.py`):
 ## Outline
 
 During extraction athena also builds an outline per document (`outline_entries`,
-`athena/outline.py`), rule-based:
+`src/athena/outline.py`), rule-based:
 
 1. **PDF bookmarks**, with their levels (LaTeX beamer and most scripts have them),
 2. otherwise **slide titles**: the first meaningful line of each page. Lines that start
@@ -48,7 +48,7 @@ documents).
 ## Past exams
 
 After each crawl that extracted something, athena rebuilds an index of past exams
-(`athena/exams.py`, tables `exam_tasks` and `exam_task_links`), rule-based:
+(`src/athena/exams.py`, tables `exam_tasks` and `exam_task_links`), rule-based:
 
 - **Exams** are documents whose name or folder says so: `Altklausur…`, `Klausur…`,
   `Probeklausur`, `Nachklausur`, `exam` (as a word). A solution (`…_Loesung`, `solution`,
@@ -94,7 +94,7 @@ Filters: module (id or part of the name) and semester.
 ### Ranking
 
 Postgres ranks the matching pages (`ts_rank_cd`) and returns the best 200; athena then
-re-scores and folds them (`athena/search.py`):
+re-scores and folds them (`src/athena/search.py`):
 
 | Rule | Why |
 |---|---|
@@ -113,7 +113,7 @@ result is the first page of each of the sheet's files; with words
 (`Blatt 2 Deadlock`) they are searched within the sheet, falling back to its first pages.
 If the sheet is unknown, the query is a normal full-text search.
 
-The relevance set in `athena/tests/test_athena_search_relevance.py` holds the queries
+The relevance set in `tests/unit/test_athena_search_relevance.py` holds the queries
 from real use that ranked badly; add a case there when a query ranks badly again.
 
 ```bash

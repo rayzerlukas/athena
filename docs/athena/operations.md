@@ -18,20 +18,24 @@ Services (`docker-compose.yml`):
 |---|---|
 | `postgres` | database (volume `postgres-data`) |
 | `athena-worker` | `athena run`: migrate, sync semesters, crawl/index/extract every interval |
-| `athena-mcp` | `athena mcp`: connector on `127.0.0.1:8080` |
-| `athena-status` | `athena status`: status page on `127.0.0.1:8081` ([status-page.md](status-page.md)) |
+| `athena-mcp` | `athena mcp`: connector on `127.0.0.1:8080` (`ATHENA_MCP_PUBLISH_PORT`) |
+| `athena-status` | `athena status`: status page on `127.0.0.1:8081` (`ATHENA_STATUS_PUBLISH_PORT`, [status-page.md](status-page.md)) |
 | `athena-bot` | `athena bot`: Telegram bot ([telegram.md](telegram.md)) |
 | `athena-backup` | daily database backup into `./backups` ([below](#backups-and-restore)) |
 
-Semester files are mounted from `athena/semesters/`, downloads go to `./data`. `.env` is
+Semester files are mounted from `semesters/`, downloads go to `./data`. `.env` is
 optional for Compose (missing values use the defaults). Images are tagged
-`olymp-athena:local`; set `ATHENA_IMAGE` to use another tag. On the server, released images
+`athena:local`; set `ATHENA_IMAGE` to use another tag. On the server, released images
 are used instead: [deployment.md](deployment.md).
 
-The development database (`docker-compose.dev.yml`, project `olymp-dev`) and this stack
-(project `olymp`) use separate volumes. Before November 2026 both shared the volume
-`olymp_postgres-data`; it now belongs to this stack only, and the development database
-starts empty (`docker volume ls` shows both).
+The development database (`docker-compose.dev.yml`, project `athena-dev`) and this stack
+use separate volumes. This stack's Compose project is named after the checkout directory
+(`athena` for a fresh clone), and so is its volume (`athena_postgres-data`). A checkout
+made before the repository was renamed is still called `olymp` and keeps using
+`olymp_postgres-data`; to move it to a directory named `athena` without losing the
+database, set `COMPOSE_PROJECT_NAME=olymp` in `.env`. The development database used the
+project `olymp-dev` before the rename and starts empty under `athena-dev`
+(`docker volume ls` shows all of them).
 
 ## Option B: directly with uv (development)
 
@@ -46,7 +50,7 @@ uv run python -m athena status                   # status page on http://127.0.0
 
 ## First start checklist
 
-1. Create your semester file, e.g. `athena/semesters/ws25.yaml`, with the `ilias_ref`
+1. Create your semester file, e.g. `semesters/ws25.yaml`, with the `ilias_ref`
    of every course ([semester-files.md](semester-files.md)).
 2. Set `ATHENA_ILIAS_USERNAME`, `ATHENA_ILIAS_PASSWORD`, `ATHENA_ILIAS_TOTP_SECRET`.
 3. Test one course: `uv run python -m athena crawl --module <id>`.
@@ -98,7 +102,7 @@ The database holds what a crawl can't recreate: submitted sheets, points, deadli
 sources and the event log. Downloads (`./data`) can be crawled again.
 
 The `athena-backup` service (image `postgres:17-alpine`, script
-`athena/backup/backup.sh`) runs `pg_dump` when it starts and then every 24 hours:
+`backup/backup.sh`) runs `pg_dump` when it starts and then every 24 hours:
 
 - files: `./backups/athena-YYYY-MM-DD.dump` (custom format; a second backup on the
   same day replaces that day's file), owned by root;

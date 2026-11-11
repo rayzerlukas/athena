@@ -3,8 +3,10 @@
 Short records of choices that shape the project. Newest first.
 
 ### One private repository per app, no monorepo
-athena, apollo and hephaistos each get their own private repository; "olymp" is only the
-name for the whole (GitHub topic). The apps share almost nothing (the former
+athena, apollo and hephaistos each get their own private repository; "olymp" is the
+name for the whole (GitHub topic) and for the one public repository, `rayzerlukas/olymp`:
+the Umbrel community app store, holding only app manifests and compose files that point
+at the released images, never code or secrets. The apps share almost nothing (the former
 `olymp_shared` is ~100 lines and now part of athena), and a central tooling repository
 would have to be public to be convenient. Repositories may diverge in details; each must
 meet the minimum bar: tests, lint and types in CI and required on `main`, secret scan,
@@ -29,7 +31,7 @@ and one frontend stack for both apps beats two. Choices:
   `.nvmrc`, Biome for lint + format (one fast tool, like ruff), `tsc --noEmit`, Vitest +
   Testing Library for components, Playwright (Python, in `tests/e2e`) for the browser E2E
   tests. All of them run in CI and pre-commit; Dependabot also updates npm.
-- **Layout**: `web/` in each app's repository (`athena/web/` here); no shared UI package
+- **Layout**: `web/` at the root of each app's repository; no shared UI package
   across repositories.
 - **Access**: the web apps stay in the tailnet (`tailscale serve`), never behind Funnel.
 
@@ -61,7 +63,7 @@ PyMuPDF extracts better but is AGPL. Scanned PDFs need OCR, which is not impleme
 PFERD (MIT) is built for KIT ILIAS, maintained, and handles the Shibboleth login,
 course structure and downloads. athena pins an exact version, uses it as a library and
 only adds non-interactive authenticators (incl. TOTP). All PFERD-specific code lives in
-`athena/ilias/` so it can be replaced if needed.
+`src/athena/ilias/` so it can be replaced if needed.
 
 ### Versions in git tags only
 No version strings to bump by hand; the Release workflow computes the next SemVer from

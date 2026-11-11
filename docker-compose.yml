@@ -10,8 +10,8 @@
 x-athena: &athena
   build:
     context: .
-    dockerfile: athena/Dockerfile
-  image: ${ATHENA_IMAGE:-olymp-athena:local}
+    dockerfile: Dockerfile
+  image: ${ATHENA_IMAGE:-athena:local}
   env_file:
     - path: .env
       required: false
@@ -22,7 +22,7 @@ x-athena: &athena
     ATHENA_LOG_JSON: "true"
   volumes:
     - ./data:/data/files
-    - ./athena/semesters:/config/semesters:ro
+    - ./semesters:/config/semesters:ro
   depends_on:
     postgres:
       condition: service_healthy
@@ -61,7 +61,7 @@ services:
       ATHENA_MCP_HOST: 0.0.0.0
       ATHENA_MCP_PORT: "8080"
     ports:
-      - "127.0.0.1:8080:8080"  # local only; expose publicly via Tailscale Funnel
+      - "127.0.0.1:${ATHENA_MCP_PUBLISH_PORT:-8080}:8080"  # local only; expose publicly via Tailscale Funnel
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health')"]
       interval: 5s
@@ -80,7 +80,7 @@ services:
       ATHENA_STATUS_HOST: 0.0.0.0
       ATHENA_STATUS_PORT: "8081"
     ports:
-      - "127.0.0.1:8081:8081"  # no authentication: local / tailnet only, never via Funnel
+      - "127.0.0.1:${ATHENA_STATUS_PUBLISH_PORT:-8081}:8081"  # no authentication: local / tailnet only, never via Funnel
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8081/health')"]
       interval: 5s
@@ -116,7 +116,7 @@ services:
       PGDATABASE: athena
       BACKUP_DIR: /backups
     volumes:
-      - ./athena/backup:/backup:ro
+      - ./backup:/backup:ro
       - ./backups:/backups
     depends_on:
       postgres:

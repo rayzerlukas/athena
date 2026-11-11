@@ -3,6 +3,8 @@ import json
 from zoneinfo import ZoneInfo
 
 import pytest
+from sqlalchemy import select
+
 from athena.db.models import Event, Item, ItemKind
 from athena.deadlines import apply_deadlines, deadline_from_text
 from athena.extract import extract_pending
@@ -15,7 +17,6 @@ from athena.ilias.exercises import (
 from athena.indexer import index_files
 from athena.semester import Semester
 from athena.sync import apply_sheet_schedules, sync_semesters
-from sqlalchemy import select
 
 TZ = ZoneInfo("Europe/Berlin")
 REF = dt.date(2026, 11, 9)

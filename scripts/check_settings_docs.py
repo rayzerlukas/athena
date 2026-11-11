@@ -32,8 +32,17 @@ APPS = [
     App(
         "athena",
         "athena.config:Settings",
-        # ENV_FILE: read by BaseAppSettings.load; IMAGE, VERSION: Docker Compose only
-        frozenset({"ENV_FILE", "TEST_DATABASE_URL", "IMAGE", "VERSION"}),
+        # ENV_FILE: read by BaseAppSettings.load; the rest: Docker Compose only
+        frozenset(
+            {
+                "ENV_FILE",
+                "TEST_DATABASE_URL",
+                "IMAGE",
+                "VERSION",
+                "MCP_PUBLISH_PORT",
+                "STATUS_PUBLISH_PORT",
+            }
+        ),
     ),
 ]
 

@@ -13,14 +13,15 @@ from collections.abc import AsyncIterator
 from pathlib import Path
 
 import pytest
-from athena.db import migrate
-from athena.db.models import Base
-from athena.db.session import create_sessionmaker
 from dotenv import dotenv_values
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
-SEMESTERS_DIR = Path(__file__).parents[1] / "semesters"
+from athena.db import migrate
+from athena.db.models import Base
+from athena.db.session import create_sessionmaker
+
+SEMESTERS_DIR = Path(__file__).parents[2] / "semesters"
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 

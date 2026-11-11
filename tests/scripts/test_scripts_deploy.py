@@ -1,4 +1,4 @@
-"""scripts/deploy-athena.sh with fake `git` and `docker` commands that record their calls."""
+"""scripts/deploy.sh with fake `git` and `docker` commands that record their calls."""
 
 import os
 import shutil
@@ -19,9 +19,9 @@ if [ "$1 $2" = "compose ps" ]; then printf '%s\\n' $RUNNING; fi
 
 @pytest.fixture
 def server(tmp_path):
-    """A server checkout: scripts/deploy-athena.sh, .env, and fake git/docker on PATH."""
+    """A server checkout: scripts/deploy.sh, .env, and fake git/docker on PATH."""
     (tmp_path / "scripts").mkdir()
-    shutil.copy(ROOT / "scripts" / "deploy-athena.sh", tmp_path / "scripts")
+    shutil.copy(ROOT / "scripts" / "deploy.sh", tmp_path / "scripts")
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     for name in ("git", "docker"):
@@ -38,7 +38,7 @@ def server(tmp_path):
 def deploy(server, *args: str, **env_overrides: str) -> subprocess.CompletedProcess:
     path, env = server
     return subprocess.run(
-        ["sh", str(path / "scripts" / "deploy-athena.sh"), *args],
+        ["sh", str(path / "scripts" / "deploy.sh"), *args],
         env=env | env_overrides,
         capture_output=True,
         text=True,
@@ -61,7 +61,7 @@ def test_deploy_backs_up_checks_out_and_restarts(server):
         "docker compose ps --status running --services",
         "docker compose exec -T athena-backup sh /backup/backup.sh once pre-0.2.0",
         "git fetch --quiet --tags origin",
-        "git -c advice.detachedHead=false checkout --quiet athena-v0.2.0",
+        "git -c advice.detachedHead=false checkout --quiet v0.2.0",
         "docker compose pull --quiet",
         "docker compose up -d --remove-orphans",
     ]

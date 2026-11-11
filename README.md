@@ -1,29 +1,87 @@
-# athena (olymp)
+# athena
 
-Study tracker for KIT and, above all, a source for Claude: athena crawls ILIAS, makes
-lecture material searchable page by page, exposes it to Claude as an MCP connector (on the
-owner's subscription) and runs a Telegram bot for open assignments and deadlines. It runs
-as Docker containers, locally or on the Umbrel home server; images are built by GitHub
-Actions and published to GHCR.
+Study tracker for KIT and, above all, **a source for Claude**: athena downloads course
+material from ILIAS, makes it searchable page by page and exposes it to Claude as a
+custom connector (MCP), so you can ask questions about your lectures and exercise sheets
+in any Claude app, on your own subscription. A Telegram bot reports open assignments and
+deadlines. athena runs as Docker containers, locally or on the Umbrel home server; images
+are built by GitHub Actions and published to GHCR.
 
-This repository is being renamed from `olymp` to `athena` (#53): "olymp" is the name for
-all of the owner's self-hosted apps, each in its own repository. Material for apollo and
-hephaistos waits in [`_migrate/`](_migrate/README.md) until it has moved.
+athena is one of the owner's self-hosted apps, collectively called "olymp"; each lives in
+its own repository. Material for apollo and hephaistos waits in
+[`_migrate/`](_migrate/README.md) until it has moved.
 
-📖 **Documentation:** [docs/](docs/README.md), app overview in [athena/README.md](athena/README.md).
-Open setup steps in GitHub: [docs/github-setup.md](docs/github-setup.md).
+📖 **Documentation:** [docs/](docs/README.md). Open setup steps in GitHub:
+[docs/github-setup.md](docs/github-setup.md).
 
-## Layout
+## Status
+
+| Milestone | Status |
+|---|---|
+| 1. Semester files, data model, migrations, YAML → DB sync | done |
+| 2. ILIAS crawler (KIT login with TOTP via PFERD), file index, sheet detection | done |
+| 3. Text extraction and full-text search (German + English) | done |
+| 4. MCP connector for Claude (search, read, modules, files, open assignments) | done |
+| 5. Telegram bot: `/offen` every morning, `/abgabe`, `/semester`, problem alerts; sheet rhythm in the semester files | done |
+
+## Quick start
+
+```bash
+cp .env.example .env    # ILIAS credentials, connector token
+mkdir -p data
+docker compose up -d --build
+```
+
+Then follow the first-start checklist in [docs/athena/operations.md](docs/athena/operations.md).
+
+## Documentation
+
+| Topic | Document |
+|---|---|
+| Running, CLI, troubleshooting | [operations.md](docs/athena/operations.md) |
+| Server deployment, update, rollback | [deployment.md](docs/athena/deployment.md) |
+| Settings (`ATHENA_*`) | [configuration.md](docs/athena/configuration.md) |
+| Semester YAML reference | [semester-files.md](docs/athena/semester-files.md) |
+| ILIAS crawler and sheet detection | [ilias-crawler.md](docs/athena/ilias-crawler.md) |
+| Text extraction and search | [search.md](docs/athena/search.md) |
+| MCP connector and adding it to Claude | [connector.md](docs/athena/connector.md) |
+| Status page in the browser | [status-page.md](docs/athena/status-page.md) |
+| Telegram bot | [telegram.md](docs/athena/telegram.md) |
+| Database tables | [data-model.md](docs/athena/data-model.md) |
+
+## Code layout
 
 ```
-├── athena/            # src/athena, tests, Dockerfile, semesters/, backup/
+src/athena/
+├── app.py           CLI (run, migrate, sync-semesters, crawl, extract, search, mcp, bot)
+├── config.py        settings (ATHENA_*)
+├── semester.py      semester YAML schema and schedule expansion
+├── sync.py          YAML → database
+├── ilias/           PFERD integration: authenticators, crawler config
+├── crawl_job.py     one cycle: crawl → index → extract
+├── indexer.py       files on disk → files table, sheet detection
+├── extract.py       text per page → document_pages
+├── search.py        full-text search, page reading
+├── connector/       MCP server (tools) and HTTP app (auth)
+├── assignments.py   open/expected sheets, submissions, semester status
+├── telegram_bot.py  Telegram bot; telegram_text.py: German texts
+├── notify.py        problem alerts from the worker
+└── db/              models, sessions, Alembic migrations
+```
+
+## Repository layout
+
+```
+├── src/athena/        # the app (see "Code layout")
+├── tests/             # unit/ (unit + DB), e2e/ (compose), scripts/
+├── semesters/         # semester YAML files (_example.yaml in the repo)
+├── backup/            # backup script used by the athena-backup service
 ├── docs/              # documentation
 ├── scripts/           # deploy, docs/settings checks, image cleanup
-├── tests/             # E2E (compose) and script tests
 ├── _migrate/          # apollo + hephaistos material, temporary
 ├── .github/workflows/ # CI, E2E, image builds, release
-├── docker-compose.yml, docker-compose.prod.yml, docker-compose.dev.yml
-├── pyproject.toml     # uv workspace root, ruff, pytest, pyright, coverage
+├── Dockerfile, docker-compose.yml, docker-compose.prod.yml, docker-compose.dev.yml
+├── pyproject.toml     # dependencies, ruff, pytest, pyright, coverage
 └── uv.lock
 ```
 
@@ -32,7 +90,7 @@ Open setup steps in GitHub: [docs/github-setup.md](docs/github-setup.md).
 Requires [uv](https://docs.astral.sh/uv/).
 
 ```bash
-uv sync --all-packages        # install everything into .venv
+uv sync                       # install athena + dev tools into .venv
 uv run pre-commit install     # once per clone: enables the git hooks
 uv run pytest                 # tests
 uv run ruff check .           # lint
@@ -60,21 +118,21 @@ Configuration comes from environment variables or a local `.env`
 
 ## Versioning & releases
 
-athena is versioned with [SemVer](https://semver.org/), using git tags `athena-vX.Y.Z`
-(simply `vX.Y.Z` after the rename, #53). The version in `pyproject.toml` stays `0.0.0`;
-the tag is the single source of truth and is passed into the image as `APP_VERSION`.
+athena is versioned with [SemVer](https://semver.org/), using git tags `vX.Y.Z`. The
+version in `pyproject.toml` stays `0.0.0`; the tag is the single source of truth and is
+passed into the image as `APP_VERSION`.
 
 To release: **Actions → Release → Run workflow**, pick `patch` / `minor` /
 `major`. The workflow tags the commit, creates a GitHub Release with notes generated
 from the merged PRs, and pushes the image.
 
-| Event | Image tags (`ghcr.io/<owner>/olymp-<app>`) |
+| Event | Image tags (`ghcr.io/<owner>/athena`) |
 |---|---|
 | Pull request | built only, not pushed |
 | Merge to `main` | `main`, `sha-<commit>` |
 | Release | `X.Y.Z`, `X.Y`, `latest`, `sha-<commit>` |
 
-Build locally from the repo root: `docker build -f athena/Dockerfile .`
+Build locally from the repo root: `docker build -t athena:local .`
 
 ## Deployment
 

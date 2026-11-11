@@ -2,6 +2,30 @@
 
 Short records of choices that shape the project. Newest first.
 
+### TypeScript frontends on a Python JSON API
+The web apps (athena's web app, later apollo's dashboards with charts and live data) are
+TypeScript single-page apps; the backends stay Python. Server-rendered HTML (the first
+status page) is enough for lists and forms but not for the interactive views apollo needs,
+and one frontend stack for both apps beats two. Choices:
+
+- **React + Vite + TypeScript (strict)**: the largest ecosystem (charts, tables, PDF
+  viewer), and the stack Claude and hephaistos build most reliably. TanStack Query for
+  server state, no global state library.
+- **API**: the Python process serves a JSON API (FastAPI: OpenAPI from the pydantic
+  models) and the built frontend as static files. No Node at runtime: the Dockerfile builds
+  the frontend in a Node stage and copies `dist/` into the Python image.
+- **Types from the backend**: `openapi-typescript` generates the API types; CI fails when
+  the generated file is out of date (like `uv lock`), so frontend and backend can't drift.
+- **Tooling**: npm (ships with Node; `package-lock.json` committed), Node version pinned in
+  `.nvmrc`, Biome for lint + format (one fast tool, like ruff), `tsc --noEmit`, Vitest +
+  Testing Library for components, Playwright (Python, in `tests/e2e`) for the browser E2E
+  tests. All of them run in CI and pre-commit; Dependabot also updates npm.
+- **Layout**: `<app>/web/` per app (`athena/web/`, later `apollo/web/`); shared UI code
+  only when two apps need it, like `shared/`.
+- **Access**: the web apps stay in the tailnet (`tailscale serve`), never behind Funnel.
+
+Set up with the first web app (athena, #42).
+
 ### hephaistos serves many repositories and gets its own repository
 The pipeline is generic: repositories bring their own config, risk rules, required checks
 and sandbox image (devcontainer). One orchestrator serves all of them with isolated jobs

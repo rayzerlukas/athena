@@ -26,7 +26,7 @@ from dataclasses import dataclass, field
 from sqlalchemy import Select, func, literal_column, or_, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from athena.db.models import DocumentPage, File, Item, ItemKind, Module
+from athena.db.models import DocumentPage, File, Item, ItemKind, Module, OutlineEntry
 from athena.submissions import SUBMISSION_PATH_SQL
 
 
@@ -43,6 +43,8 @@ class SearchHit:
     snippet: str
     other_pages: tuple[int, ...] = ()
     """Further matching pages of the same file that were folded into this hit."""
+    chapter: str | None = None
+    """Title of the deepest outline entry containing the page (see athena.outline)."""
 
 
 GERMAN = literal_column("'german'::regconfig")
@@ -217,6 +219,7 @@ async def _hits(session: AsyncSession, chosen: list[_Candidate], tsq) -> list[Se
         )
     )
     snippets = {(f, p): s for f, p, s in rows.all()}
+    chapters = await chapters_of(session, keys)
     return [
         SearchHit(
             file_id=c.file_id,
@@ -229,9 +232,39 @@ async def _hits(session: AsyncSession, chosen: list[_Candidate], tsq) -> list[Se
             rank=round(c.score, 6),
             snippet=snippets.get((c.file_id, c.page), ""),
             other_pages=tuple(sorted(c.other_pages)),
+            chapter=chapters.get((c.file_id, c.page)),
         )
         for c in chosen
     ]
+
+
+async def chapters_of(
+    session: AsyncSession, keys: list[tuple[int, int]]
+) -> dict[tuple[int, int], str]:
+    """(file, page) -> title of the deepest outline entry containing that page."""
+    if not keys:
+        return {}
+    entries = (
+        await session.execute(
+            select(
+                OutlineEntry.file_id,
+                OutlineEntry.level,
+                OutlineEntry.title,
+                OutlineEntry.first_page,
+                OutlineEntry.last_page,
+            ).where(OutlineEntry.file_id.in_({f for f, _ in keys}))
+        )
+    ).all()
+    chapters: dict[tuple[int, int], str] = {}
+    for file_id, page in keys:
+        containing = [
+            (level, first, title)
+            for f, level, title, first, last in entries
+            if f == file_id and first <= page <= last
+        ]
+        if containing:
+            chapters[(file_id, page)] = max(containing)[2]  # deepest, then latest start
+    return chapters
 
 
 async def _sheet_search(

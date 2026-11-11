@@ -218,6 +218,21 @@ class DocumentPage(Base):
     file: Mapped[File] = relationship(back_populates="pages")
 
 
+class OutlineEntry(Base):
+    """One chapter / slide title of a document (see athena.outline)."""
+
+    __tablename__ = "outline_entries"
+    __table_args__ = (Index("ix_outline_entries_file_page", "file_id", "first_page"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    file_id: Mapped[int] = mapped_column(ForeignKey("files.id", ondelete="CASCADE"))
+    position: Mapped[int]
+    level: Mapped[int]
+    title: Mapped[str] = mapped_column(Text)
+    first_page: Mapped[int]
+    last_page: Mapped[int]
+
+
 class Event(Base):
     """Append-only log of changes: who changed what, and when."""
 

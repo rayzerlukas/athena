@@ -11,7 +11,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from athena.assignments import exam_day, open_sheets
-from athena.db.models import File, Item, ItemKind, Module
+from athena.db.models import File, Item, ItemKind, Module, OutlineEntry
 from athena.search import read_pages, search
 
 INSTRUCTIONS = """\
@@ -25,10 +25,12 @@ How to use it:
   Each file appears at most twice; other_pages lists its further matching pages.
   To find an exercise sheet, search for it by number ("Blatt 2", "Übungsblatt 2 Aufgabe 3"),
   whatever it is called in the file name.
+- Search hits name their chapter. For a whole lecture or a topic within it, call outline
+  on the file first to see its chapters and page ranges, then read the relevant pages.
 - Use list_modules to see the courses, list_files to browse a course's documents, and
   open_assignments for exercise sheets that are not marked as submitted yet and for
   upcoming exams.
-- When you use the material, cite it as <file path>, p. <page>.
+- When you use the material, cite it as <file path>, p. <page> (and the chapter if known).
 - Pages can be empty when a PDF has no extractable text (e.g. scanned slides).
 """
 
@@ -46,6 +48,26 @@ class SearchResult(BaseModel):
     snippet: str = Field(description="Matching text, matches wrapped in **")
     other_pages: list[int] = Field(
         [], description="Further matching pages of the same file, folded into this hit"
+    )
+    chapter: str | None = Field(
+        None, description="Chapter or slide title the page belongs to (see outline)"
+    )
+
+
+class OutlineItemResult(BaseModel):
+    title: str
+    level: int = Field(description="1 = top level")
+    first_page: int
+    last_page: int
+
+
+class Outline(BaseModel):
+    file_id: int
+    path: str
+    page_count: int | None
+    entries: list[OutlineItemResult] = Field(
+        description="From PDF bookmarks, else slide titles, else Markdown/LaTeX headings; "
+        "empty if none could be found"
     )
 
 
@@ -189,6 +211,7 @@ def build_server(
                 semester=h.semester_id,
                 snippet=" ".join(h.snippet.split()),
                 other_pages=list(h.other_pages),
+                chapter=h.chapter,
             )
             for h in hits
         ]
@@ -232,6 +255,42 @@ def build_server(
             page_count=file.page_count,
             pages=[Page(page=p, text=t) for p, t in pages],
             note=note,
+        )
+
+    @server.tool(annotations=READ_ONLY)
+    async def outline(file_id: int) -> Outline:
+        """Chapters or slide titles of a document with their page ranges.
+
+        Use it to find the right section of a lecture before reading pages, and to cite
+        chapters. Built from PDF bookmarks, otherwise from slide titles.
+
+        Args:
+            file_id: From search_documents or list_files.
+        """
+        async with sessions() as session:
+            file = await session.get(File, file_id)
+            if file is None:
+                raise ToolError(
+                    f"No document with file_id {file_id}. "
+                    "Get file ids from search_documents or list_files."
+                )
+            entries = (
+                await session.scalars(
+                    select(OutlineEntry)
+                    .where(OutlineEntry.file_id == file_id)
+                    .order_by(OutlineEntry.position)
+                )
+            ).all()
+        return Outline(
+            file_id=file.id,
+            path=file.path,
+            page_count=file.page_count,
+            entries=[
+                OutlineItemResult(
+                    title=e.title, level=e.level, first_page=e.first_page, last_page=e.last_page
+                )
+                for e in entries
+            ],
         )
 
     @server.tool(annotations=READ_ONLY)

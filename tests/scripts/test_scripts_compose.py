@@ -27,13 +27,19 @@ def config(**env: str) -> subprocess.CompletedProcess:
     )
 
 
+def compose_version() -> str:
+    return subprocess.run(
+        ["docker", "compose", "version"], capture_output=True, text=True, check=False
+    ).stdout.strip()
+
+
 def test_prod_uses_the_released_image_and_never_builds():
     result = config(ATHENA_VERSION="1.2.3")
     assert result.returncode == 0, result.stderr
     services = json.loads(result.stdout)["services"]
     for name in ATHENA:
         assert services[name]["image"] == "ghcr.io/rayzerlukas/olymp-athena:1.2.3", name
-        assert "build" not in services[name], name
+        assert "build" not in services[name], (name, compose_version())
     for name, service in services.items():
         assert service.get("restart") == "unless-stopped", name
         for port in service.get("ports", []):  # Funnel/serve proxy from localhost

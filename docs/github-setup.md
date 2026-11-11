@@ -16,9 +16,9 @@ repositories on the free plan.
 - [ ] **Actions permissions** (*Settings → Actions → General → Workflow permissions*):
       *Read repository contents and packages permissions* (workflows request more
       themselves where needed).
-- [ ] **Image cleanup may delete**: for the package `olymp-athena`
+- [ ] **Image cleanup may delete**: for the package `athena`
       (*Profile → Packages → package → Package settings → Manage Actions access*): add
-      repository `olymp` with role **Admin**. Then run *Actions → Cleanup images* once by
+      repository `athena` with role **Admin**. Then run *Actions → Cleanup images* once by
       hand (dry run) and check the list.
 - [ ] **Dependabot alerts** on (*Settings → Code security*).
 - [ ] **Local**: `uv run pre-commit install` once per clone.

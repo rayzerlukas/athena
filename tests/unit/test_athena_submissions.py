@@ -3,6 +3,8 @@ from decimal import Decimal
 from zoneinfo import ZoneInfo
 
 import pytest
+from sqlalchemy import select, text
+
 from athena.assignments import open_sheets, submit_sheet
 from athena.db.models import Event, Item, ItemKind
 from athena.extract import extract_pending
@@ -11,7 +13,6 @@ from athena.search import search
 from athena.semester import Semester
 from athena.submissions import SUBMISSION_PATH_SQL, apply_submissions, is_submission
 from athena.sync import sync_semesters
-from sqlalchemy import select, text
 
 TZ = ZoneInfo("Europe/Berlin")
 

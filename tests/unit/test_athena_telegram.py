@@ -3,13 +3,13 @@ from decimal import Decimal
 from zoneinfo import ZoneInfo
 
 import pytest
+
+from athena import telegram_text as text
 from athena.assignments import Deadline, ExpectedSheet, ModuleStatus, OpenSheet, Overview
 from athena.config import Settings
 from athena.notify import CRAWL_FAILED, CRAWL_RECOVERED, crawl_alert
 from athena.sync import sync_semesters
 from athena.telegram_bot import abgabe_text, build_application, offen_text
-
-from athena import telegram_text as text
 
 TZ = ZoneInfo("Europe/Berlin")
 NOW = dt.datetime(2025, 10, 22, 8, 0, tzinfo=TZ)

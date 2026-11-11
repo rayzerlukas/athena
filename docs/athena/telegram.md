@@ -92,10 +92,10 @@ only. These checks run in the bot, so they still work when the worker hangs.
 
 | File | Contents |
 |---|---|
-| `athena/telegram_bot.py` | Application (python-telegram-bot 22, job queue for the daily message), handlers |
-| `athena/telegram_text.py` | German message texts and `/abgabe` parsing |
-| `athena/assignments.py` | Queries: current semester, open/expected sheets, deadlines, submissions, semester status |
-| `athena/notify.py` | Alerts from the worker, sent only on status changes |
+| `src/athena/telegram_bot.py` | Application (python-telegram-bot 22, job queue for the daily message), handlers |
+| `src/athena/telegram_text.py` | German message texts and `/abgabe` parsing |
+| `src/athena/assignments.py` | Queries: current semester, open/expected sheets, deadlines, submissions, semester status |
+| `src/athena/notify.py` | Alerts from the worker, sent only on status changes |
 
 `/abgabe` writes `submitted`, `points` and `max_points` on the sheet item and logs a
 `sheet_submitted` event (source `bot`).

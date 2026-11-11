@@ -2,6 +2,8 @@ import datetime as dt
 from zoneinfo import ZoneInfo
 
 import httpx
+from sqlalchemy import select
+
 from athena.config import Settings
 from athena.crawl_job import CrawlResult, record_crawl
 from athena.db.models import Event, File, Item, ItemKind
@@ -10,7 +12,6 @@ from athena.indexer import IndexReport, index_files
 from athena.semester import Semester
 from athena.status_page import create_status_app, highlight, render_crawl
 from athena.sync import sync_semesters
-from sqlalchemy import select
 
 TZ = ZoneInfo("Europe/Berlin")
 

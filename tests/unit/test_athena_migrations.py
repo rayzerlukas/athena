@@ -1,8 +1,9 @@
 from alembic.autogenerate import compare_metadata
 from alembic.migration import MigrationContext
+from sqlalchemy.ext.asyncio import create_async_engine
+
 from athena.app import build_parser
 from athena.db.models import Base
-from sqlalchemy.ext.asyncio import create_async_engine
 
 
 async def test_migrations_match_models(migrated_db):

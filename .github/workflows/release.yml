@@ -1,17 +1,11 @@
-# Manual release of one app: Actions -> Release -> Run workflow.
-# Computes the next version from the app's last tag, creates the tag
-# `<app>-vX.Y.Z` plus a GitHub Release with generated notes, and builds
-# and pushes the versioned image.
+# Manual release: Actions -> Release -> Run workflow.
+# Computes the next version from the last tag, creates the tag `vX.Y.Z` plus a
+# GitHub Release with generated notes, and builds and pushes the versioned image.
 name: Release
 
 on:
   workflow_dispatch:
     inputs:
-      app:
-        description: App to release
-        required: true
-        type: choice
-        options: [athena]
       bump:
         description: Version bump
         required: true
@@ -20,7 +14,7 @@ on:
         options: [patch, minor, major]
 
 concurrency:
-  group: release-${{ inputs.app }}
+  group: release
   cancel-in-progress: false
 
 jobs:
@@ -39,11 +33,10 @@ jobs:
       - id: next
         name: Compute next version
         env:
-          APP: ${{ inputs.app }}
           BUMP: ${{ inputs.bump }}
         run: |
-          prev=$(git tag --list "${APP}-v*" --sort=-v:refname | head -n1)
-          current=${prev#"${APP}-v"}
+          prev=$(git tag --list "v*" --sort=-v:refname | head -n1)
+          current=${prev#v}
           IFS=. read -r major minor patch <<< "${current:-0.0.0}"
           case "$BUMP" in
             major) major=$((major + 1)); minor=0; patch=0 ;;
@@ -53,18 +46,17 @@ jobs:
           version="${major}.${minor}.${patch}"
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "prev=$prev" >> "$GITHUB_OUTPUT"
-          echo "Releasing ${APP} ${prev:-<none>} -> ${version}" >> "$GITHUB_STEP_SUMMARY"
+          echo "Releasing athena ${prev:-<none>} -> ${version}" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Create tag and GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
-          APP: ${{ inputs.app }}
           VERSION: ${{ steps.next.outputs.version }}
           PREV: ${{ steps.next.outputs.prev }}
         run: |
-          args=(--target "$GITHUB_SHA" --title "$APP $VERSION" --generate-notes)
+          args=(--target "$GITHUB_SHA" --title "athena $VERSION" --generate-notes)
           if [ -n "$PREV" ]; then args+=(--notes-start-tag "$PREV"); fi
-          gh release create "${APP}-v${VERSION}" "${args[@]}"
+          gh release create "v${VERSION}" "${args[@]}"
 
   image:
     needs: tag
@@ -73,5 +65,4 @@ jobs:
       packages: write
     uses: ./.github/workflows/_build-image.yml
     with:
-      app: ${{ inputs.app }}
       version: ${{ needs.tag.outputs.version }}

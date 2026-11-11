@@ -1,6 +1,9 @@
 from zoneinfo import ZoneInfo
 
 import pytest
+from mcp import Client
+from sqlalchemy import select
+
 from athena.connector.server import build_server
 from athena.db.models import ExamTask, ExamTaskLink, File
 from athena.exams import exam_key, is_exam, rebuild_exam_index, split_tasks
@@ -8,8 +11,6 @@ from athena.extract import extract_pending
 from athena.indexer import index_files
 from athena.semester import Semester
 from athena.sync import sync_semesters
-from mcp import Client
-from sqlalchemy import select
 
 
 @pytest.mark.parametrize(

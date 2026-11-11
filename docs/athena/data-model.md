@@ -1,6 +1,6 @@
 # Data model
 
-Postgres, managed with Alembic (`athena/src/athena/db/`). Migrations run when the
+Postgres, managed with Alembic (`src/athena/db/`). Migrations run when the
 worker starts. A test fails if models and migrations drift apart.
 
 | Table | Contents | Written by |

@@ -1,11 +1,11 @@
 """End-to-end test stack: real images via docker compose, fake Telegram, fixture data.
 
 Run:  uv run pytest tests/e2e          (needs Docker; builds the images)
-Env:  E2E_NO_BUILD=1   use existing images (ATHENA_IMAGE, default olymp-athena:local)
+Env:  E2E_NO_BUILD=1   use existing images (ATHENA_IMAGE, default athena:local)
       E2E_KEEP=1       leave the stack running after the tests (inspect, then
-                       `docker compose -p olymp-e2e down -v`)
+                       `docker compose -p athena-e2e down -v`)
 
-The stack runs as compose project `olymp-e2e` on ports 18080 (connector), 18081
+The stack runs as compose project `athena-e2e` on ports 18080 (connector), 18081
 (fake Telegram) and 18082 (status page), so it never touches a local athena stack.
 """
 

@@ -1,5 +1,9 @@
 import pyotp
 import pytest
+from PFERD.auth import AUTHENTICATORS, AuthError
+from PFERD.config import Config
+from PFERD.pferd import Pferd
+
 from athena.config import Settings
 from athena.ilias.auth import CredentialsAuthenticator, TotpAuthenticator
 from athena.ilias.crawl import (
@@ -10,9 +14,6 @@ from athena.ilias.crawl import (
     register_authenticators,
 )
 from athena.semester import Semester
-from PFERD.auth import AUTHENTICATORS, AuthError
-from PFERD.config import Config
-from PFERD.pferd import Pferd
 
 SECRET = pyotp.random_base32()
 

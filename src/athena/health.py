@@ -136,7 +136,7 @@ def problem(
 
 
 def backup_problem(now: dt.datetime, backup: Beat | None) -> Problem | None:
-    """What is wrong with the database backups (see athena/backup/backup.sh), or None.
+    """What is wrong with the database backups (see backup/backup.sh), or None.
 
     Without any backup record the backup service is not deployed (e.g. development);
     that is not reported.

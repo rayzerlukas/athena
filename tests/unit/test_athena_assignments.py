@@ -3,6 +3,8 @@ from decimal import Decimal
 from zoneinfo import ZoneInfo
 
 import pytest
+from sqlalchemy import select, update
+
 from athena.assignments import (
     OpenSheet,
     UnknownModule,
@@ -17,7 +19,6 @@ from athena.db.models import Event, Item, ItemKind
 from athena.indexer import index_files
 from athena.semester import Semester
 from athena.sync import apply_sheet_schedules, sync_semesters
-from sqlalchemy import select, update
 
 TZ = ZoneInfo("Europe/Berlin")
 # Wednesday, 22 Oct 2025, 08:00 local

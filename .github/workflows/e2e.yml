@@ -27,11 +27,11 @@ jobs:
         with:
           version: "0.11.32"
           enable-cache: true
-      - run: uv sync --all-packages --locked
+      - run: uv sync --locked
       - run: uv run pytest tests/e2e -v
       - name: Container logs
         if: failure()
-        run: docker compose -p olymp-e2e logs --no-color --tail 300
+        run: docker compose -p athena-e2e logs --no-color --tail 300
       - name: Stop stack
         if: always()
-        run: docker compose -p olymp-e2e down -v --remove-orphans || true
+        run: docker compose -p athena-e2e down -v --remove-orphans || true

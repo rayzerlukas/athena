@@ -1,6 +1,7 @@
+from pydantic_settings import SettingsConfigDict
+
 from athena.common.config import BaseAppSettings
 from athena.common.logging import configure_logging, get_logger
-from pydantic_settings import SettingsConfigDict
 
 
 class DemoSettings(BaseAppSettings):

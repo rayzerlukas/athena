@@ -2,8 +2,9 @@ import importlib.util
 from pathlib import Path
 
 import pytest
-from athena.common.config import BaseAppSettings
 from pydantic_settings import SettingsConfigDict
+
+from athena.common.config import BaseAppSettings
 
 SCRIPTS = Path(__file__).parents[2] / "scripts"
 

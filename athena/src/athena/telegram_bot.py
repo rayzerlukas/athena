@@ -15,6 +15,7 @@ from telegram import BotCommand, Update
 from telegram.constants import ParseMode
 from telegram.ext import Application, CommandHandler, ContextTypes, filters
 
+from athena import health
 from athena import telegram_text as text
 from athena.assignments import (
     UnknownModule,
@@ -26,6 +27,9 @@ from athena.assignments import (
 from athena.config import Settings
 from athena.db.session import create_engine, create_sessionmaker
 from athena.semester import load_semesters
+
+WATCH_SECONDS = 300
+"""How often the bot checks the worker's heartbeat and the last crawl."""
 
 App = Application[Any, Any, Any, Any, Any, Any]
 """The bot application (python-telegram-bot's defaults; its type parameters add nothing here)."""
@@ -127,6 +131,18 @@ def build_application(settings: Settings) -> App:
         if update.effective_message:
             await update.effective_message.reply_text(message, parse_mode=ParseMode.HTML)
 
+    async def bot_beat(context: ContextTypes.DEFAULT_TYPE) -> None:
+        try:
+            async with context.application.bot_data["sessions"]() as session:
+                await health.beat(session, "bot")
+        except Exception:
+            log.exception("could not write heartbeat", component="bot")
+
+    assert app.job_queue is not None, "install python-telegram-bot[job-queue]"
+    app.job_queue.run_repeating(
+        bot_beat, interval=health.HEARTBEAT_SECONDS, first=1, name="heartbeat"
+    )
+
     if settings.telegram_chat_id is None:
 
         async def show_chat_id(update: Update, _: ContextTypes.DEFAULT_TYPE) -> None:
@@ -164,6 +180,19 @@ def build_application(settings: Settings) -> App:
         message = await offen_text(settings, sessions(context), _now())
         await context.bot.send_message(owner_chat, message, parse_mode=ParseMode.HTML)
 
+    async def watch(context: ContextTypes.DEFAULT_TYPE) -> None:
+        """Alert when the worker stops beating or crawls stop finishing (see athena.health)."""
+        async with sessions(context)() as session:
+            beats = await health.heartbeats(session)
+            last = await health.last_crawl_at(session)
+        current = health.problem(
+            dt.datetime.now(dt.UTC), beats.get("worker"), last, settings.crawl_interval_minutes
+        )
+        message = health.watch_alert(context.bot_data.get("health_problem"), current)
+        context.bot_data["health_problem"] = current
+        if message:
+            await context.bot.send_message(owner_chat, message, parse_mode=ParseMode.HTML)
+
     async def on_error(update: object, context: ContextTypes.DEFAULT_TYPE) -> None:
         log.error("bot handler failed", error=repr(context.error))
         if isinstance(update, Update):
@@ -176,8 +205,8 @@ def build_application(settings: Settings) -> App:
     app.add_error_handler(on_error)
 
     daily_time = settings.telegram_daily_time.replace(tzinfo=ZoneInfo(settings.timezone))
-    assert app.job_queue is not None, "install python-telegram-bot[job-queue]"
     app.job_queue.run_daily(daily, time=daily_time, name="daily-offen")
+    app.job_queue.run_repeating(watch, interval=WATCH_SECONDS, first=WATCH_SECONDS, name="watch")
     return app
 
 

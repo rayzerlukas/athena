@@ -20,7 +20,7 @@ Secrets are marked 🔒. Never commit them; keep a copy in a password manager.
 | `ATHENA_ENV_FILE` | – | Extra env file to read, e.g. `/data/config/athena.env` |
 | `ATHENA_TIMEZONE` | `Europe/Berlin` | Timezone for times in the semester files |
 | `ATHENA_OPEN_SHEET_MAX_AGE_DAYS` | `14` | Sheets without a known deadline count as open for this many days after they appeared |
-| `ATHENA_HEALTHCHECK_URL` | – | Reserved for an uptime ping (not used yet) |
+| `ATHENA_HEALTHCHECK_URL` | – | URL the worker requests (GET) after every successful crawl, e.g. a healthchecks.io ping URL, so an outside service notices when athena stops ([operations.md](operations.md#health-checks)) |
 
 ## Storage
 

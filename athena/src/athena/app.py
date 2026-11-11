@@ -3,12 +3,13 @@ import asyncio
 import contextlib
 import datetime as dt
 import signal
+import sys
 from zoneinfo import ZoneInfo
 
 from olymp_shared.logging import configure_logging, get_logger
 from olymp_shared.version import app_version
 
-from athena import notify
+from athena import health, notify
 from athena.config import Settings
 from athena.crawl_job import crawl_once, extract_all, record_crawl
 from athena.db import migrate
@@ -34,38 +35,60 @@ async def _sync(settings: Settings) -> SyncReport:
     return report
 
 
-async def _worker(settings: Settings) -> None:
-    """Long-running loop: crawl ILIAS every `crawl_interval_minutes` until stopped."""
-    stop = asyncio.Event()
-    loop = asyncio.get_running_loop()
-    for sig in (signal.SIGTERM, signal.SIGINT):
-        with contextlib.suppress(NotImplementedError):  # not available on Windows
-            loop.add_signal_handler(sig, stop.set)
+async def _worker(settings: Settings, stop: asyncio.Event | None = None) -> None:
+    """Long-running loop: crawl ILIAS every `crawl_interval_minutes` until stopped
+    (SIGTERM/SIGINT, or `stop` from tests)."""
+    if stop is None:
+        stop = asyncio.Event()
+        loop = asyncio.get_running_loop()
+        for sig in (signal.SIGTERM, signal.SIGINT):
+            with contextlib.suppress(NotImplementedError):  # not available on Windows
+                loop.add_signal_handler(sig, stop.set)
 
     interval = settings.crawl_interval_minutes * 60
     if interval <= 0:
         log.info("crawling disabled (crawl_interval_minutes=0), idling")
+    # what the heartbeat reports (status page, health checks)
+    state: dict[str, str | None] = {
+        "started_at": dt.datetime.now(dt.UTC).isoformat(),
+        "state": "idle",
+        "next_crawl_at": None,
+    }
+    engine = create_engine(settings.database_url)
+    beating = asyncio.create_task(
+        health.heartbeat_loop(create_sessionmaker(engine), "worker", lambda: dict(state), stop)
+    )
     status: str | None = None  # last crawl status, for alerts on changes
-    while not stop.is_set():
-        if interval > 0:
-            error = None
-            result = None
-            started_at = dt.datetime.now(dt.UTC)
-            try:
-                result = await crawl_once(settings)
-                new_status = result.status
-            except Exception as e:
-                log.exception("crawl failed, retrying next cycle")
-                new_status, error = "error", type(e).__name__
-            try:
-                await record_crawl(settings, started_at, result, error)
-            except Exception:
-                log.exception("could not record the crawl for the status page")
-            if alert := notify.crawl_alert(status, new_status, error):
-                await notify.send(settings, alert)
-            status = new_status
-        with contextlib.suppress(TimeoutError):
-            await asyncio.wait_for(stop.wait(), timeout=interval if interval > 0 else None)
+    try:
+        while not stop.is_set():
+            if interval > 0:
+                state.update(state="crawling", next_crawl_at=None)
+                error = None
+                result = None
+                started_at = dt.datetime.now(dt.UTC)
+                try:
+                    result = await crawl_once(settings)
+                    new_status = result.status
+                except Exception as e:
+                    log.exception("crawl failed, retrying next cycle")
+                    new_status, error = "error", type(e).__name__
+                try:
+                    await record_crawl(settings, started_at, result, error)
+                except Exception:
+                    log.exception("could not record the crawl for the status page")
+                if alert := notify.crawl_alert(status, new_status, error):
+                    await notify.send(settings, alert)
+                if new_status == "ok":
+                    await asyncio.to_thread(health.ping, settings.healthcheck_url)
+                status = new_status
+                next_at = dt.datetime.now(dt.UTC) + dt.timedelta(seconds=interval)
+                state.update(state="idle", next_crawl_at=next_at.isoformat())
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(stop.wait(), timeout=interval if interval > 0 else None)
+    finally:
+        stop.set()
+        await beating
+        await engine.dispose()
     log.info("worker stopped")
 
 
@@ -123,6 +146,19 @@ def _serve_status(settings: Settings) -> None:
     uvicorn.run(app, host=settings.status_host, port=settings.status_port, log_level="warning")
 
 
+async def _health(settings: Settings, component: str) -> int:
+    engine = create_engine(settings.database_url)
+    try:
+        alive = await health.check(create_sessionmaker(engine), component)
+    except Exception as e:  # database down, table missing before the first migration, ...
+        print(f"{component}: unknown ({type(e).__name__})")
+        return 1
+    finally:
+        await engine.dispose()
+    print(f"{component}: {'healthy' if alive else 'no heartbeat'}")
+    return 0 if alive else 1
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="athena", description="Study tracker.")
     sub = parser.add_subparsers(dest="command")
@@ -144,6 +180,8 @@ def build_parser() -> argparse.ArgumentParser:
     search_cmd.add_argument("--limit", type=int, default=10)
     sub.add_parser("mcp", help="serve the MCP connector for Claude (Streamable HTTP at /mcp)")
     sub.add_parser("status", help="serve the read-only status page (browser, port 8081)")
+    health_cmd = sub.add_parser("health", help="exit 0 if the process beat recently (health check)")
+    health_cmd.add_argument("component", choices=["worker", "bot"])
     sub.add_parser("bot", help="run the Telegram bot (/offen, /abgabe, /semester, daily /offen)")
     return parser
 
@@ -153,6 +191,8 @@ def main(argv: list[str] | None = None) -> None:
     settings = Settings.load()
     configure_logging(settings.log_level, json=settings.log_json)
     command = args.command or "run"
+    if command == "health":  # runs every minute as a container health check: no logging
+        sys.exit(asyncio.run(_health(settings, args.component)))
     log.info("starting", version=app_version(), command=command)
 
     if command in ("run", "migrate", "crawl", "extract", "search"):

@@ -1,0 +1,183 @@
+"""Heartbeats of the long-running processes and the checks built on them.
+
+The worker and the bot write a heartbeat (`heartbeats` table) every `HEARTBEAT_SECONDS`.
+- `athena health <component>` exits non-zero when the heartbeat is older than
+  `STALE_AFTER`; Compose uses it as the container health check. A worker whose event
+  loop hangs stops beating and turns unhealthy, even though its container still runs.
+- The bot checks every few minutes whether the worker still beats and whether a crawl
+  finished within two crawl intervals, and alerts on changes (`watch_problem`). It runs
+  in the bot process, so it still works when the worker hangs.
+"""
+
+import asyncio
+import contextlib
+import datetime as dt
+import urllib.request
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Any
+
+from olymp_shared.logging import get_logger
+from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from athena.db.models import Event, Heartbeat
+
+log = get_logger("athena.health")
+
+HEARTBEAT_SECONDS = 60
+STALE_AFTER = dt.timedelta(minutes=5)
+"""A heartbeat older than this means the process hangs or is gone."""
+
+WORKER_DOWN = (
+    "⚠️ <b>athena</b>: Der Worker meldet sich seit {age} nicht mehr. "
+    "Es wird nicht gecrawlt. Container athena-worker prüfen."
+)
+NO_CRAWL = (
+    "⚠️ <b>athena</b>: Seit {age} kein Crawl abgeschlossen (Intervall {interval}). "
+    "Details in den Logs (athena-worker)."
+)
+HEALTH_RECOVERED = "✅ <b>athena</b>: Worker und Crawl laufen wieder."
+
+
+@dataclass(frozen=True)
+class Beat:
+    at: dt.datetime
+    data: dict[str, Any]
+
+    def age(self, now: dt.datetime) -> dt.timedelta:
+        return now - self.at
+
+    def alive(self, now: dt.datetime) -> bool:
+        return self.age(now) <= STALE_AFTER
+
+
+async def beat(
+    session: AsyncSession,
+    component: str,
+    data: dict[str, Any] | None = None,
+    now: dt.datetime | None = None,
+) -> None:
+    """Record a sign of life of `component` (insert or update its row) and commit."""
+    at = now or dt.datetime.now(dt.UTC)
+    stmt = insert(Heartbeat).values(component=component, at=at, data=data or {})
+    stmt = stmt.on_conflict_do_update(
+        index_elements=[Heartbeat.component], set_={"at": at, "data": data or {}}
+    )
+    await session.execute(stmt)
+    await session.commit()
+
+
+async def heartbeats(session: AsyncSession) -> dict[str, Beat]:
+    rows = (await session.scalars(select(Heartbeat))).all()
+    return {r.component: Beat(r.at, r.data or {}) for r in rows}
+
+
+async def last_crawl_at(session: AsyncSession) -> dt.datetime | None:
+    """When the worker last finished a crawl (its `crawl` event), whatever the result."""
+    return await session.scalar(
+        select(Event.created_at).where(Event.action == "crawl").order_by(Event.id.desc()).limit(1)
+    )
+
+
+def fmt_age(age: dt.timedelta) -> str:
+    minutes = int(age.total_seconds() // 60)
+    if minutes < 1:
+        return f"{max(int(age.total_seconds()), 0)} s"
+    if minutes < 120:
+        return f"{minutes} min"
+    if minutes < 48 * 60:
+        return f"{minutes // 60} h"
+    return f"{minutes // (24 * 60)} Tagen"
+
+
+@dataclass(frozen=True)
+class Problem:
+    kind: str
+    """`worker_down` or `no_crawl`; alerts compare kinds, since the text holds an age."""
+    text: str
+
+
+def problem(
+    now: dt.datetime,
+    worker: Beat | None,
+    last_crawl: dt.datetime | None,
+    crawl_interval_minutes: int,
+) -> Problem | None:
+    """What is wrong with the worker, or None if it is fine.
+
+    - no heartbeat for longer than `STALE_AFTER` (or none at all): the worker is down;
+    - crawling enabled and no crawl finished for two intervals since the later of the
+      worker's start and the last crawl: crawls hang or never finish.
+    """
+    if worker is None or not worker.alive(now):
+        age = fmt_age(worker.age(now)) if worker else "dem Start"
+        return Problem("worker_down", WORKER_DOWN.format(age=age))
+    if crawl_interval_minutes <= 0:
+        return None
+    candidates = [t for t in (last_crawl, _parse(worker.data.get("started_at"))) if t]
+    if not candidates:
+        return None
+    since = max(candidates)
+    if now - since > dt.timedelta(minutes=2 * crawl_interval_minutes):
+        interval = fmt_age(dt.timedelta(minutes=crawl_interval_minutes))
+        return Problem("no_crawl", NO_CRAWL.format(age=fmt_age(now - since), interval=interval))
+    return None
+
+
+def watch_alert(previous: Problem | None, current: Problem | None) -> str | None:
+    """Message for a change of the health problem; like `notify.crawl_alert`, only
+    changes are reported and the first check after start reports problems only."""
+    if (previous and previous.kind) == (current and current.kind):
+        return None
+    if current is not None:
+        return current.text
+    return HEALTH_RECOVERED
+
+
+def _parse(value: object) -> dt.datetime | None:
+    if not isinstance(value, str):
+        return None
+    try:
+        return dt.datetime.fromisoformat(value)
+    except ValueError:
+        return None
+
+
+async def heartbeat_loop(
+    sessions: async_sessionmaker[AsyncSession],
+    component: str,
+    data: Callable[[], dict[str, Any]],
+    stop: asyncio.Event,
+    every: float = HEARTBEAT_SECONDS,
+) -> None:
+    """Beat every `every` seconds until `stop` is set. Database errors are logged, not
+    raised: a short database outage must not kill the process."""
+    while not stop.is_set():
+        try:
+            async with sessions() as session:
+                await beat(session, component, data())
+        except Exception:
+            log.exception("could not write heartbeat", component=component)
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(stop.wait(), timeout=every)
+
+
+async def check(sessions: async_sessionmaker[AsyncSession], component: str) -> bool:
+    """True if `component` beat within `STALE_AFTER` (for `athena health`)."""
+    async with sessions() as session:
+        beats = await heartbeats(session)
+    found = beats.get(component)
+    return found is not None and found.alive(dt.datetime.now(dt.UTC))
+
+
+def ping(url: str | None) -> None:
+    """GET `url` (e.g. healthchecks.io) after a successful cycle. Never raises."""
+    if not url:
+        return
+    try:
+        with urllib.request.urlopen(url, timeout=10) as response:
+            response.read()
+    except Exception as e:
+        log.warning("healthcheck ping failed", error=repr(e))

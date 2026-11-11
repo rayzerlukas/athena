@@ -45,6 +45,12 @@ services:
   athena-worker:
     <<: *athena
     command: ["python", "-m", "athena", "run"]
+    healthcheck:  # heartbeat younger than 5 minutes (athena.health); unhealthy if it hangs
+      test: ["CMD", "python", "-m", "athena", "health", "worker"]
+      interval: 60s
+      timeout: 20s
+      start_period: 5m
+      start_interval: 5s
 
   athena-mcp:
     <<: *athena
@@ -87,6 +93,12 @@ services:
   athena-bot:
     <<: *athena
     command: ["python", "-m", "athena", "bot"]
+    healthcheck:
+      test: ["CMD", "python", "-m", "athena", "health", "bot"]
+      interval: 60s
+      timeout: 20s
+      start_period: 5m
+      start_interval: 5s
     depends_on:
       postgres:
         condition: service_healthy

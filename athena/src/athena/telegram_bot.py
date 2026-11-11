@@ -181,17 +181,29 @@ def build_application(settings: Settings) -> App:
         await context.bot.send_message(owner_chat, message, parse_mode=ParseMode.HTML)
 
     async def watch(context: ContextTypes.DEFAULT_TYPE) -> None:
-        """Alert when the worker stops beating or crawls stop finishing (see athena.health)."""
+        """Alert when the worker stops beating, crawls stop finishing or backups fail
+        (see athena.health)."""
         async with sessions(context)() as session:
             beats = await health.heartbeats(session)
             last = await health.last_crawl_at(session)
-        current = health.problem(
-            dt.datetime.now(dt.UTC), beats.get("worker"), last, settings.crawl_interval_minutes
-        )
-        message = health.watch_alert(context.bot_data.get("health_problem"), current)
-        context.bot_data["health_problem"] = current
-        if message:
-            await context.bot.send_message(owner_chat, message, parse_mode=ParseMode.HTML)
+        now = dt.datetime.now(dt.UTC)
+        checks = [
+            (
+                "health_problem",
+                health.problem(now, beats.get("worker"), last, settings.crawl_interval_minutes),
+                health.HEALTH_RECOVERED,
+            ),
+            (
+                "backup_problem",
+                health.backup_problem(now, beats.get("backup")),
+                health.BACKUP_RECOVERED,
+            ),
+        ]
+        for key, current, recovered in checks:
+            message = health.watch_alert(context.bot_data.get(key), current, recovered)
+            context.bot_data[key] = current
+            if message:
+                await context.bot.send_message(owner_chat, message, parse_mode=ParseMode.HTML)
 
     async def on_error(update: object, context: ContextTypes.DEFAULT_TYPE) -> None:
         log.error("bot handler failed", error=repr(context.error))

@@ -53,13 +53,16 @@ error) and once more when it works again. A persisting problem causes one messag
 one per crawl cycle. Alerts need `ATHENA_TELEGRAM_BOT_TOKEN` and
 `ATHENA_TELEGRAM_CHAT_ID`; without them the worker only logs.
 
-The bot also watches the worker every 5 minutes ([operations.md](operations.md#health-checks)):
+The bot also watches the worker and the backups every 5 minutes ([operations.md](operations.md#health-checks)):
 
 | Message | When |
 |---|---|
 | ⚠️ Worker meldet sich seit … nicht mehr | no worker heartbeat for 5 minutes (worker hangs, crashed or stopped) |
 | ⚠️ Seit … kein Crawl abgeschlossen | crawling is enabled and no crawl finished for two crawl intervals (counted from the later of the worker's start and the last crawl) |
 | ✅ Worker und Crawl laufen wieder | the problem is gone |
+| ⚠️ Datenbank-Backup fehlgeschlagen | the last backup run failed ([operations.md](operations.md#backups-and-restore)) |
+| ⚠️ Letztes erfolgreiches Datenbank-Backup ist … alt | no successful backup for 26 hours |
+| ✅ Datenbank-Backups laufen wieder | backups work again |
 
 Again only changes are reported; the first check after the bot starts reports problems
 only. These checks run in the bot, so they still work when the worker hangs.

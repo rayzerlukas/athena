@@ -29,7 +29,7 @@ from starlette.routing import Route
 
 from athena.assignments import Overview, current_semester, open_overview, open_sheets
 from athena.db.models import DocumentPage, Event, File, Semester
-from athena.health import Beat, fmt_age, heartbeats
+from athena.health import Beat, backup_problem, fmt_age, heartbeats, parse_time
 from athena.search import SearchHit, search
 from athena.semester import Semester as SemesterSpec
 from athena.telegram_text import fmt_date, relative_days
@@ -153,7 +153,22 @@ def render_processes(beats: dict[str, Beat], now: dt.datetime, tz: ZoneInfo) -> 
                 with contextlib.suppress(ValueError):
                     detail = f" · nächster Crawl {fmt_date(dt.datetime.fromisoformat(next_at), tz)}"
         items.append(f"<li>{name}: <span class='ok'>läuft</span> (vor {age}){detail}</li>")
+    items.append(render_backup(beats.get("backup"), now, tz))
     return f"<ul>{''.join(items)}</ul>"
+
+
+def render_backup(backup: Beat | None, now: dt.datetime, tz: ZoneInfo) -> str:
+    if backup is None:
+        return "<li>Backup: <span class='muted'>nicht eingerichtet</span></li>"
+    problem = backup_problem(now, backup)
+    last = parse_time(backup.data.get("last_success"))
+    when = f"letztes {fmt_date(last, tz)}" if last else "noch keins erfolgreich"
+    if problem is None:
+        file = escape(str(backup.data.get("file") or ""))
+        return f"<li>Backup: <span class='ok'>ok</span> ({when}, {file})</li>"
+    what = "fehlgeschlagen" if problem.kind == "backup_failed" else "überfällig"
+    detail = escape(str(backup.data.get("error") or when))
+    return f"<li>Backup: <span class='warn'>{what}</span> ({detail})</li>"
 
 
 def render_crawl(event: Event | None, now: dt.datetime, tz: ZoneInfo) -> str:

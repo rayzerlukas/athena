@@ -55,7 +55,7 @@ Principles:
 | unit and database tests | ✅ | logic errors | `<app>/tests/` | `ci.yml` / `lint-test` |
 | models ↔ migrations in sync | ✅ | missing migrations | `athena/tests/test_athena_migrations.py` | `ci.yml` / `lint-test` |
 | image builds | ✅ | broken Dockerfiles | `<app>/Dockerfile` | `<app>-image.yml` |
-| end-to-end with the real images | ✅ | integration bugs: `docker compose up` of postgres, worker, connector, bot and a fake Telegram API; worker and bot health checks healthy; worker indexes and extracts fixture PDFs; connector auth, search, read, open assignments; bot `/start`, `/offen`, `/abgabe`, `/semester`, foreign chats ignored; bot changes visible to the connector; env file with empty values; bot token never in container logs; sheet deadline read from the sheet text; status page renders fixture data and links search hits to the PDF, is not served by the connector and is published on localhost only | `tests/e2e/` (+ `tests/e2e/fakes/`, `tests/e2e/docker-compose.e2e.yml`) | `e2e.yml` |
+| end-to-end with the real images | ✅ | integration bugs: `docker compose up` of postgres, worker, connector, bot and a fake Telegram API; worker and bot health checks healthy; worker indexes and extracts fixture PDFs; connector auth, search, read, open assignments; bot `/start`, `/offen`, `/abgabe`, `/semester`, foreign chats ignored; bot changes visible to the connector; env file with empty values; bot token never in container logs; sheet deadline read from the sheet text; a fresh database backup restores into an empty database with the same data; status page renders fixture data and links search hits to the PDF, is not served by the connector and is published on localhost only | `tests/e2e/` (+ `tests/e2e/fakes/`, `tests/e2e/docker-compose.e2e.yml`) | `e2e.yml` |
 | type checking (pyright: standard mode plus missing parameter types, missing type arguments, private usage, unneeded ignores) | ✅ | wrong types, unhandled `None`, wrong arguments | `pyproject.toml` (`[tool.pyright]`) | `ci.yml` / `lint-test` |
 | diff coverage ≥ 90 % of changed lines (diff-cover; unit and DB tests only, E2E does not count) | ✅ | new code without tests | `pyproject.toml` (`[tool.coverage]`) | `ci.yml` / `lint-test` |
 | property-based tests (Hypothesis) | 🔜 | edge cases in parsers and time logic (sheet names, `/abgabe`, schedules, DST) | `<app>/tests/test_<app>_*_properties.py` | `ci.yml` / `lint-test` |
@@ -85,6 +85,7 @@ Failures create a GitHub issue and a Telegram message.
 | alerts when the worker hangs or crawls stop finishing; optional outside ping (`ATHENA_HEALTHCHECK_URL`) | ✅ | `athena/src/athena/health.py`, `telegram_bot.py` |
 | post-deploy smoke tests, rollback to the previous image on failure | 🔜 | deployment tooling (with the server setup) |
 | crawl failure alerts | ✅ | `athena/src/athena/notify.py` |
+| daily database backups with rotation; alert when a backup fails or is overdue | ✅ | `athena/backup/backup.sh`, `athena/src/athena/health.py`, `tests/scripts/test_scripts_backup.py` |
 
 ## Maintenance
 

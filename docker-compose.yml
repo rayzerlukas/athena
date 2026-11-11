@@ -2,8 +2,9 @@
 #   cp .env.example .env    # fill in ILIAS credentials and ATHENA_MCP_TOKEN
 #   docker compose up -d --build
 # Services: postgres, athena-worker (crawl + index + extract), athena-mcp (connector on :8080),
-# athena-bot (Telegram; needs ATHENA_TELEGRAM_* in .env), athena-status (status page on :8081).
-# Data lives in ./data (downloads) and the postgres-data volume.
+# athena-bot (Telegram; needs ATHENA_TELEGRAM_* in .env), athena-status (status page on :8081),
+# athena-backup (database backups into ./backups).
+# Data lives in ./data (downloads), the postgres-data volume and ./backups.
 # See docs/athena/operations.md.
 
 x-athena: &athena
@@ -104,6 +105,25 @@ services:
         condition: service_healthy
       athena-worker:
         condition: service_started
+
+  athena-backup:  # nightly pg_dump into ./backups, see docs/athena/operations.md#backups-and-restore
+    image: postgres:17-alpine  # same major version as the database, so pg_dump matches
+    command: ["sh", "/backup/backup.sh", "loop"]
+    environment:
+      PGHOST: postgres
+      PGUSER: athena
+      PGPASSWORD: athena
+      PGDATABASE: athena
+      BACKUP_DIR: /backups
+    volumes:
+      - ./athena/backup:/backup:ro
+      - ./backups:/backups
+    depends_on:
+      postgres:
+        condition: service_healthy
+      athena-worker:
+        condition: service_healthy  # migrations done: the heartbeats table exists
+    restart: unless-stopped
 
 volumes:
   postgres-data:

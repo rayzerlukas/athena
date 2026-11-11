@@ -22,8 +22,9 @@ searches the files attached to that sheet, whatever the sheet is called in its f
 
 import re
 from dataclasses import dataclass, field
+from typing import Any
 
-from sqlalchemy import Select, func, literal_column, or_, select, tuple_
+from sqlalchemy import ColumnElement, Select, func, literal_column, or_, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from athena.db.models import DocumentPage, File, Item, ItemKind, Module, OutlineEntry
@@ -47,6 +48,9 @@ class SearchHit:
     """Title of the deepest outline entry containing the page (see athena.outline)."""
 
 
+AnySelect = Select[*tuple[Any, ...]]
+"""A SELECT with any columns (SQLAlchemy 2.1 types `Select` by its column types)."""
+
 GERMAN = literal_column("'german'::regconfig")
 ENGLISH = literal_column("'english'::regconfig")
 
@@ -69,13 +73,13 @@ _SHEET_REFERENCE = re.compile(
 )
 
 
-def _tsquery(query: str):
+def tsquery(query: str) -> ColumnElement[Any]:
     return func.websearch_to_tsquery(GERMAN, query).op("||")(
         func.websearch_to_tsquery(ENGLISH, query)
     )
 
 
-def _snippet(tsq):
+def _snippet(tsq: ColumnElement[Any]) -> ColumnElement[Any]:
     return func.ts_headline(
         GERMAN,
         DocumentPage.text,
@@ -120,8 +124,11 @@ class _Candidate:
 
 
 def _filtered(
-    stmt: Select, module: str | None, semester: str | None, include_submissions: bool = False
-) -> Select:
+    stmt: AnySelect,
+    module: str | None,
+    semester: str | None,
+    include_submissions: bool = False,
+) -> AnySelect:
     if not include_submissions:  # own uploads are not course material
         stmt = stmt.where(File.path.op("!~*")(SUBMISSION_PATH_SQL))
     if module:
@@ -131,7 +138,7 @@ def _filtered(
     return stmt
 
 
-def _pages_select(*columns) -> Select:
+def _pages_select(*columns: ColumnElement[Any]) -> AnySelect:
     normalized = func.regexp_replace(DocumentPage.text, r"\s+", " ", "g")
     return (
         select(
@@ -153,7 +160,7 @@ def _pages_select(*columns) -> Select:
 
 async def _candidates(
     session: AsyncSession,
-    tsq,
+    tsq: ColumnElement[Any],
     module: str | None,
     semester: str | None,
     file_ids: list[int] | None = None,
@@ -203,7 +210,9 @@ def fold(candidates: list[_Candidate], limit: int, per_file: int) -> list[_Candi
     return chosen[:limit]
 
 
-async def _hits(session: AsyncSession, chosen: list[_Candidate], tsq) -> list[SearchHit]:
+async def _hits(
+    session: AsyncSession, chosen: list[_Candidate], tsq: ColumnElement[Any] | None
+) -> list[SearchHit]:
     """Turn candidates into hits, with snippets computed only for these pages."""
     if not chosen:
         return []
@@ -290,7 +299,7 @@ async def _sheet_search(
     if not file_ids:
         return []
     if rest:
-        tsq = _tsquery(rest)
+        tsq = tsquery(rest)
         found = await _candidates(session, tsq, module, semester, file_ids, include_submissions)
         if found:
             return await _hits(session, fold(found, limit, per_file), tsq)
@@ -330,7 +339,7 @@ async def search(
         )
         if hits:
             return hits
-    tsq = _tsquery(query)
+    tsq = tsquery(query)
     candidates = await _candidates(
         session, tsq, module, semester, include_submissions=include_submissions
     )

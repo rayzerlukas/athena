@@ -21,7 +21,7 @@ from athena.db.models import (
     Module,
     OutlineEntry,
 )
-from athena.search import _tsquery, chapters_of, read_pages, search
+from athena.search import chapters_of, read_pages, search, tsquery
 
 INSTRUCTIONS = """\
 athena holds the user's university course material (KIT): lecture slides, exercise
@@ -145,9 +145,11 @@ class Assignment(BaseModel):
         None, description="Exam date and time; only a date if the time is not known yet"
     )
     due_at: dt.datetime | None = Field(None, description="Submission / registration deadline")
-    overdue: bool = Field(False, description="Deadline has passed (only with include_overdue)")
+    overdue: bool = Field(
+        default=False, description="Deadline has passed (only with include_overdue)"
+    )
     due_source: str | None = Field(
-        None,
+        default=None,
         description="Where the deadline comes from: ilias, text (sheet PDF) or rhythm "
         "(estimated from the semester file)",
     )
@@ -203,7 +205,7 @@ async def _task_results(session: AsyncSession, tasks: list[ExamTask]) -> list[Ex
             last_page=task.last_page,
             solution_file_id=task.solution_file_id,
             solution_pages=[task.solution_first_page, task.solution_last_page]
-            if task.solution_first_page
+            if task.solution_first_page and task.solution_last_page
             else [],
             related=by_task.get(task.id, []),
         )
@@ -415,7 +417,7 @@ def build_server(
                     .where(
                         DocumentPage.file_id == ExamTask.file_id,
                         DocumentPage.page.between(ExamTask.first_page, ExamTask.last_page),
-                        DocumentPage.search.op("@@")(_tsquery(topic.strip())),
+                        DocumentPage.search.op("@@")(tsquery(topic.strip())),
                     )
                     .correlate(ExamTask)
                     .exists()
@@ -584,7 +586,8 @@ def build_server(
                     select(File.item_id, File.id).where(File.item_id.in_(list(items)))
                 )
             ).all():
-                file_ids.setdefault(item_id, []).append(fid)
+                if item_id is not None:  # filtered by the query; narrows the type
+                    file_ids.setdefault(item_id, []).append(fid)
 
         result = [
             Assignment(

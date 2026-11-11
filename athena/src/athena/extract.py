@@ -12,6 +12,7 @@ import re
 import unicodedata
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 from pypdf import PdfReader
 from sqlalchemy import delete, or_, select
@@ -86,7 +87,7 @@ def _bookmarks(reader: PdfReader) -> list[tuple[str, int, int]]:
     """(title, level, 1-based page) of the PDF's bookmarks; empty if unreadable."""
     found: list[tuple[str, int, int]] = []
 
-    def walk(items, level: int) -> None:
+    def walk(items: list[Any], level: int) -> None:
         for item in items:
             if isinstance(item, list):
                 walk(item, level + 1)
@@ -144,9 +145,10 @@ async def extract_pending(
         try:
             pages, bookmarks = await asyncio.to_thread(extract_document, path)
         except Exception as e:  # broken PDFs, missing files, ...
-            file.extraction_error = f"{type(e).__name__}: {e}"[:2000]
+            error = f"{type(e).__name__}: {e}"[:2000]
+            file.extraction_error = error
             file.text_sha256 = file.sha256  # don't retry until the file changes
-            report.failed[file.path] = file.extraction_error
+            report.failed[file.path] = error
             await session.commit()
             continue
 

@@ -38,8 +38,9 @@ Dockerfiles or the interaction between worker, connector and bot.
 uv sync --all-packages
 uv run pytest
 uv run ruff check . && uv run ruff format --check .
+uv run pyright
 ```
-Run all three before committing (the pre-commit hooks do this automatically
+Run all four before committing (the pre-commit hooks do this automatically
 after `uv run pre-commit install`). Test file names must be unique across the repo
 (e.g. `test_apollo_*.py`), since tests use pytest's default import mode.
 

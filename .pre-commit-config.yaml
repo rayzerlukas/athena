@@ -41,6 +41,12 @@ repos:
         language: system
         files: \.md$
         pass_filenames: false
+      - id: pyright                    # type check (config: [tool.pyright] in pyproject.toml)
+        name: pyright
+        entry: uv run pyright
+        language: system
+        types: [python]
+        pass_filenames: false
       - id: check-settings-docs        # every setting in .env.example and configuration.md
         name: check settings docs
         entry: uv run python scripts/check_settings_docs.py

@@ -18,6 +18,7 @@ cp .env.example .env                           # local settings, never committed
 ```bash
 uv run pytest                    # all tests (DB tests skip without ATHENA_TEST_DATABASE_URL)
 uv run ruff check . && uv run ruff format --check .
+uv run pyright                   # type check
 uv run python -m athena --help   # athena CLI
 uv add --package athena <dep>    # add a dependency to one app (commit uv.lock)
 ```

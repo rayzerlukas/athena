@@ -7,10 +7,13 @@ dependencies = []
 
 [dependency-groups]
 dev = [
+    "diff-cover>=11.0.1",
     "httpx>=0.28.1",
     "pre-commit>=4.7.0",
+    "pyright>=1.1.414",
     "pytest>=8.3",
     "pytest-asyncio>=1.4.1.post1",
+    "pytest-cov>=7.1.0",
     "python-dotenv>=1.2.4",
     "ruff>=0.11",
 ]
@@ -34,3 +37,26 @@ testpaths = ["shared/tests", "apollo/tests", "athena/tests", "tests/scripts"]
 addopts = "-rs"
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
+
+[tool.pyright]
+include = ["shared/src", "apollo/src", "athena/src", "scripts"]
+pythonVersion = "3.13"
+venvPath = "."
+venv = ".venv"
+typeCheckingMode = "standard"
+# Strict mode mostly reports untyped third-party code (PFERD, PyYAML, python-telegram-bot);
+# these strict rules catch problems in our own code without that noise.
+reportMissingParameterType = "error"
+reportMissingTypeArgument = "error"
+reportPrivateUsage = "error"
+reportUnnecessaryTypeIgnoreComment = "error"
+
+[tool.coverage.run]
+source = ["shared/src", "apollo/src", "athena/src", "scripts"]
+relative_files = true  # paths in coverage.xml match `git diff`, for diff-cover
+# SQLAlchemy's asyncio layer runs on greenlets; without this, lines after a database
+# call inside `async with` blocks are reported as not covered.
+concurrency = ["greenlet", "thread"]
+
+[tool.coverage.report]
+skip_empty = true

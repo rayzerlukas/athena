@@ -15,6 +15,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from athena import semester as spec
 from athena.db.models import Event, File, Item, ItemKind, Module, Semester, Source
 
+FAR_FUTURE = dt.datetime.max.replace(tzinfo=dt.UTC)
+"""Sort key for sheets without a deadline."""
+
 
 class UnknownModule(LookupError):
     pass
@@ -160,13 +163,12 @@ def next_per_module(sheets: list[OpenSheet]) -> list[OpenSheet]:
     for group in by_module.values():
         with_deadline = [s for s in group if s.due_at is not None]
         pick = (
-            min(with_deadline, key=lambda s: s.due_at)
+            min(with_deadline, key=lambda s: s.due_at or FAR_FUTURE)
             if with_deadline
             else max(group, key=lambda s: s.number or 0)
         )
         chosen.append(replace(pick, more=len(group) - 1))
-    far_future = dt.datetime.max.replace(tzinfo=dt.UTC)
-    return sorted(chosen, key=lambda s: (s.due_at or far_future, s.module))
+    return sorted(chosen, key=lambda s: (s.due_at or FAR_FUTURE, s.module))
 
 
 async def open_overview(
@@ -339,7 +341,7 @@ async def semester_status(session: AsyncSession, semester_id: str) -> list[Modul
                 )
             )
         ).all()
-        scored = [s for s in sheets if s.points is not None and s.max_points]
+        scored = [(s.points, s.max_points) for s in sheets if s.points is not None and s.max_points]
         admission = (m.config or {}).get("admission") or {}
         result.append(
             ModuleStatus(
@@ -348,8 +350,8 @@ async def semester_status(session: AsyncSession, semester_id: str) -> list[Modul
                 ects=m.ects,
                 released=len(sheets),
                 submitted=sum(1 for s in sheets if s.submitted),
-                points=sum((s.points for s in scored), Decimal(0)) if scored else None,
-                max_points=sum((s.max_points for s in scored), Decimal(0)) if scored else None,
+                points=sum((p for p, _ in scored), Decimal(0)) if scored else None,
+                max_points=sum((m for _, m in scored), Decimal(0)) if scored else None,
                 min_points_percent=admission.get("min_points_percent"),
             )
         )

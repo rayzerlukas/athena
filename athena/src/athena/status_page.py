@@ -11,6 +11,7 @@ localhost and reach it through Tailscale (`tailscale serve`, not Funnel) or the 
 
 import datetime as dt
 import re
+from collections.abc import Callable
 from html import escape
 from pathlib import Path
 from urllib.parse import quote
@@ -292,7 +293,7 @@ async def render_page(
 """
 
 
-def _semesters(loader) -> list[SemesterSpec]:
+def _semesters(loader: Callable[[], list[SemesterSpec]]) -> list[SemesterSpec]:
     try:
         return loader()
     except Exception:  # a broken semester file must not take the page down
@@ -304,7 +305,7 @@ def create_status_app(
     sessions: async_sessionmaker[AsyncSession],
     data_dir: Path,
     tz: ZoneInfo,
-    semesters_loader,
+    semesters_loader: Callable[[], list[SemesterSpec]],
     max_age_days: int = 14,
 ) -> Starlette:
     """The ASGI app. `semesters_loader()` returns the semester files (read per request,

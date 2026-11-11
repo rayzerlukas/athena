@@ -36,4 +36,5 @@ class BaseAppSettings(BaseSettings):
         prefix = cls.model_config.get("env_prefix", "")
         extra = os.environ.get(f"{prefix}ENV_FILE")
         files: tuple[Path, ...] = (Path(".env"),) + ((Path(extra),) if extra else ())
-        return cls(_env_file=files)
+        # `_env_file` is a pydantic-settings init argument missing from the synthesized signature
+        return cls(_env_file=files)  # pyright: ignore[reportCallIssue]

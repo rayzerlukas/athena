@@ -95,7 +95,7 @@ def semester(statuses: list[ModuleStatus], semester_label: str) -> str:
         ects = f" · {num(st.ects)} ECTS" if st.ects is not None else ""
         lines.append(f"<b>{escape(st.name)}</b> ({escape(st.module)}){ects}")
         detail = f"   Blätter: {st.submitted}/{st.released} abgegeben"
-        if st.percent is not None:
+        if st.percent is not None and st.points is not None and st.max_points is not None:
             detail += f" · Punkte {num(st.points)}/{num(st.max_points)} ({st.percent:.0f} %)"
             if st.min_points_percent is not None:
                 ok = st.percent >= st.min_points_percent
@@ -150,7 +150,9 @@ def parse_abgabe(args: list[str]) -> tuple[str, int, Decimal | None, Decimal | N
     return module, number, points, max_points
 
 
-def abgabe_confirmation(module_name: str, number: int, points, max_points) -> str:
+def abgabe_confirmation(
+    module_name: str, number: int, points: Decimal | None, max_points: Decimal | None
+) -> str:
     text = f"✅ <b>{escape(module_name)}</b> Blatt {number} als abgegeben markiert"
     if points is not None:
         text += (

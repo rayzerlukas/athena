@@ -66,3 +66,80 @@ jobs:
     uses: ./.github/workflows/_build-image.yml
     with:
       version: ${{ needs.tag.outputs.version }}
+
+  # Opens a pull request in the public olymp app store (rayzerlukas/olymp) that points
+  # olymp-athena at this release. Needs the secret OLYMP_STORE_TOKEN: a fine-grained token
+  # with Contents and Pull requests write access to rayzerlukas/olymp only. Without it,
+  # the job prints the change to make by hand instead of failing.
+  store:
+    needs: [tag, image]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    env:
+      VERSION: ${{ needs.tag.outputs.version }}
+      IMAGE: ghcr.io/${{ github.repository_owner }}/athena
+      STORE_TOKEN: ${{ secrets.OLYMP_STORE_TOKEN }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@v7
+        with:
+          version: "0.11.32"
+
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - id: digest
+        name: Read the image index digest
+        run: |
+          digest=$(docker buildx imagetools inspect "$IMAGE:$VERSION" --format '{{json .Manifest}}' | jq -r .digest)
+          case "$digest" in sha256:*) ;; *) echo "no digest for $IMAGE:$VERSION" >&2; exit 1 ;; esac
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+
+      - name: Print the change (no OLYMP_STORE_TOKEN)
+        if: env.STORE_TOKEN == ''
+        env:
+          DIGEST: ${{ steps.digest.outputs.digest }}
+        run: |
+          {
+            echo "### olymp store: update olymp-athena by hand"
+            echo "Secret \`OLYMP_STORE_TOKEN\` is not set. In \`rayzerlukas/olymp\`, set:"
+            echo '```yaml'
+            echo "# olymp-athena/umbrel-app.yml"
+            echo "version: \"$VERSION\""
+            echo "# olymp-athena/docker-compose.yml (every athena image)"
+            echo "image: $IMAGE:$VERSION@$DIGEST"
+            echo '```'
+            echo "Or run: \`uv run python scripts/update_store.py --store <olymp checkout> --version $VERSION --digest $DIGEST\`"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/checkout@v7
+        if: env.STORE_TOKEN != ''
+        with:
+          repository: rayzerlukas/olymp
+          token: ${{ secrets.OLYMP_STORE_TOKEN }}
+          path: olymp-store
+
+      - name: Open the store pull request
+        if: env.STORE_TOKEN != ''
+        env:
+          DIGEST: ${{ steps.digest.outputs.digest }}
+          GH_TOKEN: ${{ secrets.OLYMP_STORE_TOKEN }}
+        run: |
+          uv run --no-project python scripts/update_store.py --store olymp-store --version "$VERSION" --digest "$DIGEST"
+          cd olymp-store
+          if git diff --quiet; then echo "store already at $VERSION"; exit 0; fi
+          branch="athena-$VERSION"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$branch"
+          git commit -am "feat(olymp-athena): athena $VERSION"
+          git push origin "$branch"
+          gh pr create --repo rayzerlukas/olymp --base main --head "$branch" \
+            --title "feat(olymp-athena): athena $VERSION" \
+            --body "Points olymp-athena at athena $VERSION (\`$IMAGE:$VERSION@$DIGEST\`). Opened by athena's Release workflow."

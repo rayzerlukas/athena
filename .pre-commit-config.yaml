@@ -32,3 +32,18 @@ repos:
     rev: 0.11.32
     hooks:
       - id: uv-lock                    # keeps uv.lock in sync with pyproject files
+
+  - repo: local
+    hooks:
+      - id: check-links                # relative links and anchors in Markdown
+        name: check docs links
+        entry: uv run python scripts/check_links.py
+        language: system
+        files: \.md$
+        pass_filenames: false
+      - id: check-settings-docs        # every setting in .env.example and configuration.md
+        name: check settings docs
+        entry: uv run python scripts/check_settings_docs.py
+        language: system
+        files: (^\.env\.example$|configuration\.md$|config\.py$)
+        pass_filenames: false

@@ -17,6 +17,7 @@ import datetime as dt
 import os
 import sys
 from dataclasses import dataclass
+from typing import Any
 
 import httpx
 
@@ -46,7 +47,7 @@ def select_deletions(
     return [v for v in candidates[keep:] if v.created_at < cutoff]
 
 
-def _parse(raw: dict) -> Version:
+def _parse(raw: dict[str, Any]) -> Version:
     tags = raw.get("metadata", {}).get("container", {}).get("tags", [])
     created = dt.datetime.fromisoformat(raw["created_at"].replace("Z", "+00:00"))
     return Version(id=raw["id"], created_at=created, tags=tuple(tags))
@@ -74,7 +75,7 @@ def list_versions(client: httpx.Client, base: str, package: str) -> list[Version
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser = argparse.ArgumentParser(description=(__doc__ or "").split("\n\n")[0])
     parser.add_argument("--owner", required=True)
     parser.add_argument("--package", action="append", dest="packages")
     parser.add_argument("--keep", type=int, default=10)

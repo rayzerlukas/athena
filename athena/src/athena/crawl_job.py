@@ -3,6 +3,7 @@ sheet deadlines (ILIAS assignments, sheet text, semester-file rhythm)."""
 
 import datetime as dt
 from dataclasses import dataclass, field
+from typing import Any
 from zoneinfo import ZoneInfo
 
 from olymp_shared.logging import get_logger
@@ -145,7 +146,7 @@ async def record_crawl(
     `result` is None when the crawl raised; `error` then names the exception.
     """
     finished_at = dt.datetime.now(dt.UTC)
-    data: dict = {
+    data: dict[str, Any] = {
         "status": result.status if result else "error",
         "started_at": started_at.isoformat(),
         "finished_at": finished_at.isoformat(),

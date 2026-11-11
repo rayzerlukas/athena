@@ -41,6 +41,7 @@ Principles:
 | Check | Status | Config |
 |---|---|---|
 | ruff lint + format | ✅ | `pyproject.toml` (`[tool.ruff]`), `.pre-commit-config.yaml` |
+| pyright | ✅ | `pyproject.toml` (`[tool.pyright]`), `.pre-commit-config.yaml` |
 | `uv lock` up to date | ✅ | `.pre-commit-config.yaml` |
 | no commits on `main`, files ≤ 1 MB, no private keys | ✅ | `.pre-commit-config.yaml` |
 | secret scan (gitleaks) | ✅ | `.pre-commit-config.yaml` |
@@ -55,8 +56,8 @@ Principles:
 | models ↔ migrations in sync | ✅ | missing migrations | `athena/tests/test_athena_migrations.py` | `ci.yml` / `lint-test` |
 | image builds | ✅ | broken Dockerfiles | `<app>/Dockerfile` | `<app>-image.yml` |
 | end-to-end with the real images | ✅ | integration bugs: `docker compose up` of postgres, worker, connector, bot and a fake Telegram API; worker indexes and extracts fixture PDFs; connector auth, search, read, open assignments; bot `/start`, `/offen`, `/abgabe`, `/semester`, foreign chats ignored; bot changes visible to the connector; env file with empty values; bot token never in container logs; sheet deadline read from the sheet text; status page renders fixture data and links search hits to the PDF, is not served by the connector and is published on localhost only | `tests/e2e/` (+ `tests/e2e/fakes/`, `tests/e2e/docker-compose.e2e.yml`) | `e2e.yml` |
-| strict type checking (pyright) | 🔜 | wrong types, unhandled `None` | `pyproject.toml` (`[tool.pyright]`) | `ci.yml` / `types` |
-| diff coverage ≥ 90 % of changed lines | 🔜 | new code without tests | `pyproject.toml` (`[tool.coverage]`) | `ci.yml` / `coverage` |
+| type checking (pyright: standard mode plus missing parameter types, missing type arguments, private usage, unneeded ignores) | ✅ | wrong types, unhandled `None`, wrong arguments | `pyproject.toml` (`[tool.pyright]`) | `ci.yml` / `lint-test` |
+| diff coverage ≥ 90 % of changed lines (diff-cover; unit and DB tests only, E2E does not count) | ✅ | new code without tests | `pyproject.toml` (`[tool.coverage]`) | `ci.yml` / `lint-test` |
 | property-based tests (Hypothesis) | 🔜 | edge cases in parsers and time logic (sheet names, `/abgabe`, schedules, DST) | `<app>/tests/test_<app>_*_properties.py` | `ci.yml` / `lint-test` |
 | golden / contract tests | 🔜 | unnoticed interface changes: recorded anonymised ILIAS pages, MCP tool schemas, bot texts | `<app>/tests/fixtures/`, `<app>/tests/golden/` | `ci.yml` / `lint-test` |
 | upgrade test | 🔜 | broken upgrades: database of the last release → current migrations → checks | `tests/upgrade/` | `ci.yml` / `upgrade` |
@@ -114,7 +115,9 @@ needs running containers, several apps or a previous release goes into `tests/`.
 
 ```bash
 uv run pre-commit run --all-files        # layer ①
+uv run pyright                           # type check
 uv run pytest                            # unit/DB tests (needs ATHENA_TEST_DATABASE_URL)
+uv run pytest --cov --cov-report=xml && uv run diff-cover coverage.xml --compare-branch=origin/main --fail-under=90
 uv run python scripts/check_settings_docs.py  # settings ↔ .env.example ↔ docs
 uv run python scripts/check_links.py     # Markdown links and anchors
 uv run pytest tests/e2e                  # end-to-end (needs Docker; builds the images)
@@ -131,7 +134,10 @@ Ordered by value; each item is independent.
    showed database decimals as `18.00/20.00` and `6.0 ECTS`.
 2. ✅ Configuration and docs checks. On their first run they found two settings missing
    in `.env.example` (`ATHENA_MCP_MAX_PAGES`, `ATHENA_TELEGRAM_API_URL`).
-3. Strict type checking and diff coverage
+3. ✅ Type checking and diff coverage. pyright found no runtime bugs, but `Weekday.index`
+   shadowed `str.index`; setting up coverage showed that SQLAlchemy's greenlets hid covered
+   lines (fixed with `concurrency = greenlet`). Full strict mode is left out: it mostly
+   reports untyped third-party libraries (PFERD, PyYAML, python-telegram-bot).
 4. Property-based tests for parsers and time logic
 5. Security workflow (dependency audit, Semgrep, Trivy)
 6. Upgrade test (once the first release exists)

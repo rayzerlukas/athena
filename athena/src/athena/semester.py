@@ -29,7 +29,7 @@ class Weekday(StrEnum):
     SUN = "sun"
 
     @property
-    def index(self) -> int:
+    def number(self) -> int:
         """0 = Monday, like `date.weekday()`."""
         return list(Weekday).index(self)
 
@@ -217,7 +217,7 @@ def planned_sessions(semester: Semester, slots: list[Slot], tz: ZoneInfo) -> lis
     """
     by_weekday: dict[int, list[Slot]] = {}
     for slot in slots:
-        by_weekday.setdefault(slot.weekday.index, []).append(slot)
+        by_weekday.setdefault(slot.weekday.number, []).append(slot)
 
     sessions: list[tuple[dt.datetime, dt.datetime, str | None]] = []
     day = semester.start
@@ -249,7 +249,7 @@ def sheet_due(
     """Deadline for a sheet released on `released_on` (rhythm rules)."""
     day = released_on + dt.timedelta(weeks=rules.due_weeks_after)
     if rules.due_weekday is not None:
-        day += dt.timedelta(days=(rules.due_weekday.index - day.weekday()) % 7)
+        day += dt.timedelta(days=(rules.due_weekday.number - day.weekday()) % 7)
     if rules.move_due_out_of_breaks and semester is not None:
         for _ in range(52):  # a break never lasts a year; guards against odd files
             if not semester.is_lecture_free(day):
@@ -277,7 +277,7 @@ def sheet_schedule(semester: Semester, module: Module, tz: ZoneInfo) -> list[Pla
     if rules.release_weekday is None:
         return []
     day = rules.first_release or semester.start
-    day += dt.timedelta(days=(rules.release_weekday.index - day.weekday()) % 7)
+    day += dt.timedelta(days=(rules.release_weekday.number - day.weekday()) % 7)
     last = min(semester.end, rules.last_release or semester.end)
     sheets: list[PlannedSheet] = []
     while day <= last:

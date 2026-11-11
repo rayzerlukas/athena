@@ -6,6 +6,7 @@ configured. Uses long polling, so no public endpoint is needed.
 """
 
 import datetime as dt
+from typing import Any
 from zoneinfo import ZoneInfo
 
 from olymp_shared.logging import get_logger
@@ -25,6 +26,9 @@ from athena.assignments import (
 from athena.config import Settings
 from athena.db.session import create_engine, create_sessionmaker
 from athena.semester import load_semesters
+
+App = Application[Any, Any, Any, Any, Any, Any]
+"""The bot application (python-telegram-bot's defaults; its type parameters add nothing here)."""
 
 log = get_logger("athena.bot")
 
@@ -94,18 +98,18 @@ def _now() -> dt.datetime:
     return dt.datetime.now(dt.UTC)
 
 
-def build_application(settings: Settings) -> Application:
+def build_application(settings: Settings) -> App:
     if settings.telegram_bot_token is None:
         raise ValueError("ATHENA_TELEGRAM_BOT_TOKEN is not set")
 
-    async def post_init(app: Application) -> None:
+    async def post_init(app: App) -> None:
         engine = create_engine(settings.database_url)
         app.bot_data["engine"] = engine
         app.bot_data["sessions"] = create_sessionmaker(engine)
         if settings.telegram_chat_id is not None:
             await app.bot.set_my_commands(COMMANDS)  # command menu in the Telegram app
 
-    async def post_shutdown(app: Application) -> None:
+    async def post_shutdown(app: App) -> None:
         if engine := app.bot_data.get("engine"):
             await engine.dispose()
 
@@ -137,7 +141,8 @@ def build_application(settings: Settings) -> Application:
         log.warning("ATHENA_TELEGRAM_CHAT_ID not set: bot only replies with the chat id")
         return app
 
-    owner = filters.Chat(chat_id=settings.telegram_chat_id)
+    owner_chat: int = settings.telegram_chat_id
+    owner = filters.Chat(chat_id=owner_chat)
 
     def sessions(context: ContextTypes.DEFAULT_TYPE) -> async_sessionmaker[AsyncSession]:
         return context.application.bot_data["sessions"]
@@ -157,9 +162,7 @@ def build_application(settings: Settings) -> Application:
 
     async def daily(context: ContextTypes.DEFAULT_TYPE) -> None:
         message = await offen_text(settings, sessions(context), _now())
-        await context.bot.send_message(
-            settings.telegram_chat_id, message, parse_mode=ParseMode.HTML
-        )
+        await context.bot.send_message(owner_chat, message, parse_mode=ParseMode.HTML)
 
     async def on_error(update: object, context: ContextTypes.DEFAULT_TYPE) -> None:
         log.error("bot handler failed", error=repr(context.error))

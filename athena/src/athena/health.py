@@ -39,6 +39,15 @@ NO_CRAWL = (
     "Details in den Logs (athena-worker)."
 )
 HEALTH_RECOVERED = "✅ <b>athena</b>: Worker und Crawl laufen wieder."
+BACKUP_FAILED = (
+    "⚠️ <b>athena</b>: Datenbank-Backup fehlgeschlagen ({error}). "
+    "Details: docker compose logs athena-backup"
+)
+BACKUP_MISSING = "⚠️ <b>athena</b>: Letztes erfolgreiches Datenbank-Backup ist {age} alt."
+BACKUP_RECOVERED = "✅ <b>athena</b>: Datenbank-Backups laufen wieder."
+
+BACKUP_MAX_AGE = dt.timedelta(hours=26)
+"""Backups run daily; older than this means at least one was missed."""
 
 
 @dataclass(frozen=True)
@@ -116,7 +125,7 @@ def problem(
         return Problem("worker_down", WORKER_DOWN.format(age=age))
     if crawl_interval_minutes <= 0:
         return None
-    candidates = [t for t in (last_crawl, _parse(worker.data.get("started_at"))) if t]
+    candidates = [t for t in (last_crawl, parse_time(worker.data.get("started_at"))) if t]
     if not candidates:
         return None
     since = max(candidates)
@@ -126,17 +135,36 @@ def problem(
     return None
 
 
-def watch_alert(previous: Problem | None, current: Problem | None) -> str | None:
-    """Message for a change of the health problem; like `notify.crawl_alert`, only
+def backup_problem(now: dt.datetime, backup: Beat | None) -> Problem | None:
+    """What is wrong with the database backups (see athena/backup/backup.sh), or None.
+
+    Without any backup record the backup service is not deployed (e.g. development);
+    that is not reported.
+    """
+    if backup is None:
+        return None
+    if backup.data.get("ok") is False:
+        error = str(backup.data.get("error") or "unbekannter Fehler")[:200]
+        return Problem("backup_failed", BACKUP_FAILED.format(error=error))
+    last = parse_time(backup.data.get("last_success")) or backup.at
+    if now - last > BACKUP_MAX_AGE:
+        return Problem("backup_missing", BACKUP_MISSING.format(age=fmt_age(now - last)))
+    return None
+
+
+def watch_alert(
+    previous: Problem | None, current: Problem | None, recovered: str = HEALTH_RECOVERED
+) -> str | None:
+    """Message for a change of a health problem; like `notify.crawl_alert`, only
     changes are reported and the first check after start reports problems only."""
     if (previous and previous.kind) == (current and current.kind):
         return None
     if current is not None:
         return current.text
-    return HEALTH_RECOVERED
+    return recovered
 
 
-def _parse(value: object) -> dt.datetime | None:
+def parse_time(value: object) -> dt.datetime | None:
     if not isinstance(value, str):
         return None
     try:

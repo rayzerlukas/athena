@@ -330,3 +330,72 @@ async def test_bot_heartbeat_job(sessions, tmp_path):
 
     # a database outage is logged, not raised
     await beat_job(SimpleNamespace(application=SimpleNamespace(bot_data={"sessions": broken})))
+
+
+# --- backups -----------------------------------------------------------------------
+
+
+def backup(ok: bool = True, hours_since_success: float = 2, **data) -> Beat:
+    last = (NOW - dt.timedelta(hours=hours_since_success)).isoformat()
+    return Beat(NOW, {"ok": ok, "last_success": last, "file": "athena-2026-11-11.dump"} | data)
+
+
+def test_backup_problem():
+    assert health.backup_problem(NOW, None) is None  # backup service not deployed
+    assert health.backup_problem(NOW, backup()) is None
+    failed = health.backup_problem(NOW, backup(ok=False, error="connection refused"))
+    assert failed and failed.kind == "backup_failed" and "connection refused" in failed.text
+    missing = health.backup_problem(NOW, backup(hours_since_success=30))
+    assert missing and missing.kind == "backup_missing" and "30 h" in missing.text
+    # never succeeded, first attempt failed
+    never = health.backup_problem(NOW, Beat(NOW, {"ok": False, "last_success": None}))
+    assert never and never.kind == "backup_failed"
+
+
+def test_render_backup():
+    html = render_processes({"backup": backup()}, NOW, TZ)
+    assert (
+        "Backup: <span class='ok'>ok</span> (letztes Mi 11.11. 10:00, athena-2026-11-11.dump)"
+        in html
+    )
+    html = render_processes({"backup": backup(ok=False, error="<boom>")}, NOW, TZ)
+    assert "Backup: <span class='warn'>fehlgeschlagen</span> (&lt;boom&gt;)" in html
+    html = render_processes({"backup": backup(hours_since_success=50)}, NOW, TZ)
+    assert "Backup: <span class='warn'>überfällig</span> (letztes Mo 09.11. 10:00)" in html
+    html = render_processes({"backup": Beat(NOW, {"ok": False, "error": "x"})}, NOW, TZ)
+    assert "fehlgeschlagen" in html
+    assert "Backup: <span class='muted'>nicht eingerichtet</span>" in render_processes({}, NOW, TZ)
+
+
+async def test_bot_watch_reports_backup_problems_separately(sessions, tmp_path):
+    settings = Settings(
+        _env_file=None,
+        telegram_bot_token="123456:TEST",
+        telegram_chat_id=42,
+        semesters_dir=tmp_path,
+        crawl_interval_minutes=0,
+    )
+    app = build_application(settings)
+    watch = next(j for j in app.job_queue.jobs() if j.name == "watch").callback
+    sent: list[str] = []
+
+    async def send_message(chat_id, text, **_):
+        sent.append(text)
+
+    context = SimpleNamespace(
+        application=SimpleNamespace(bot_data={"sessions": sessions}),
+        bot_data={},
+        bot=SimpleNamespace(send_message=send_message),
+    )
+    real_now = dt.datetime.now(dt.UTC)
+    async with sessions() as session:
+        await health.beat(session, "worker", {"started_at": real_now.isoformat()})
+        await health.beat(session, "backup", {"ok": False, "error": "disk full"})
+    await watch(context)
+    await watch(context)
+    assert len(sent) == 1 and "disk full" in sent[0]  # worker fine, backup reported once
+
+    async with sessions() as session:
+        await health.beat(session, "backup", {"ok": True, "last_success": real_now.isoformat()})
+    await watch(context)
+    assert sent[1] == health.BACKUP_RECOVERED

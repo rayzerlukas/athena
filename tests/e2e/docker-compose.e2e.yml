@@ -57,6 +57,11 @@ services:
       fake-telegram:
         condition: service_healthy
 
+  athena-backup:
+    volumes: !override
+      - ./athena/backup:/backup:ro
+      - ${E2E_WORKDIR:?set E2E_WORKDIR}/backups:/backups
+
   fake-telegram:
     image: ${ATHENA_IMAGE:-olymp-athena:local}
     command: ["python", "/fakes/fake_telegram.py"]

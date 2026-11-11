@@ -18,6 +18,7 @@ build/
 
 # Data never lives in git (PDFs, databases, crawler output)
 data/
+backups/
 *.pdf
 *.sqlite
 *.db

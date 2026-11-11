@@ -17,6 +17,7 @@ def test_services_are_running(stack):
     entries = [json.loads(line) for line in ps.splitlines() if line.strip()]
     states = {e["Service"]: e["State"] for e in entries}
     services = ["postgres", "athena-worker", "athena-mcp", "athena-status", "athena-bot"]
+    services += ["athena-backup"]
     for service in [*services, "fake-telegram"]:
         assert states.get(service) == "running", states
     # heartbeat-based health checks (athena health worker / bot)
@@ -143,3 +144,26 @@ def test_status_page_shows_processes(indexed):
     page = httpx.get(STATUS_URL + "/").text
     assert "Worker: <span class='ok'>läuft</span>" in page
     assert "Telegram-Bot: <span class='ok'>läuft</span>" in page
+
+
+def test_backup_and_restore(indexed):
+    """A backup taken now restores into an empty database with the same data."""
+    env = indexed["env"]
+
+    def backup_sh(*args: str, extra_env: dict[str, str] | None = None) -> str:
+        flags = [f"-e{k}={v}" for k, v in (extra_env or {}).items()]
+        return compose("exec", "-T", *flags, "athena-backup", *args, env=env).stdout
+
+    backup_sh("sh", "/backup/backup.sh", "once")
+    (dump,) = [f for f in backup_sh("ls", "/backups").split() if f.endswith(".dump")]
+    count = "SELECT count(*) FROM files"
+    original = backup_sh("psql", "-tAc", count).strip()
+    assert int(original) >= 2
+
+    backup_sh("createdb", "athena_restore", extra_env={"PGDATABASE": "postgres"})
+    backup_sh("pg_restore", "--no-owner", "--dbname=athena_restore", f"/backups/{dump}")
+    restored = backup_sh("psql", "-tAc", count, extra_env={"PGDATABASE": "athena_restore"})
+    assert restored.strip() == original
+
+    page = httpx.get(STATUS_URL + "/").text
+    assert "Backup: <span class='ok'>ok</span>" in page

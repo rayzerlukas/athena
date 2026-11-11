@@ -21,6 +21,7 @@ Services (`docker-compose.yml`):
 | `athena-mcp` | `athena mcp`: connector on `127.0.0.1:8080` |
 | `athena-status` | `athena status`: status page on `127.0.0.1:8081` ([status-page.md](status-page.md)) |
 | `athena-bot` | `athena bot`: Telegram bot ([telegram.md](telegram.md)) |
+| `athena-backup` | daily database backup into `./backups` ([below](#backups-and-restore)) |
 
 Semester files are mounted from `athena/semesters/`, downloads go to `./data`. `.env` is
 optional for Compose (missing values use the defaults). Images are tagged
@@ -89,6 +90,40 @@ On top of that:
 - with `ATHENA_HEALTHCHECK_URL` set (e.g. a healthchecks.io ping URL), the worker
   requests it after every successful crawl, so an outside service notices when the
   whole server is down.
+
+## Backups and restore
+
+The database holds what a crawl can't recreate: submitted sheets, points, deadline
+sources and the event log. Downloads (`./data`) can be crawled again.
+
+The `athena-backup` service (image `postgres:17-alpine`, script
+`athena/backup/backup.sh`) runs `pg_dump` when it starts and then every 24 hours:
+
+- files: `./backups/athena-YYYY-MM-DD.dump` (custom format; a second backup on the
+  same day replaces that day's file), owned by root;
+- kept: every backup of the last 7 days and the Sunday backups of the last 5 weeks;
+- each run is recorded as the `backup` heartbeat: the status page shows it, and the bot
+  alerts when a backup fails or the last successful one is older than 26 hours
+  ([telegram.md](telegram.md#problem-alerts)).
+
+Backup by hand: `docker compose exec athena-backup sh /backup/backup.sh once`.
+
+**Copy `./backups` off the server** (Umbrel backup, external disk, another machine): a
+backup on the same disk doesn't survive a broken disk.
+
+### Restore
+
+```bash
+docker compose stop athena-worker athena-bot athena-mcp athena-status
+docker compose exec athena-backup sh -c \
+  'pg_restore --clean --if-exists --no-owner --dbname=athena /backups/athena-2026-11-10.dump'
+docker compose start athena-worker athena-bot athena-mcp athena-status
+```
+
+`--clean` replaces the current contents. To look at a backup without touching the live
+database, restore into a new one (`createdb athena_restore`, then
+`--dbname=athena_restore`). The E2E tests restore a fresh backup into an empty database
+and compare it with the original.
 
 ## Logs
 

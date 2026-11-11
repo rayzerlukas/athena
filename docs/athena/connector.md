@@ -85,8 +85,8 @@ tailscale funnel --bg 8080
 ```
 
 The connector is then available at `https://<machine>.<tailnet>.ts.net/mcp`. Check with
-`curl https://<machine>.<tailnet>.ts.net/health`. The exact steps on the Umbrel follow
-when the device is set up.
+`curl https://<machine>.<tailnet>.ts.net/health`. The full server setup is in
+[deployment.md](deployment.md).
 
 Only port 8080 goes behind Funnel. The [status page](status-page.md) on port 8081 has no
 authentication and stays in your tailnet (`tailscale serve`, never `tailscale funnel`).

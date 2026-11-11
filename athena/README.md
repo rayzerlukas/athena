@@ -30,6 +30,7 @@ Then follow the first-start checklist in [docs/athena/operations.md](../docs/ath
 | Topic | Document |
 |---|---|
 | Running, CLI, troubleshooting | [operations.md](../docs/athena/operations.md) |
+| Server deployment, update, rollback | [deployment.md](../docs/athena/deployment.md) |
 | Settings (`ATHENA_*`) | [configuration.md](../docs/athena/configuration.md) |
 | Semester YAML reference | [semester-files.md](../docs/athena/semester-files.md) |
 | ILIAS crawler and sheet detection | [ilias-crawler.md](../docs/athena/ilias-crawler.md) |

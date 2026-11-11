@@ -65,6 +65,16 @@ Secrets are marked 🔒. Never commit them; keep a copy in a password manager.
 | `ATHENA_TELEGRAM_DAILY_TIME` | `07:30` | Local time (`ATHENA_TIMEZONE`) of the daily `/offen` message |
 | `ATHENA_TELEGRAM_API_URL` | `https://api.telegram.org` | Bot API server; only changed for tests (fake Telegram) or a self-hosted Bot API server |
 
+## Docker Compose
+
+Read by Compose (from `.env` next to the compose files), not by athena itself.
+
+| Variable | Default | Description |
+|---|---|---|
+| `COMPOSE_FILE` | `docker-compose.yml` | On the server: `docker-compose.yml:docker-compose.prod.yml` ([deployment.md](deployment.md)) |
+| `ATHENA_VERSION` | – | Server: released image version (`X.Y.Z`); set by `scripts/deploy-athena.sh` |
+| `ATHENA_IMAGE` | `olymp-athena:local` | Local stack and E2E tests: image to run instead of building |
+
 ## Tests only
 
 | Variable | Description |

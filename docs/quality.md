@@ -83,7 +83,9 @@ Failures create a GitHub issue and a Telegram message.
 |---|---|---|
 | container health checks (`/health`; heartbeats of worker and bot via `athena health`) | ✅ | `docker-compose.yml`, `athena/src/athena/health.py` |
 | alerts when the worker hangs or crawls stop finishing; optional outside ping (`ATHENA_HEALTHCHECK_URL`) | ✅ | `athena/src/athena/health.py`, `telegram_bot.py` |
-| post-deploy smoke tests, rollback to the previous image on failure | 🔜 | deployment tooling (with the server setup) |
+| deploy script: backup before the update, release tag, pinned image version, rollback by deploying the previous version | ✅ | `scripts/deploy-athena.sh`, `tests/scripts/test_scripts_deploy.py` |
+| server configuration: release images only, localhost ports, restart policies, health checks, backups | ✅ | `docker-compose.prod.yml`, `tests/scripts/test_scripts_compose.py` |
+| post-deploy smoke tests, automatic rollback on failure | 🔜 | `scripts/deploy-athena.sh` |
 | crawl failure alerts | ✅ | `athena/src/athena/notify.py` |
 | daily database backups with rotation; alert when a backup fails or is overdue | ✅ | `athena/backup/backup.sh`, `athena/src/athena/health.py`, `tests/scripts/test_scripts_backup.py` |
 

@@ -29,6 +29,8 @@ def test_rotation_keeps_a_week_and_sundays_for_five_weeks(tmp_path):
         "2026-10-07",  # 35 days, Wednesday: deleted
         "2026-10-11",  # Sunday, 31 days: kept
         "2026-10-04",  # Sunday, 38 days: deleted
+        "2026-11-02-pre-0.2.0",  # labelled, 9 days, Monday: deleted like the others
+        "2026-11-10-pre-0.3.0",  # labelled, 1 day: kept
     ]
     for day in days:
         (tmp_path / f"athena-{day}.dump").write_bytes(b"x")
@@ -41,6 +43,7 @@ def test_rotation_keeps_a_week_and_sundays_for_five_weeks(tmp_path):
         "athena-2026-10-11.dump",
         "athena-2026-11-01.dump",
         "athena-2026-11-04.dump",
+        "athena-2026-11-10-pre-0.3.0.dump",
         "athena-2026-11-11.dump",
         "athena-broken.dump",
         "notes.txt",

@@ -46,6 +46,11 @@ def test_prod_uses_the_released_image_and_never_builds():
             assert port["host_ip"] == "127.0.0.1", (name, port)
     assert "healthcheck" in services["athena-worker"]
     assert "athena-backup" in services
+    # modules live in the database (#72): no semester files to mount or point to
+    for name in ATHENA:
+        assert "ATHENA_SEMESTERS_DIR" not in services[name].get("environment", {}), name
+        targets = [v["target"] for v in services[name].get("volumes", [])]
+        assert targets == ["/data/files"], (name, targets)
 
 
 def test_prod_requires_a_version():

@@ -18,8 +18,6 @@ FROM python:3.13-slim
 ARG APP_VERSION=dev
 RUN useradd --create-home --uid 1000 app
 COPY --from=builder /app/.venv /app/.venv
-# Default semester definitions; mount a directory over /config/semesters to override.
-COPY semesters /config/semesters
 # Backup script, versioned with the app: the Umbrel app (olymp store) copies it out and runs
 # it in a postgres container; docker-compose.yml mounts ./backup instead.
 COPY backup/backup.sh /opt/athena/backup/backup.sh

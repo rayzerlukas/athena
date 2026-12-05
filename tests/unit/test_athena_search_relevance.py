@@ -5,15 +5,13 @@ situation: pages are inserted directly, so long documents cost nothing.
 """
 
 import hashlib
-from zoneinfo import ZoneInfo
 
 import pytest
 from sqlalchemy import select
 
 from athena.db.models import DocumentPage, File, Item, ItemKind, Module, Source
+from athena.modules import add_module
 from athena.search import fold, score, search, sheet_reference
-from athena.semester import Semester
-from athena.sync import sync_semesters
 
 FORK_PAPER = (
     "The fork() system call: fork duplicates the process. Fork is no longer simple; "
@@ -28,23 +26,12 @@ SCHEDULING = "Process scheduling: round robin, priorities and the process schedu
 
 
 async def corpus(session) -> None:
-    sem = Semester.model_validate(
-        {
-            "id": "ws25",
-            "label": "WS25/26",
-            "start": "2025-10-13",
-            "end": "2025-10-14",
-            "modules": [
-                {"id": "os", "name": "Betriebssysteme"},
-                {"id": "dt", "name": "Digitaltechnik"},
-            ],
-        }
-    )
-    await sync_semesters(session, [sem], ZoneInfo("Europe/Berlin"))
+    await add_module(session, "os", [1], "Betriebssysteme")
+    await add_module(session, "dt", [2], "Digitaltechnik")
     modules = {m.key: m for m in (await session.scalars(select(Module))).all()}
 
     async def add(path: str, pages: dict[int, str], page_count: int, sheet: int | None = None):
-        module = modules[path.split("/")[1]]
+        module = modules[path.split("/")[0]]
         content = "\n".join(pages.values())
         item_id = None
         if sheet is not None:
@@ -77,52 +64,52 @@ async def corpus(session) -> None:
 
     # fork: a paper in "Related Work" that says "fork" on every page, and the lecture.
     await add(
-        "ws25/os/Material/Related Work/A fork() in the road.pdf",
+        "os/Material/Related Work/A fork() in the road.pdf",
         {p: f"Section {p}. {FORK_PAPER}" for p in range(1, 13)},
         12,
     )
     await add(
-        "ws25/os/Vorlesung/02_Process.pdf",
+        "os/Vorlesung/02_Process.pdf",
         {1: "Processes", 14: "Creating processes: fork() creates a child process."},
         30,
     )
     await add(
-        "ws25/os/Vorlesung/Code/02_5_fork.c",
+        "os/Vorlesung/Code/02_5_fork.c",
         {1: "#include <unistd.h>\nint main(void) { pid_t pid = fork(); return 0; }"},
         1,
     )
     # page table: the Intel SDM (1,772 pages) talks about page tables a lot.
     await add(
-        "ws25/os/Material/Intel SDM.pdf",
+        "os/Material/Intel SDM.pdf",
         {p: f"4.{p} Paging. {PAGING} {PAGING}" for p in range(2900, 2910)},
         1772,
     )
     await add(
-        "ws25/os/Vorlesung/04_Paging.pdf",
+        "os/Vorlesung/04_Paging.pdf",
         {7: "Page table: maps virtual to physical addresses. Multi-level page table."},
         40,
     )
     # process scheduling: the same deck twice.
     for name in ("03_Scheduling.pdf", "03_1_Scheduling.pdf"):
-        await add(f"ws25/os/Vorlesung/{name}", {5: SCHEDULING, 6: name}, 20)
+        await add(f"os/Vorlesung/{name}", {5: SCHEDULING, 6: name}, 20)
     # Prozesse: one slide with four animation steps.
     steps = ["Prozesse", "Prozesse: Zustände", "Prozesse: Zustände, Übergänge", "Prozesse: alles"]
     await add(
-        "ws25/os/Vorlesung/02_Prozesse.pdf",
+        "os/Vorlesung/02_Prozesse.pdf",
         {5 + i: step for i, step in enumerate(steps)} | {20: "Threads und Prozesse"},
         30,
     )
     # KV-Diagramm: one sheet in two folders.
     for folder in ("Übungsblätter", "Übungsblatt 07"):
         await add(
-            f"ws25/dt/Übung/{folder}/blatt07.pdf",
+            f"dt/Übung/{folder}/blatt07.pdf",
             {1: "Aufgabe 1: Vereinfachen Sie mit einem KV-Diagramm."},
             2,
             sheet=7,
         )
     # Übungsblatt 2: the OS sheet is called "Assignment 2".
     await add(
-        "ws25/os/Assignments/Assignment 2/Assignment 2.pdf",
+        "os/Assignments/Assignment 2/Assignment 2.pdf",
         {1: "Assignment 2: Implement the fork system call in OS/161.", 2: "Submission rules"},
         2,
         sheet=2,
@@ -139,8 +126,8 @@ async def indexed(session):
 async def test_fork_finds_the_lecture_before_the_paper(indexed):
     hits = await search(indexed, "fork", limit=5)
     paths = [h.path for h in hits]
-    assert "ws25/os/Vorlesung/02_Process.pdf" in paths
-    assert "ws25/os/Vorlesung/Code/02_5_fork.c" in paths
+    assert "os/Vorlesung/02_Process.pdf" in paths
+    assert "os/Vorlesung/Code/02_5_fork.c" in paths
     paper = [h for h in hits if "Related Work" in h.path]
     assert len(paper) <= 2
     assert not hits[0].path.endswith("A fork() in the road.pdf")
@@ -148,7 +135,7 @@ async def test_fork_finds_the_lecture_before_the_paper(indexed):
 
 async def test_page_table_prefers_slides_over_long_manuals(indexed):
     hits = await search(indexed, "page table")
-    assert hits[0].path == "ws25/os/Vorlesung/04_Paging.pdf"
+    assert hits[0].path == "os/Vorlesung/04_Paging.pdf"
     manual = [h for h in hits if h.path.endswith("Intel SDM.pdf")]
     assert len(manual) <= 2  # the remaining pages are folded into its hits
     assert sum(len(h.other_pages) for h in manual) + len(manual) == 10
@@ -163,8 +150,8 @@ async def test_identical_slide_decks_appear_once(indexed):
 async def test_animation_steps_are_one_hit(indexed):
     hits = await search(indexed, "Prozesse", module="os")
     assert [(h.path, h.page) for h in hits][:2] == [
-        ("ws25/os/Vorlesung/02_Prozesse.pdf", 5),
-        ("ws25/os/Vorlesung/02_Prozesse.pdf", 20),
+        ("os/Vorlesung/02_Prozesse.pdf", 5),
+        ("os/Vorlesung/02_Prozesse.pdf", 20),
     ]
     assert hits[0].other_pages == (6, 7, 8)
     assert len(hits) == 2
@@ -180,15 +167,13 @@ async def test_same_file_in_two_folders_appears_once(indexed):
 )
 async def test_sheet_number_finds_the_sheet_whatever_its_name(indexed, query):
     hits = await search(indexed, query, module="os")
-    assert [(h.path, h.page) for h in hits] == [
-        ("ws25/os/Assignments/Assignment 2/Assignment 2.pdf", 1)
-    ]
+    assert [(h.path, h.page) for h in hits] == [("os/Assignments/Assignment 2/Assignment 2.pdf", 1)]
     assert hits[0].snippet.startswith("Assignment 2: Implement")
 
 
 async def test_sheet_number_with_terms_searches_inside_the_sheet(indexed):
     (hit,) = await search(indexed, "Blatt 2 Submission", module="os")
-    assert (hit.path, hit.page) == ("ws25/os/Assignments/Assignment 2/Assignment 2.pdf", 2)
+    assert (hit.path, hit.page) == ("os/Assignments/Assignment 2/Assignment 2.pdf", 2)
     assert "**Submission**" in hit.snippet
     # Terms not on the sheet: the sheet itself is still the answer.
     (hit,) = await search(indexed, "Blatt 2 Deadlock", module="os")
@@ -217,15 +202,15 @@ def test_sheet_reference(query, expected):
 
 
 def test_score_saturates_and_ranks_down_long_documents_and_background_folders():
-    plain = score(1.0, "ws25/os/VL/01.pdf", 40)
+    plain = score(1.0, "os/VL/01.pdf", 40)
     assert plain == pytest.approx(2 / 3)
-    assert score(1.0, "ws25/os/VL/01.pdf", None) == plain
+    assert score(1.0, "os/VL/01.pdf", None) == plain
     assert score(0.1, "x/a.pdf", 1) < score(0.2, "x/a.pdf", 1) < score(2.0, "x/a.pdf", 1) < 1
     assert score(20.0, "x/a.pdf", 1) / score(2.0, "x/a.pdf", 1) < 1.25  # saturation
-    assert score(1.0, "ws25/os/Material/manual.pdf", 1772) < 0.15 * plain
-    assert score(1.0, "ws25/os/Related Work/paper.pdf", 10) == pytest.approx(0.3 * plain)
-    assert score(1.0, "ws25/os/Literatur/buch.pdf", 10) == pytest.approx(0.3 * plain)
-    assert score(1.0, "ws25/os/Related Work.pdf", 10) == plain  # only folders count
+    assert score(1.0, "os/Material/manual.pdf", 1772) < 0.15 * plain
+    assert score(1.0, "os/Related Work/paper.pdf", 10) == pytest.approx(0.3 * plain)
+    assert score(1.0, "os/Literatur/buch.pdf", 10) == pytest.approx(0.3 * plain)
+    assert score(1.0, "os/Related Work.pdf", 10) == plain  # only folders count
 
 
 def test_fold_without_candidates():

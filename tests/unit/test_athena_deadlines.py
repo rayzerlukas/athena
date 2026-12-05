@@ -16,8 +16,6 @@ from athena.ilias.exercises import (
     read_exercise_deadlines,
 )
 from athena.indexer import index_files
-from athena.semester import Semester
-from athena.sync import sync_semesters
 
 TZ = ZoneInfo("Europe/Berlin")
 REF = dt.date(2026, 11, 9)
@@ -165,38 +163,26 @@ def write_run(root, crawler, run, pages):
 
 
 def test_read_exercise_deadlines_uses_newest_run_and_cleans_up(tmp_path):
-    old = write_run(tmp_path, "ws26-os", "2026-11-01_10-00-00", [("x?ass_id=1", LIST_PAGE)])
+    old = write_run(tmp_path, "os", "2026-11-01_10-00-00", [("x?ass_id=1", LIST_PAGE)])
     new = write_run(
         tmp_path,
-        "ws26-os",
+        "os",
         "2026-11-09_10-00-00",
         [("https://ilias/goto.php?ref_id=5", LIST_PAGE), ("x?ref_id=5&ass_id=1", LIST_PAGE)],
     )
     found = read_exercise_deadlines(tmp_path, TZ, REF)
     # only the ass_id page is read; duplicates by title collapse
     assert [(d.crawler, d.title) for d in found] == [
-        ("ws26-os", "Übungsblatt 3"),
-        ("ws26-os", "Übungsblatt 4"),
+        ("os", "Übungsblatt 3"),
+        ("os", "Übungsblatt 4"),
     ]
     assert not old.exists() and new.exists()
     assert read_exercise_deadlines(tmp_path / "missing", TZ, REF) == []
 
 
-def semester() -> Semester:
-    return Semester.model_validate(
-        {
-            "id": "ws26",
-            "label": "WS26/27",
-            "start": "2026-10-19",
-            "end": "2027-02-12",
-            "modules": [{"id": "os", "name": "Betriebssysteme"}],
-        }
-    )
-
-
-async def test_deadlines_only_from_ilias(session, tmp_path, pdf):
-    await sync_semesters(session, [semester()], TZ)
-    os_dir = tmp_path / "ws26" / "os"
+async def test_deadlines_only_from_ilias(session, tmp_path, pdf, add_modules):
+    await add_modules(session, {"os": "Betriebssysteme"})
+    os_dir = tmp_path / "os"
     os_dir.mkdir(parents=True)
     # the sheet text announces a deadline; athena no longer reads it (#73)
     (os_dir / "Blatt01.pdf").write_bytes(pdf(["Übungsblatt 1\nAbgabe bis 28.10.2026, 12:00 Uhr"]))
@@ -205,14 +191,14 @@ async def test_deadlines_only_from_ilias(session, tmp_path, pdf):
     await extract_pending(session, tmp_path)
 
     ilias = [
-        ExerciseDeadline("ws26-os", "Übungsblatt 3", at(2026, 11, 12, 9, 0)),
-        ExerciseDeadline("ws26-os", "Übungsblatt 5", at(2026, 11, 23, 9, 0)),  # not crawled yet
-        ExerciseDeadline("ws26-os", "Bonus", at(2026, 12, 1, 9, 0)),
-        ExerciseDeadline("ws99-xx", "Blatt 1", at(2026, 12, 1, 9, 0)),  # unknown crawler
+        ExerciseDeadline("os", "Übungsblatt 3", at(2026, 11, 12, 9, 0)),
+        ExerciseDeadline("os", "Übungsblatt 5", at(2026, 11, 23, 9, 0)),  # not crawled yet
+        ExerciseDeadline("os", "Bonus", at(2026, 12, 1, 9, 0)),
+        ExerciseDeadline("xx", "Blatt 1", at(2026, 12, 1, 9, 0)),  # unknown crawler
     ]
-    report = await apply_deadlines(session, ilias, {"ws26-os": ("ws26", "os")})
+    report = await apply_deadlines(session, ilias, {"os": "os"})
 
-    assert report.unmatched == ["ws26-os: Bonus", "ws99-xx: Blatt 1"]
+    assert report.unmatched == ["os: Bonus", "xx: Blatt 1"]
     assert report.from_ilias == 2
     sheets = {
         s.number: s
@@ -228,8 +214,8 @@ async def test_deadlines_only_from_ilias(session, tmp_path, pdf):
     assert {c.data["source"] for c in changes} == {"ilias"}
 
     # running again changes nothing; an extended ILIAS deadline wins and is logged
-    again = await apply_deadlines(session, ilias, {"ws26-os": ("ws26", "os")})
+    again = await apply_deadlines(session, ilias, {"os": "os"})
     assert again.changed == []
-    extended = [ExerciseDeadline("ws26-os", "Übungsblatt 3", at(2026, 11, 15, 9, 0))]
-    later = await apply_deadlines(session, extended, {"ws26-os": ("ws26", "os")})
-    assert later.changed == ["ws26/os#3: 2026-11-15T09:00:00+01:00"]
+    extended = [ExerciseDeadline("os", "Übungsblatt 3", at(2026, 11, 15, 9, 0))]
+    later = await apply_deadlines(session, extended, {"os": "os"})
+    assert later.changed == ["os#3: 2026-11-15T09:00:00+01:00"]

@@ -8,7 +8,7 @@ import time
 from zoneinfo import ZoneInfo
 
 import httpx
-from conftest import ILIAS_DUE, MCP_URL, ROOT, STATUS_URL, compose, mcp_client, result
+from conftest import ILIAS_DUE, MCP_URL, ROOT, STATUS_URL, athena_cli, compose, mcp_client, result
 
 
 def test_services_are_running(stack):
@@ -37,7 +37,7 @@ async def test_worker_indexed_and_connector_searches(indexed):
         assert {"search_documents", "read_document", "open_assignments"} <= tools
 
         (hit,) = result(await client.call_tool("search_documents", {"query": "Seitentabelle"}))
-        assert hit["path"] == "e2e/os/VL01_Speicher.pdf"
+        assert hit["path"] == "os/VL01_Speicher.pdf"
         assert hit["page"] == 2 and hit["module"] == "os"
 
         doc = result(await client.call_tool("read_document", {"file_id": hit["file_id"]}))
@@ -56,8 +56,35 @@ async def test_sheet_deadline_only_from_ilias(indexed):
     expected = dt.datetime.combine(ILIAS_DUE, dt.time(9, 0), tzinfo=ZoneInfo("Europe/Berlin"))
     assert due == expected and due.utcoffset() == expected.utcoffset()
     assert sheets[1]["due_at"] is None  # no deadline in ILIAS: deadline unknown
-    exam = next(a for a in items if a["kind"] == "exam")
-    assert exam["starts_at"].endswith(("+01:00", "+02:00"))
+
+
+async def test_modules_cli(indexed):
+    """`athena modules list|add|remove` in the container; the connector sees the modules."""
+    env = indexed["env"]
+    listed = athena_cli("modules", "list", env=env)
+    assert listed.returncode == 0, listed.stderr
+    assert "os\tBetriebssysteme\tILIAS 12345\t3 files" in listed.stdout
+    assert "la\tLineare Algebra\tILIAS 23456" in listed.stdout
+
+    folder = indexed["workdir"] / "data" / "tmp-e2e"
+    added = athena_cli("modules", "add", "tmp-e2e", "1", "2", env=env)
+    assert added.returncode == 0, added.stdout + added.stderr
+    assert "tmp-e2e\ttmp-e2e\tILIAS 1, 2" in athena_cli("modules", "list", env=env).stdout
+    assert athena_cli("modules", "add", "Bad/Key", "1", env=env).returncode == 1
+    async with mcp_client() as client:
+        modules = result(await client.call_tool("list_modules", {}))
+    assert [m["id"] for m in modules] == ["la", "os", "tmp-e2e"]
+
+    folder.mkdir()
+    (folder / "notes.txt").write_text("x")
+    folder.chmod(0o777)
+    aborted = athena_cli("modules", "remove", "tmp-e2e", env=env)  # no terminal: no
+    assert aborted.returncode == 1 and "aborted" in aborted.stdout
+    assert folder.is_dir()
+    removed = athena_cli("modules", "remove", "tmp-e2e", "--yes", env=env)
+    assert removed.returncode == 0, removed.stdout + removed.stderr
+    assert not folder.exists()
+    assert "tmp-e2e" not in athena_cli("modules", "list", env=env).stdout
 
 
 def test_status_page(indexed):
@@ -66,8 +93,6 @@ def test_status_page(indexed):
     while "Noch kein Crawl" in (page := httpx.get(STATUS_URL + "/").text):
         assert time.monotonic() < deadline, "worker did not record its crawl"
         time.sleep(2)
-    # the exam is always within 14 days
-    assert "Betriebssysteme: Klausur" in page
     assert "<b>Betriebssysteme</b> Blatt 1: Abgabe" in page
     assert '<b>Betriebssysteme</b> Blatt 2: <span class="muted">Abgabe unbekannt</span>' in page
     assert ">ok<" in page and "ohne ILIAS-Download" in page

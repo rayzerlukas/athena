@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import create_async_engine
 from athena.db import migrate
 
 BEFORE = "60e54644c4ab"
+AFTER = "b7d3a91e4c25"
 
 
 async def _execute(url: str, *statements: str) -> list[list[tuple]]:
@@ -25,7 +26,7 @@ async def _execute(url: str, *statements: str) -> list[list[tuple]]:
 def test_migration_keeps_only_ilias_deadlines(migrated_db):
     """Sync on purpose: alembic starts its own event loop."""
     url = migrated_db
-    asyncio.run(_execute(url, "TRUNCATE semesters RESTART IDENTITY CASCADE"))
+    asyncio.run(_execute(url, "TRUNCATE modules RESTART IDENTITY CASCADE"))
     try:
         command.downgrade(migrate.alembic_config(url), BEFORE)
         asyncio.run(
@@ -48,7 +49,7 @@ def test_migration_keeps_only_ilias_deadlines(migrated_db):
                 " NULL)",
             )
         )
-        migrate.upgrade(url)
+        command.upgrade(migrate.alembic_config(url), AFTER)
         (items,) = asyncio.run(
             _execute(
                 url,
@@ -65,4 +66,4 @@ def test_migration_keeps_only_ilias_deadlines(migrated_db):
         ]
     finally:
         migrate.upgrade(url)
-        asyncio.run(_execute(url, "TRUNCATE semesters RESTART IDENTITY CASCADE"))
+        asyncio.run(_execute(url, "TRUNCATE modules RESTART IDENTITY CASCADE"))

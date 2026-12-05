@@ -1,6 +1,6 @@
 """Index downloaded files into the database.
 
-Walks `<data_dir>/<semester>/<module>/**`, records every file with its hash and
+Walks `<data_dir>/<module>/**`, records every file with its hash and
 links it to the module. New and changed files are logged as events. Files that
 belong to an exercise sheet are attached to an `exercise_sheet` item with that
 number, which is created if needed (see `sheet_number` for the rules). Hidden
@@ -163,13 +163,13 @@ async def _sheet_item(ctx: _Context, module: Module, number: int) -> Item:
         ctx.session.add(item)
         await ctx.session.flush()
         ctx.sheet_numbers[item.id] = number
-        ctx.report.sheets_created.append(f"{module.semester_id}/{module.key}#{number}")
+        ctx.report.sheets_created.append(f"{module.key}#{number}")
     return item
 
 
 async def index_files(session: AsyncSession, data_dir: Path) -> IndexReport:
     """Index everything below `data_dir` and commit."""
-    modules = {(m.semester_id, m.key): m for m in (await session.scalars(select(Module))).all()}
+    modules = {m.key: m for m in (await session.scalars(select(Module))).all()}
     sheets = await session.execute(
         select(Item.id, Item.number).where(Item.kind == ItemKind.EXERCISE_SHEET)
     )
@@ -183,16 +183,15 @@ async def index_files(session: AsyncSession, data_dir: Path) -> IndexReport:
     report = ctx.report
 
     if data_dir.is_dir():
-        for sem_dir in sorted(p for p in data_dir.iterdir() if p.is_dir()):
-            for mod_dir in sorted(p for p in sem_dir.iterdir() if p.is_dir()):
-                if mod_dir.name.startswith(".") or sem_dir.name.startswith("."):
-                    continue
-                module = modules.get((sem_dir.name, mod_dir.name))
-                if module is None:
-                    report.unknown_dirs.append(f"{sem_dir.name}/{mod_dir.name}")
-                    continue
-                for path in _visible_files(mod_dir):
-                    await _index_file(ctx, path, mod_dir, module)
+        for mod_dir in sorted(p for p in data_dir.iterdir() if p.is_dir()):
+            if mod_dir.name.startswith("."):
+                continue
+            module = modules.get(mod_dir.name)
+            if module is None:
+                report.unknown_dirs.append(mod_dir.name)
+                continue
+            for path in _visible_files(mod_dir):
+                await _index_file(ctx, path, mod_dir, module)
 
     await _remove_orphaned_sheets(ctx, modules)
     if report.changed_anything:
@@ -255,8 +254,8 @@ async def _index_file(ctx: _Context, path: Path, mod_dir: Path, module: Module) 
         ctx.report.changed.append(rel)
 
 
-async def _remove_orphaned_sheets(ctx: _Context, modules: dict[tuple[str, str], Module]) -> None:
-    """Delete crawler-made sheets that lost their last file and carry no personal state.
+async def _remove_orphaned_sheets(ctx: _Context, modules: dict[str, Module]) -> None:
+    """Delete crawler-made sheets that lost their last file and are not submitted.
 
     They come from files that older detection rules took for sheets (e.g. the slides
     `Übung 1 - Zahlendarstellung.pdf`).
@@ -264,10 +263,10 @@ async def _remove_orphaned_sheets(ctx: _Context, modules: dict[tuple[str, str], 
     if not ctx.released:
         return
     await ctx.session.flush()
-    keys = {m.id: f"{m.semester_id}/{m.key}" for m in modules.values()}
+    keys = {m.id: m.key for m in modules.values()}
     for item_id in sorted(ctx.released):
         item = await ctx.session.get(Item, item_id)
-        if item is None or item.source != Source.CRAWLER or item.has_personal_state:
+        if item is None or item.source != Source.CRAWLER or item.submitted:
             continue
         files = await ctx.session.scalar(select(func.count(File.id)).where(File.item_id == item_id))
         if files == 0:

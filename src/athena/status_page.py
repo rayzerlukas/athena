@@ -1,6 +1,6 @@
 """Read-only status page in the browser (`athena status`, port 8081).
 
-Shows all open sheets and exam deadlines, the last
+Shows all open sheets, the last
 crawl of the worker, documents without text or with extraction errors, a search box
 and the version. Server-rendered HTML, no JavaScript.
 
@@ -24,9 +24,9 @@ from starlette.requests import Request
 from starlette.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from starlette.routing import Route
 
-from athena.assignments import Overview, current_semester, open_overview, open_sheets
+from athena.assignments import OpenSheet, open_sheets
 from athena.common.version import app_version
-from athena.db.models import DocumentPage, Event, File, Semester
+from athena.db.models import DocumentPage, Event, File
 from athena.health import Beat, backup_problem, fmt_age, heartbeats, parse_time
 from athena.search import SearchHit, search
 from athena.timefmt import fmt_date, relative_days
@@ -88,9 +88,9 @@ def file_link(file_id: int, label: str, page: int | None = None) -> str:
     return f'<a href="/files/{file_id}{anchor}">{escape(label)}</a>'
 
 
-def render_overview(overview: Overview, now: dt.datetime, tz: ZoneInfo) -> str:
+def render_open_sheets(sheets: list[OpenSheet], now: dt.datetime, tz: ZoneInfo) -> str:
     rows = []
-    for s in overview.open_sheets:
+    for s in sheets:
         sheet = f"Blatt {s.number}" if s.number is not None else "Blatt"
         if s.due_at:
             urgent = (s.due_at - now) <= dt.timedelta(days=1)
@@ -99,16 +99,7 @@ def render_overview(overview: Overview, now: dt.datetime, tz: ZoneInfo) -> str:
         else:
             due = '<span class="muted">Abgabe unbekannt</span>'
         rows.append(f"<li><b>{escape(s.module_name)}</b> {sheet}: {due}</li>")
-    body = f"<ul>{''.join(rows)}</ul>" if rows else '<p class="ok">Keine offenen Blätter.</p>'
-
-    if overview.deadlines:
-        items = []
-        for d in overview.deadlines:
-            what = "Klausuranmeldung bis" if d.what == "exam_registration" else "Klausur"
-            when = fmt_date(d.at, tz, with_time=not d.date_only)
-            items.append(f"<li>{escape(d.module_name)}: {what} {when}</li>")
-        body += f"<h2 style='margin-top:12px'>Fristen</h2><ul>{''.join(items)}</ul>"
-    return body
+    return f"<ul>{''.join(rows)}</ul>" if rows else '<p class="ok">Keine offenen Blätter.</p>'
 
 
 def render_processes(beats: dict[str, Beat], now: dt.datetime, tz: ZoneInfo) -> str:
@@ -252,16 +243,9 @@ async def render_page(
     query: str = "",
     max_age_days: int = 14,
 ) -> str:
-    sem: Semester | None = await current_semester(session, now.astimezone(tz).date())
-    if sem is None:
-        open_html = '<p class="muted">Kein Semester in der Datenbank.</p>'
-        sem_label = ""
-    else:
-        overview = await open_overview(session, sem.id, now, max_age_days=max_age_days)
-        # all open sheets, not only the next one per module
-        overview.open_sheets = await open_sheets(session, now, sem.id, max_age_days=max_age_days)
-        open_html = render_overview(overview, now, tz)
-        sem_label = sem.label
+    open_html = render_open_sheets(
+        await open_sheets(session, now, max_age_days=max_age_days), now, tz
+    )
 
     beats = await heartbeats(session)
     crawl = await session.scalar(
@@ -276,9 +260,7 @@ async def render_page(
         hits = await search(session, query, limit=20)
         search_html = f"<section><h2>Suche</h2>{render_hits(query, hits)}</section>"
 
-    subtitle = " · ".join(
-        escape(part) for part in (sem_label, fmt_date(now, tz), f"Version {app_version()}") if part
-    )
+    subtitle = " · ".join(escape(part) for part in (fmt_date(now, tz), f"Version {app_version()}"))
     return f"""<!doctype html>
 <html lang="de">
 <head>

@@ -1,7 +1,6 @@
 """MCP tools exposed to Claude. All tools are read-only."""
 
 import datetime as dt
-from decimal import Decimal
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -12,7 +11,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from athena.assignments import exam_day, open_sheets
+from athena.assignments import open_sheets
 from athena.db.models import (
     File,
     Item,
@@ -39,8 +38,8 @@ How to use it:
   within it, call outline on the file first to see its chapters and page ranges, then read
   the relevant pages. Documents without bookmarks have no outline; search and read them.
 - Use list_modules to see the courses, list_files to browse a course's documents, and
-  open_assignments for exercise sheets that are not marked as submitted yet and for
-  upcoming exams.
+  open_assignments for exercise sheets that are not marked as submitted yet. athena
+  knows no semesters, exam dates or lecture schedules; the modules are the current ones.
 - For exam preparation, find past exams of the module with list_files (folders and file
   names like "Klausur", "Altklausur", "Exam") or search_documents, read them with
   read_document, and relate them to the lecture via outline and search.
@@ -74,7 +73,6 @@ class SearchResult(BaseModel):
     page_count: int | None
     module: str | None = Field(description="Module id, e.g. 'os'")
     module_name: str | None
-    semester: str | None
     snippet: str = Field(description="Matching text, matches wrapped in **")
     other_pages: list[int] = Field(
         [], description="Further matching pages of the same file, folded into this hit"
@@ -119,8 +117,7 @@ class Document(BaseModel):
 class ModuleInfo(BaseModel):
     id: str
     name: str
-    semester: str
-    ects: float | None
+    ilias_refs: list[int] = Field(description="ILIAS course ref ids")
     files: int
     open_sheets: int
 
@@ -136,18 +133,13 @@ class FileInfo(BaseModel):
 class Assignment(BaseModel):
     module: str
     module_name: str
-    kind: str = Field(description="exercise_sheet or exam")
+    kind: str = Field(description="Always exercise_sheet")
     number: int | None
     title: str | None
-    starts_at: dt.datetime | dt.date | None = Field(
-        default=None,
-        description="Exam date and time (local time with UTC offset); only a date if the time "
-        "is not known yet; null for sheets",
-    )
     due_at: dt.datetime | None = Field(
         default=None,
-        description="Submission deadline from ILIAS (sheets) or registration deadline (exams), "
-        "local time with UTC offset. Null for a sheet: deadline unknown, ILIAS gives none",
+        description="Submission deadline from ILIAS, local time with UTC offset. "
+        "Null: deadline unknown, ILIAS gives none",
     )
     overdue: bool = Field(
         default=False, description="Deadline has passed (only with include_overdue)"
@@ -155,40 +147,23 @@ class Assignment(BaseModel):
     file_ids: list[int] = []
 
 
-def _float(value: Decimal | None) -> float | None:
-    return float(value) if value is not None else None
-
-
-async def _check_filters(
-    session: AsyncSession, module: str | None, semester: str | None, by_name: bool = False
-) -> None:
-    """Raise a ToolError naming the valid ids if a module/semester filter matches nothing.
+async def _check_module(session: AsyncSession, module: str, by_name: bool = False) -> None:
+    """Raise a ToolError naming the valid ids if a module filter matches nothing.
 
     Without this, a typo in a filter silently returns an empty result, which reads as
     "no material" rather than "wrong id".
     """
-    if semester:
-        semesters = (await session.scalars(select(Module.semester_id).distinct())).all()
-        if semester not in semesters:
-            valid = ", ".join(sorted(semesters, reverse=True)) or "none"
-            raise ToolError(f"Unknown semester {semester!r}. Valid semester ids: {valid}.")
-    if module:
-        stmt = select(Module.key).order_by(Module.key).distinct()
-        if semester:
-            stmt = stmt.where(Module.semester_id == semester)
-        keys = (await session.scalars(stmt)).all()
-        match = Module.key == module
-        if by_name:
-            match = or_(match, Module.name.ilike(f"%{module}%"))
-        found = await session.scalar(stmt.where(match).limit(1))
-        if found is None:
-            where = f" in semester {semester}" if semester else ""
-            hint = " or part of a module name" if by_name else ""
-            valid = ", ".join(keys) or "none"
-            raise ToolError(
-                f"Unknown module {module!r}{where}. Use a module id{hint}; "
-                f"valid module ids: {valid}."
-            )
+    match = Module.key == module
+    if by_name:
+        match = or_(match, Module.name.ilike(f"%{module}%"))
+    if await session.scalar(select(Module.id).where(match).limit(1)) is not None:
+        return
+    keys = (await session.scalars(select(Module.key).order_by(Module.key))).all()
+    hint = " or part of a module name" if by_name else ""
+    raise ToolError(
+        f"Unknown module {module!r}. Use a module id{hint}; "
+        f"valid module ids: {', '.join(keys) or 'none'}."
+    )
 
 
 def build_server(
@@ -208,7 +183,6 @@ def build_server(
     async def search_documents(
         query: str,
         module: str | None = None,
-        semester: str | None = None,
         limit: int = 10,
         include_submissions: bool = False,
     ) -> list[SearchResult]:
@@ -222,18 +196,17 @@ def build_server(
         Args:
             query: Search terms. Supports "exact phrases", OR, and -excluded words.
             module: Optional module id (e.g. "os") or part of the module name.
-            semester: Optional semester id (e.g. "ws25").
             limit: Maximum number of hits (1-50).
             include_submissions: Also search the user's own uploaded submissions
                 (left out by default, they are not course material).
         """
         async with sessions() as session:
-            await _check_filters(session, module, semester, by_name=True)
+            if module:
+                await _check_module(session, module, by_name=True)
             hits = await search(
                 session,
                 query,
                 module=module,
-                semester=semester,
                 limit=max(1, min(limit, 50)),
                 include_submissions=include_submissions,
             )
@@ -245,7 +218,6 @@ def build_server(
                 page_count=h.page_count,
                 module=h.module_key,
                 module_name=h.module_name,
-                semester=h.semester_id,
                 snippet=" ".join(h.snippet.split()),
                 other_pages=list(h.other_pages),
                 chapter=h.chapter,
@@ -342,12 +314,8 @@ def build_server(
         )
 
     @server.tool(annotations=READ_ONLY)
-    async def list_modules(semester: str | None = None) -> list[ModuleInfo]:
-        """List the courses (modules) with file counts and number of open exercise sheets.
-
-        Args:
-            semester: Optional semester id (e.g. "ws25"); default: all semesters.
-        """
+    async def list_modules() -> list[ModuleInfo]:
+        """List the courses (modules) with file counts and number of open exercise sheets."""
         files = select(func.count(File.id)).where(File.module_id == Module.id).scalar_subquery()
         open_sheets = (
             select(func.count(Item.id))
@@ -355,22 +323,17 @@ def build_server(
                 Item.module_id == Module.id,
                 Item.kind == ItemKind.EXERCISE_SHEET,
                 Item.submitted.is_not(True),
-                Item.cancelled.is_(False),
             )
             .scalar_subquery()
         )
-        stmt = select(Module, files, open_sheets).order_by(Module.semester_id.desc(), Module.key)
-        if semester:
-            stmt = stmt.where(Module.semester_id == semester)
+        stmt = select(Module, files, open_sheets).order_by(Module.key)
         async with sessions() as session:
-            await _check_filters(session, None, semester)
             rows = (await session.execute(stmt)).all()
         return [
             ModuleInfo(
                 id=m.key,
                 name=m.name,
-                semester=m.semester_id,
-                ects=_float(m.ects),
+                ilias_refs=list(m.ilias_refs),
                 files=n_files,
                 open_sheets=n_open,
             )
@@ -378,14 +341,11 @@ def build_server(
         ]
 
     @server.tool(annotations=READ_ONLY)
-    async def list_files(
-        module: str, semester: str | None = None, path_contains: str | None = None
-    ) -> list[FileInfo]:
+    async def list_files(module: str, path_contains: str | None = None) -> list[FileInfo]:
         """List the documents of one module, newest first.
 
         Args:
             module: Module id (e.g. "os").
-            semester: Optional semester id; default: all semesters.
             path_contains: Optional case-insensitive filter on the file path.
         """
         stmt = (
@@ -396,12 +356,10 @@ def build_server(
             .order_by(File.downloaded_at.desc(), File.path)
             .limit(200)
         )
-        if semester:
-            stmt = stmt.where(Module.semester_id == semester)
         if path_contains:
             stmt = stmt.where(File.path.ilike(f"%{path_contains}%"))
         async with sessions() as session:
-            await _check_filters(session, module, semester)
+            await _check_module(session, module)
             rows = (await session.execute(stmt)).all()
         return [
             FileInfo(
@@ -415,45 +373,24 @@ def build_server(
         ]
 
     @server.tool(annotations=READ_ONLY)
-    async def open_assignments(
-        semester: str | None = None, include_overdue: bool = False
-    ) -> list[Assignment]:
-        """Exercise sheets that still need work, and upcoming exams.
+    async def open_assignments(include_overdue: bool = False) -> list[Assignment]:
+        """Exercise sheets that still need work.
 
         A sheet is open if it is not marked as submitted and its ILIAS deadline is not over;
         sheets without a deadline in ILIAS (due_at null: deadline unknown) count as open for
-        a limited time after they appeared. Modules can opt out of sheet tracking.
-        Times are local with their UTC offset.
+        a limited time after they appeared. Times are local with their UTC offset.
 
         Args:
-            semester: Optional semester id (e.g. "ws25"); default: all semesters.
             include_overdue: Also list sheets whose deadline has passed (marked overdue).
         """
         now = dt.datetime.now(dt.UTC)
-        # date-only exams are stored at local midnight: keep them through the exam day
-        day_start = dt.datetime.combine(now.astimezone(tz).date(), dt.time(0, 0), tzinfo=tz)
         async with sessions() as session:
-            await _check_filters(session, None, semester)
             sheets = await open_sheets(
                 session,
                 now,
-                semester,
                 max_age_days=open_sheet_max_age_days,
                 include_overdue=include_overdue,
             )
-            exam_stmt = (
-                select(Item, Module)
-                .join(Module, Module.id == Item.module_id)
-                .where(
-                    Item.kind == ItemKind.EXAM,
-                    Item.cancelled.is_(False),
-                    (Item.starts_at.is_(None)) | (Item.starts_at >= day_start),
-                )
-                .order_by(Item.starts_at.asc().nulls_last())
-            )
-            if semester:
-                exam_stmt = exam_stmt.where(Module.semester_id == semester)
-            exams = (await session.execute(exam_stmt)).all()
             items = {
                 i.id: i
                 for i in (
@@ -471,7 +408,7 @@ def build_server(
                 if item_id is not None:  # filtered by the query; narrows the type
                     file_ids.setdefault(item_id, []).append(fid)
 
-        result = [
+        return [
             Assignment(
                 module=s.module,
                 module_name=s.module_name,
@@ -484,19 +421,5 @@ def build_server(
             )
             for s in sheets
         ]
-        result += [
-            Assignment(
-                module=m.key,
-                module_name=m.name,
-                kind=item.kind.value,
-                number=item.number,
-                title=item.title,
-                starts_at=exam_day(m) or local(item.starts_at, tz),
-                due_at=local(item.due_at, tz),
-            )
-            for item, m in exams
-            if item.starts_at is None or item.starts_at >= now or exam_day(m) is not None
-        ]
-        return result
 
     return server

@@ -1,13 +1,12 @@
 # End-to-end test stack: docker-compose.yml + this override, started by tests/e2e/conftest.py.
 #   docker compose -f docker-compose.yml -f tests/e2e/docker-compose.e2e.yml up -d --build --wait
 # Separate project name, ports and volumes, so it never touches a running local stack.
-# E2E_WORKDIR (set by the tests) holds the semester files and the data directory.
+# E2E_WORKDIR (set by the tests) holds the data directory and the backups.
 name: athena-e2e
 
 x-e2e-env: &e2e-env
   ATHENA_DATABASE_URL: postgresql+asyncpg://athena:athena@postgres:5432/athena
   ATHENA_DATA_DIR: /data/files
-  ATHENA_SEMESTERS_DIR: /config/semesters
   ATHENA_LOG_JSON: "true"
   ATHENA_MCP_TOKEN: e2e-token
   ATHENA_CRAWL_INTERVAL_MINUTES: "1"
@@ -19,7 +18,6 @@ services:
     environment: *e2e-env
     volumes: !override
       - ${E2E_WORKDIR:?set E2E_WORKDIR}/data:/data/files
-      - ${E2E_WORKDIR:?set E2E_WORKDIR}/semesters:/config/semesters:ro
 
   athena-mcp:
     env_file: !override
@@ -27,7 +25,6 @@ services:
     environment: *e2e-env
     volumes: !override
       - ${E2E_WORKDIR:?set E2E_WORKDIR}/data:/data/files
-      - ${E2E_WORKDIR:?set E2E_WORKDIR}/semesters:/config/semesters:ro
     ports: !override
       - "127.0.0.1:18080:8080"
 
@@ -39,7 +36,6 @@ services:
       ATHENA_STATUS_HOST: 0.0.0.0
     volumes: !override
       - ${E2E_WORKDIR:?set E2E_WORKDIR}/data:/data/files
-      - ${E2E_WORKDIR:?set E2E_WORKDIR}/semesters:/config/semesters:ro
     ports: !override
       - "127.0.0.1:18082:8081"
 

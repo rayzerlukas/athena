@@ -45,6 +45,7 @@ async def populate(sessions, tmp_path, pdf):
     )
     (os_dir / "Blatt01.pdf").write_bytes(pdf(["Aufgabe 1: Implementieren Sie einen Scheduler"]))
     (os_dir / "Blatt02.pdf").write_bytes(pdf(["Aufgabe 1: Deadlocks"]))
+    (os_dir / "Blatt03.pdf").write_bytes(pdf(["Abgabe bis 2.1.2099"]))  # no ILIAS deadline
     async with sessions() as session:
         await sync_semesters(session, [sem], TZ)
         await index_files(session, tmp_path)
@@ -56,7 +57,7 @@ async def populate(sessions, tmp_path, pdf):
         sheet2 = await session.scalar(
             select(Item).where(Item.kind == ItemKind.EXERCISE_SHEET, Item.number == 2)
         )
-        sheet2.due_at = dt.datetime(2099, 1, 1, 23, 59, tzinfo=TZ)
+        sheet2.due_at, sheet2.due_source = dt.datetime(2099, 1, 1, 22, 59, tzinfo=dt.UTC), "ilias"
         await session.commit()
 
 
@@ -145,8 +146,8 @@ async def test_modules_files_and_assignments(sessions, tmp_path, pdf):
     async with Client(build_server(sessions)) as client:
         modules = structured(await client.call_tool("list_modules", {}))
         by_id = {m["id"]: m for m in modules}
-        assert by_id["os"]["files"] == 3
-        assert by_id["os"]["open_sheets"] == 1
+        assert by_id["os"]["files"] == 4
+        assert by_id["os"]["open_sheets"] == 2
         assert by_id["os"]["ects"] == 6
         assert by_id["la"]["files"] == 0
 
@@ -155,24 +156,36 @@ async def test_modules_files_and_assignments(sessions, tmp_path, pdf):
             "VL03_Speicher.pdf": None,
             "Blatt01.pdf": 1,
             "Blatt02.pdf": 2,
+            "Blatt03.pdf": 3,
         }
         blatt = structured(
             await client.call_tool("list_files", {"module": "os", "path_contains": "blatt"})
         )
-        assert len(blatt) == 2
+        assert len(blatt) == 3
+        assert all(f["downloaded_at"][-6:] in ("+01:00", "+02:00") for f in files)
 
         open_items = structured(await client.call_tool("open_assignments", {}))
         assert all(not a["overdue"] for a in open_items)
         assert [(a["module"], a["kind"], a["number"]) for a in open_items] == [
             ("os", "exercise_sheet", 2),  # sheet 1 is submitted
+            ("os", "exercise_sheet", 3),  # no deadline in ILIAS: deadline unknown, last
             ("os", "exam", 1),
             ("la", "exam", 1),
         ]
         assert open_items[0]["file_ids"]
-        assert open_items[0]["due_at"].startswith("2099-01-01")
-        assert open_items[1]["starts_at"].startswith("2099-02-20T09:00:00")  # 10:00 Berlin
+        # Found in real use (#73): times in UTC ("Z") were passed on as UTC; now local
+        assert open_items[0]["due_at"] == "2099-01-01T23:59:00+01:00"
+        assert "due_source" not in open_items[0]
+        assert open_items[1]["due_at"] is None  # the sheet text is not read
+        assert open_items[1]["starts_at"] is None
+        assert open_items[2]["starts_at"] == "2099-02-20T10:00:00+01:00"
         # Found in real use: a date without time came back as the previous day 23:00Z.
-        assert open_items[2]["starts_at"] == "2099-03-08"
+        assert open_items[3]["starts_at"] == "2099-03-08"
+
+    # times follow the configured timezone
+    async with Client(build_server(sessions, tz=ZoneInfo("UTC"))) as client:
+        open_items = structured(await client.call_tool("open_assignments", {}))
+        assert open_items[0]["due_at"] == "2099-01-01T22:59:00Z"
 
 
 def test_http_requires_bearer_token(sessions):
@@ -202,3 +215,29 @@ def test_token_required_for_public_binding(sessions):
     with pytest.raises(ValueError, match="ATHENA_MCP_TOKEN"):
         create_app(sessions, token=None, host="0.0.0.0")
     create_app(sessions, token=None, host="127.0.0.1")  # local development is fine
+
+
+async def test_date_only_exam_stays_open_on_its_day(sessions):
+    """Found in review: an exam with only a date is stored at local midnight and dropped
+    out of open_assignments on the exam day itself."""
+    today = dt.datetime.now(TZ).date()
+    yesterday = today - dt.timedelta(days=1)
+    sem = Semester.model_validate(
+        {
+            "id": "ws25",
+            "label": "WS25/26",
+            "start": str(today - dt.timedelta(days=30)),
+            "end": str(today + dt.timedelta(days=30)),
+            "modules": [
+                {"id": "la", "name": "Lineare Algebra", "exam": {"date": str(today)}},
+                # a time was given and it has passed: no longer upcoming
+                {"id": "os", "name": "Betriebssysteme", "exam": {"date": f"{today}T00:01:00"}},
+                {"id": "dt", "name": "Digitaltechnik", "exam": {"date": str(yesterday)}},
+            ],
+        }
+    )
+    async with sessions() as session:
+        await sync_semesters(session, [sem], TZ)
+    async with Client(build_server(sessions)) as client:
+        items = structured(await client.call_tool("open_assignments", {}))
+    assert [(a["module"], a["starts_at"]) for a in items] == [("la", str(today))]

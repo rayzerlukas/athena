@@ -101,7 +101,7 @@ class Module(TimestampMixin, Base):
     ects: Mapped[Decimal | None] = mapped_column(Numeric(4, 1))
     ilias_ref: Mapped[int | None] = mapped_column(BigInteger)
     config: Mapped[dict[str, Any]] = mapped_column(JsonDict, default=dict)
-    """Full module definition from the YAML (sheet rules, admission, exam)."""
+    """Full module definition from the YAML (schedule, admission, exam)."""
 
     semester: Mapped[Semester] = relationship(back_populates="modules")
     items: Mapped[list["Item"]] = relationship(back_populates="module")
@@ -125,7 +125,7 @@ class Item(TimestampMixin, Base):
     due_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), index=True)
     """Submission deadline (sheets) or registration deadline (exams)."""
     due_source: Mapped[str | None] = mapped_column(String(16))
-    """Where a sheet's deadline comes from: `ilias`, `text` (sheet PDF) or `rhythm`."""
+    """Where a sheet's deadline comes from: always `ilias` (null without a deadline)."""
     room: Mapped[str | None] = mapped_column(String(100))
     cancelled: Mapped[bool] = mapped_column(default=False)
 

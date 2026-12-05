@@ -9,7 +9,7 @@ what is due. It is the page the Umbrel app will open to.
 |---|---|
 | header | current semester, date, version (`APP_VERSION`) |
 | search | full-text search like `search_documents` ([search.md](search.md)); each hit links to the PDF at its page (`/files/<id>#page=<n>`) and names the chapter if the PDF has bookmarks |
-| Offen | **all** [open sheets](connector.md#open-sheets), expected sheets, exam registration deadlines and exams within 14 days |
+| Offen | **all** [open sheets](connector.md#open-sheets) (sheets without an ILIAS deadline as "Abgabe unbekannt"), exam registration deadlines and exams within 14 days |
 | Prozesse | worker: running (with heartbeat age) or not responding; whether the worker crawls right now, else its next planned crawl; last database backup (ok, failed, overdue, not set up) |
 | Letzter Crawl | time, result (`ok`, `ILIAS-Download fehlgeschlagen`, `Fehler (<exception>)`), new and changed files, extracted texts; "ohne ILIAS-Download" when no credentials are set |
 | Dokumente | number of documents, documents with extraction errors and documents without text (scans), up to 20 each |

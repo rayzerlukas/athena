@@ -117,6 +117,7 @@ def _serve_mcp(settings: Settings) -> None:
         host=settings.mcp_host,
         max_pages=settings.mcp_max_pages,
         open_sheet_max_age_days=settings.open_sheet_max_age_days,
+        tz=ZoneInfo(settings.timezone),
     )
     if not token:
         log.warning("MCP connector runs WITHOUT authentication (localhost only)")
@@ -134,7 +135,6 @@ def _serve_status(settings: Settings) -> None:
         create_sessionmaker(engine),
         data_dir=settings.data_dir,
         tz=ZoneInfo(settings.timezone),
-        semesters_loader=lambda: load_semesters(settings.semesters_dir),
         max_age_days=settings.open_sheet_max_age_days,
     )
     log.info("status page listening", host=settings.status_host, port=settings.status_port)

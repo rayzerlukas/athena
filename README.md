@@ -61,7 +61,7 @@ src/athena/
 ├── extract.py       text per page → document_pages
 ├── search.py        full-text search, page reading
 ├── connector/       MCP server (tools) and HTTP app (auth)
-├── assignments.py   open/expected sheets, submissions, semester status
+├── assignments.py   open sheets, submissions, semester status
 └── db/              models, sessions, Alembic migrations
 ```
 

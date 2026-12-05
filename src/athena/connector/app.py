@@ -7,6 +7,7 @@ returns {"status": "ok"}.
 """
 
 import hmac
+from zoneinfo import ZoneInfo
 
 from mcp.server.transport_security import TransportSecuritySettings
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -14,7 +15,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from athena.connector.server import build_server
+from athena.connector.server import DEFAULT_TZ, build_server
 
 LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1"}
 PUBLIC_PATHS = {"/health"}
@@ -50,6 +51,7 @@ def create_app(
     host: str = "0.0.0.0",
     max_pages: int = 20,
     open_sheet_max_age_days: int = 14,
+    tz: ZoneInfo = DEFAULT_TZ,
 ) -> ASGIApp:
     """Build the ASGI app. Without a token, only localhost binding is allowed."""
     if not token and host not in LOCAL_HOSTS:
@@ -57,7 +59,7 @@ def create_app(
             "ATHENA_MCP_TOKEN is required when the connector listens on a non-local address"
         )
     server = build_server(
-        sessions, max_pages=max_pages, open_sheet_max_age_days=open_sheet_max_age_days
+        sessions, max_pages=max_pages, open_sheet_max_age_days=open_sheet_max_age_days, tz=tz
     )
 
     @server.custom_route("/health", methods=["GET"])

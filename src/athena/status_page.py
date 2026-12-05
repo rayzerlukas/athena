@@ -1,6 +1,6 @@
 """Read-only status page in the browser (`athena status`, port 8081).
 
-Shows all open sheets, expected sheets and deadlines, the last
+Shows all open sheets and exam deadlines, the last
 crawl of the worker, documents without text or with extraction errors, a search box
 and the version. Server-rendered HTML, no JavaScript.
 
@@ -12,7 +12,6 @@ localhost and reach it through Tailscale (`tailscale serve`, not Funnel) or the 
 import contextlib
 import datetime as dt
 import re
-from collections.abc import Callable
 from html import escape
 from pathlib import Path
 from urllib.parse import quote
@@ -26,15 +25,11 @@ from starlette.responses import FileResponse, HTMLResponse, JSONResponse, Respon
 from starlette.routing import Route
 
 from athena.assignments import Overview, current_semester, open_overview, open_sheets
-from athena.common.logging import get_logger
 from athena.common.version import app_version
 from athena.db.models import DocumentPage, Event, File, Semester
 from athena.health import Beat, backup_problem, fmt_age, heartbeats, parse_time
 from athena.search import SearchHit, search
-from athena.semester import Semester as SemesterSpec
 from athena.timefmt import fmt_date, relative_days
-
-log = get_logger("athena.status")
 
 MAX_LISTED = 20
 """Documents listed per problem section (the count is always shown)."""
@@ -97,30 +92,14 @@ def render_overview(overview: Overview, now: dt.datetime, tz: ZoneInfo) -> str:
     rows = []
     for s in overview.open_sheets:
         sheet = f"Blatt {s.number}" if s.number is not None else "Blatt"
-        estimated = ", geschätzt" if s.due_source == "rhythm" else ""
         if s.due_at:
             urgent = (s.due_at - now) <= dt.timedelta(days=1)
-            due = f"Abgabe {_when(s.due_at, now, tz)}{estimated}"
+            due = f"Abgabe {_when(s.due_at, now, tz)}"
             due = f'<span class="warn">{due}</span>' if urgent else due
         else:
             due = '<span class="muted">Abgabe unbekannt</span>'
         rows.append(f"<li><b>{escape(s.module_name)}</b> {sheet}: {due}</li>")
     body = f"<ul>{''.join(rows)}</ul>" if rows else '<p class="ok">Keine offenen Blätter.</p>'
-
-    if overview.expected:
-        today = now.astimezone(tz).date()
-        items = []
-        for e in overview.expected:
-            release = (
-                f"seit {fmt_date(e.released_on, tz)} erwartet, noch nicht in ILIAS"
-                if e.released_on <= today
-                else f"erscheint {fmt_date(e.released_on, tz)}"
-            )
-            items.append(
-                f"<li>{escape(e.module_name)} Blatt {e.number}: {release}, "
-                f"Abgabe {fmt_date(e.due_at, tz)}</li>"
-            )
-        body += f"<h2 style='margin-top:12px'>Erwartet</h2><ul>{''.join(items)}</ul>"
 
     if overview.deadlines:
         items = []
@@ -270,7 +249,6 @@ async def render_page(
     session: AsyncSession,
     now: dt.datetime,
     tz: ZoneInfo,
-    semesters: list[SemesterSpec],
     query: str = "",
     max_age_days: int = 14,
 ) -> str:
@@ -279,9 +257,7 @@ async def render_page(
         open_html = '<p class="muted">Kein Semester in der Datenbank.</p>'
         sem_label = ""
     else:
-        overview = await open_overview(
-            session, sem.id, semesters, now, tz, max_age_days=max_age_days
-        )
+        overview = await open_overview(session, sem.id, now, max_age_days=max_age_days)
         # all open sheets, not only the next one per module
         overview.open_sheets = await open_sheets(session, now, sem.id, max_age_days=max_age_days)
         open_html = render_overview(overview, now, tz)
@@ -336,23 +312,13 @@ async def render_page(
 """
 
 
-def _semesters(loader: Callable[[], list[SemesterSpec]]) -> list[SemesterSpec]:
-    try:
-        return loader()
-    except Exception:  # a broken semester file must not take the page down
-        log.exception("could not load the semester files, expected sheets not shown")
-        return []
-
-
 def create_status_app(
     sessions: async_sessionmaker[AsyncSession],
     data_dir: Path,
     tz: ZoneInfo,
-    semesters_loader: Callable[[], list[SemesterSpec]],
     max_age_days: int = 14,
 ) -> Starlette:
-    """The ASGI app. `semesters_loader()` returns the semester files (read per request,
-    so edits show up without a restart)."""
+    """The ASGI app."""
     root = data_dir.resolve()
 
     async def index(request: Request) -> Response:
@@ -362,7 +328,6 @@ def create_status_app(
                 session,
                 dt.datetime.now(tz),
                 tz,
-                _semesters(semesters_loader),
                 query=query,
                 max_age_days=max_age_days,
             )

@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from pydantic import SecretStr
+from pydantic import Field, SecretStr
 from pydantic_settings import SettingsConfigDict
 
 from athena.common.config import BaseAppSettings
@@ -18,10 +18,10 @@ class Settings(BaseAppSettings):
     """Where downloaded documents are stored."""
 
     timezone: str = "Europe/Berlin"
-    """Timezone used to interpret times in the semester YAML files."""
+    """Local timezone: for times in the semester files and ILIAS pages, and connector output."""
 
-    open_sheet_max_age_days: int = 14
-    """Sheets without a known deadline count as open for this many days after they appeared."""
+    open_sheet_max_age_days: int = Field(default=14, ge=0)
+    """Sheets without an ILIAS deadline count as open for this many days after they appeared."""
 
     # --- ILIAS (KIT) ---
     ilias_username: str | None = None

@@ -149,54 +149,6 @@ async def _sync_items(
                 report.items_deleted += 1
 
 
-async def apply_sheet_schedule(
-    session: AsyncSession, module: Module, sem: spec.Semester, mod: spec.Module, tz: ZoneInfo
-) -> int:
-    """Set release (`starts_at`) and deadline (`due_at`) of existing exercise-sheet items
-    from the module's sheet rhythm. Returns the number of updated items."""
-    planned = {p.number: p for p in spec.sheet_schedule(sem, mod, tz)}
-    if not planned:
-        return 0
-    sheets = (
-        await session.scalars(
-            select(Item).where(Item.module_id == module.id, Item.kind == ItemKind.EXERCISE_SHEET)
-        )
-    ).all()
-    updated = 0
-    for item in sheets:
-        p = planned.get(item.number) if item.number is not None else None
-        if p is None:
-            continue
-        values: dict[str, object] = {
-            "starts_at": dt.datetime.combine(p.released_on, dt.time(0, 0), tzinfo=tz)
-        }
-        # Deadlines from ILIAS or the sheet text are more reliable than the rhythm.
-        if item.due_source in (None, "rhythm"):
-            values |= {"due_at": p.due_at, "due_source": "rhythm"}
-        if _set(item, values):
-            updated += 1
-    return updated
-
-
-async def apply_sheet_schedules(
-    session: AsyncSession, semesters: list[spec.Semester], tz: ZoneInfo
-) -> int:
-    """Apply sheet rhythms of all semesters (e.g. after the indexer created new sheets)."""
-    updated = 0
-    for sem in semesters:
-        modules = {
-            m.key: m
-            for m in (
-                await session.scalars(select(Module).where(Module.semester_id == sem.id))
-            ).all()
-        }
-        for mod in sem.modules:
-            if mod.id in modules:
-                updated += await apply_sheet_schedule(session, modules[mod.id], sem, mod, tz)
-    await session.commit()
-    return updated
-
-
 async def sync_semester(
     session: AsyncSession, sem: spec.Semester, tz: ZoneInfo, report: SyncReport | None = None
 ) -> SyncReport:
@@ -232,7 +184,6 @@ async def sync_semester(
         elif _set(db_mod, values):
             report.modules_updated += 1
         await _sync_items(session, db_mod, _planned_items(sem, mod, tz), report)
-        report.items_updated += await apply_sheet_schedule(session, db_mod, sem, mod, tz)
 
     report.orphaned_modules += sorted(
         f"{sem.id}/{key}" for key in modules.keys() - {m.id for m in sem.modules}

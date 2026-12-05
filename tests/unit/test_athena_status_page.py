@@ -31,14 +31,17 @@ async def populate(sessions, tmp_path, pdf):
     os_dir.mkdir(parents=True)
     (os_dir / "VL03_Speicher.pdf").write_bytes(pdf(["Einleitung", "Seitentabellen und TLB"]))
     (os_dir / "Blatt02.pdf").write_bytes(pdf(["Aufgabe 1: Deadlocks"]))
+    (os_dir / "Blatt03.pdf").write_bytes(pdf(["Aufgabe 1: Scheduling"]))  # no ILIAS deadline
     (os_dir / "Scan.pdf").write_bytes(pdf([""]))
     (os_dir / "Kaputt.pdf").write_bytes(b"not a pdf")
     async with sessions() as session:
         await sync_semesters(session, [SEMESTER], TZ)
         await index_files(session, tmp_path)
         await extract_pending(session, tmp_path)
-        sheet = await session.scalar(select(Item).where(Item.kind == ItemKind.EXERCISE_SHEET))
-        sheet.due_at = dt.datetime.now(TZ) + dt.timedelta(days=3)
+        sheet = await session.scalar(
+            select(Item).where(Item.kind == ItemKind.EXERCISE_SHEET, Item.number == 2)
+        )
+        sheet.due_at, sheet.due_source = dt.datetime.now(TZ) + dt.timedelta(days=3), "ilias"
         session.add(
             Event(
                 source="crawler",
@@ -58,7 +61,7 @@ async def populate(sessions, tmp_path, pdf):
 
 
 def client(sessions, tmp_path) -> httpx.AsyncClient:
-    app = create_status_app(sessions, tmp_path, TZ, lambda: [SEMESTER])
+    app = create_status_app(sessions, tmp_path, TZ)
     return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test")
 
 
@@ -71,6 +74,7 @@ async def test_page_shows_open_sheets_crawl_and_problems(sessions, tmp_path, pdf
     assert "WS26/27" in html
     assert "<b>Betriebssysteme</b> Blatt 2: Abgabe" in html
     assert "in 3 Tagen" in html
+    assert '<b>Betriebssysteme</b> Blatt 3: <span class="muted">Abgabe unbekannt</span>' in html
     assert "Letzter Crawl" in html and ">ok<" in html
     assert "ws26/os/Blatt02.pdf" in html
     assert "1 mit Extraktionsfehler" in html and "ws26/os/Kaputt.pdf" in html
@@ -122,11 +126,8 @@ async def test_files_outside_the_data_dir_are_not_served(sessions, tmp_path, pdf
         assert (await c.get("/files/abc")).status_code == 404
 
 
-async def test_empty_database_and_broken_semester_files(sessions, tmp_path):
-    def broken():
-        raise ValueError("bad yaml")
-
-    app = create_status_app(sessions, tmp_path, TZ, broken)
+async def test_empty_database(sessions, tmp_path):
+    app = create_status_app(sessions, tmp_path, TZ)
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as c:
         r = await c.get("/")

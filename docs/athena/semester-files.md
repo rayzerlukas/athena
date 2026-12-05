@@ -5,7 +5,8 @@ One YAML file per semester in the semesters directory (`semesters/` in the repo,
 `ws25`. Files starting with `_` are templates and ignored
 ([`_example.yaml`](../../semesters/_example.yaml)).
 
-Unknown keys are rejected, so typos fail with an error instead of being ignored.
+Unknown keys are rejected, so typos fail with an error instead of being ignored
+(except the removed `sheets`, see [module](#module)).
 
 ## Example
 
@@ -26,11 +27,6 @@ modules:
       - { weekday: mon, time: "10:00", duration_min: 90, room: "HS 1" }
     exercises:
       - { weekday: thu, time: "14:00" }
-    sheets:                  # weekly rhythm (optional)
-      release_weekday: tue   # a new sheet every Tuesday
-      due_weekday: wed       # due on Wednesday ...
-      due_weeks_after: 1     # ... one week after the release
-      due_time: "23:59"
     admission:
       min_points_percent: 50
       min_presentations: 1
@@ -61,56 +57,10 @@ modules:
 | `ects` | no | Credit points |
 | `ilias_ref` | no | ILIAS course `ref_id` (the number in the course URL, `…ref_id=123456`). Only modules with it are crawled. A module spread over several courses takes a list, see [several ILIAS courses](#several-ilias-courses) |
 | `lectures`, `exercises` | no | Weekly slots: `weekday` (`mon`…`sun`), `time` (`"HH:MM"`), `duration_min` (default 90), `room` |
-| `sheets` | no | Exercise-sheet rhythm, see below |
+| `sheets` | no | Removed (the sheet rhythm, #73): sheet deadlines come only from [ILIAS](ilias-crawler.md#sheet-deadlines). Still accepted and ignored, so older files load; delete it |
 | `track_sheets` | no | Default `true`. `false`: the module's exercise sheets never count as open (e.g. a course that only contains old material) |
 | `admission` | no | Exam admission rules: `min_points_percent`, `min_presentations`, `notes` |
 | `exam` | no | `date` (date or date-time; a date alone is shown without a time), `registration_deadline` (date), `room` |
-
-### Sheet rhythm (`sheets`)
-
-Deadlines of published sheets come from ILIAS or the sheet text first
-([sheet deadlines](ilias-crawler.md#sheet-deadlines)); the rhythm fills in where those
-have nothing and predicts sheets that are not published yet. Deadlines that only come
-from the rhythm have `due_source: rhythm` in the connector.
-
-
-| Key | Default | Description |
-|---|---|---|
-| `release_weekday` | – | Weekday a new sheet appears. Without it (and without `dates`) there is no rhythm: sheets only show up once found in ILIAS, without a deadline |
-| `every_weeks` | `1` | A new sheet every *n* weeks (`2` for a bi-weekly rhythm) |
-| `first_release` | first `release_weekday` on/after `start` | Release date of sheet 1 |
-| `last_release` | `end` | No sheet is released after this day |
-| `due_weekday` | – | Deadline weekday |
-| `due_weeks_after` | `1` | Weeks between release and deadline; the date then moves forward to `due_weekday` |
-| `due_time` | `23:59` | Deadline time |
-| `move_due_out_of_breaks` | `false` | A deadline on a lecture-free day moves on by whole weeks until it is outside the break |
-| `dates` | – | Irregular sheets instead of a rhythm: a list of `{release: date, due: date or date-time}`; sheet *n* is the *n*-th entry, a plain `due` date gets `due_time`. Cannot be combined with `release_weekday` |
-
-Sheet *n* is expected on the *n*-th release day, skipping lecture-free days. Example:
-release Tuesday, `due_weekday: wed`, `due_weeks_after: 1` → due on Wednesday of the
-following week (8 days). With `due_weeks_after: 0` it is due the next day.
-
-```yaml
-sheets:                      # every second Monday, due two weeks later (TGI)
-  release_weekday: mon
-  every_weeks: 2
-  due_weeks_after: 2
-
-sheets:                      # weekly until the end of January, no deadlines in the break (OS)
-  release_weekday: sun
-  due_weekday: sun
-  last_release: 2026-01-25
-  move_due_out_of_breaks: true   # sheet of 21.12. -> due 11.01. instead of 28.12.
-
-sheets:                      # irregular notebooks (GKI)
-  due_time: "12:00"
-  dates:
-    - { release: 2025-10-14, due: 2025-10-28 }
-    - { release: 2025-11-04, due: "2025-11-25T18:00" }
-```
-
-The deadline is set on every sheet athena knows with the same number, and the status
-page lists the next expected sheet.
 
 ### Several ILIAS courses
 
@@ -147,8 +97,6 @@ On every worker start (and `python -m athena sync-semesters`):
 - lectures and tutorials are generated from the weekly slots, skipping `no_lectures`,
   numbered chronologically, timezone-aware (DST-safe),
 - the exam becomes an item (`due_at` = registration deadline, 23:59),
-- release and deadline from the sheet rhythm are applied to known exercise sheets
-  (also after every crawl),
 - personal state on items (submitted, points, notes, …) is **never** overwritten,
 - sessions that disappear from the schedule are deleted, or marked `cancelled` if they
   already carry personal state,

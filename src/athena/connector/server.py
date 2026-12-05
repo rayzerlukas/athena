@@ -3,6 +3,7 @@
 import datetime as dt
 from decimal import Decimal
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
@@ -21,6 +22,7 @@ from athena.db.models import (
 )
 from athena.extract import PDF_SUFFIXES, is_extractable
 from athena.search import read_pages, search
+from athena.timefmt import local
 
 INSTRUCTIONS = """\
 athena holds the user's university course material (KIT): lecture slides, exercise
@@ -42,6 +44,7 @@ How to use it:
 - For exam preparation, find past exams of the module with list_files (folders and file
   names like "Klausur", "Altklausur", "Exam") or search_documents, read them with
   read_document, and relate them to the lecture via outline and search.
+- Times are local (the user's timezone) with their UTC offset; state them as they are.
 - When you use the material, cite it as <file path>, p. <page> (and the chapter if known).
 - Pages can be empty when a PDF has no extractable text (e.g. scanned slides).
 """
@@ -58,6 +61,8 @@ def _extraction_note(file: File) -> str | None:
         return f"Text extraction failed: {file.extraction_error}"
     return None
 
+
+DEFAULT_TZ = ZoneInfo("Europe/Berlin")
 
 READ_ONLY = ToolAnnotations(read_only_hint=True, open_world_hint=False)
 
@@ -125,7 +130,7 @@ class FileInfo(BaseModel):
     path: str
     page_count: int | None
     exercise_sheet: int | None = Field(None, description="Sheet number if this is a sheet")
-    downloaded_at: dt.datetime
+    downloaded_at: dt.datetime = Field(description="Local time with UTC offset")
 
 
 class Assignment(BaseModel):
@@ -135,16 +140,17 @@ class Assignment(BaseModel):
     number: int | None
     title: str | None
     starts_at: dt.datetime | dt.date | None = Field(
-        None, description="Exam date and time; only a date if the time is not known yet"
+        default=None,
+        description="Exam date and time (local time with UTC offset); only a date if the time "
+        "is not known yet; null for sheets",
     )
-    due_at: dt.datetime | None = Field(None, description="Submission / registration deadline")
+    due_at: dt.datetime | None = Field(
+        default=None,
+        description="Submission deadline from ILIAS (sheets) or registration deadline (exams), "
+        "local time with UTC offset. Null for a sheet: deadline unknown, ILIAS gives none",
+    )
     overdue: bool = Field(
         default=False, description="Deadline has passed (only with include_overdue)"
-    )
-    due_source: str | None = Field(
-        default=None,
-        description="Where the deadline comes from: ilias, text (sheet PDF) or rhythm "
-        "(estimated from the semester file)",
     )
     file_ids: list[int] = []
 
@@ -189,7 +195,9 @@ def build_server(
     sessions: async_sessionmaker[AsyncSession],
     max_pages: int = 20,
     open_sheet_max_age_days: int = 14,
+    tz: ZoneInfo = DEFAULT_TZ,
 ) -> MCPServer:
+    """The MCP server; times in results are converted to `tz`."""
     server = MCPServer(
         "athena",
         title="athena: course material",
@@ -401,7 +409,7 @@ def build_server(
                 path=f.path,
                 page_count=f.page_count,
                 exercise_sheet=number,
-                downloaded_at=f.downloaded_at,
+                downloaded_at=local(f.downloaded_at, tz),
             )
             for f, number in rows
         ]
@@ -412,15 +420,18 @@ def build_server(
     ) -> list[Assignment]:
         """Exercise sheets that still need work, and upcoming exams.
 
-        A sheet is open if it is not marked as submitted and its deadline is not over; sheets
-        without a known deadline count as open for a limited time after they appeared.
-        Modules can opt out of sheet tracking.
+        A sheet is open if it is not marked as submitted and its ILIAS deadline is not over;
+        sheets without a deadline in ILIAS (due_at null: deadline unknown) count as open for
+        a limited time after they appeared. Modules can opt out of sheet tracking.
+        Times are local with their UTC offset.
 
         Args:
             semester: Optional semester id (e.g. "ws25"); default: all semesters.
             include_overdue: Also list sheets whose deadline has passed (marked overdue).
         """
         now = dt.datetime.now(dt.UTC)
+        # date-only exams are stored at local midnight: keep them through the exam day
+        day_start = dt.datetime.combine(now.astimezone(tz).date(), dt.time(0, 0), tzinfo=tz)
         async with sessions() as session:
             await _check_filters(session, None, semester)
             sheets = await open_sheets(
@@ -436,7 +447,7 @@ def build_server(
                 .where(
                     Item.kind == ItemKind.EXAM,
                     Item.cancelled.is_(False),
-                    (Item.starts_at.is_(None)) | (Item.starts_at >= now),
+                    (Item.starts_at.is_(None)) | (Item.starts_at >= day_start),
                 )
                 .order_by(Item.starts_at.asc().nulls_last())
             )
@@ -467,10 +478,8 @@ def build_server(
                 kind=ItemKind.EXERCISE_SHEET.value,
                 number=s.number,
                 title=items[s.item_id].title,
-                starts_at=items[s.item_id].starts_at,
-                due_at=s.due_at,
+                due_at=local(s.due_at, tz),
                 overdue=s.overdue,
-                due_source=s.due_source,
                 file_ids=sorted(file_ids.get(s.item_id, [])),
             )
             for s in sheets
@@ -482,10 +491,11 @@ def build_server(
                 kind=item.kind.value,
                 number=item.number,
                 title=item.title,
-                starts_at=exam_day(m) or item.starts_at,
-                due_at=item.due_at,
+                starts_at=exam_day(m) or local(item.starts_at, tz),
+                due_at=local(item.due_at, tz),
             )
             for item, m in exams
+            if item.starts_at is None or item.starts_at >= now or exam_day(m) is not None
         ]
         return result
 

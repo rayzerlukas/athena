@@ -8,7 +8,7 @@ import time
 from zoneinfo import ZoneInfo
 
 import httpx
-from conftest import MCP_URL, ROOT, STATUS_URL, TODAY, compose, mcp_client, result
+from conftest import ILIAS_DUE, MCP_URL, ROOT, STATUS_URL, compose, mcp_client, result
 
 
 def test_services_are_running(stack):
@@ -45,16 +45,19 @@ async def test_worker_indexed_and_connector_searches(indexed):
         assert "TLB" in doc["pages"][1]["text"]
 
 
-async def test_sheet_deadline_from_sheet_text(indexed):
+async def test_sheet_deadline_only_from_ilias(indexed):
     async with mcp_client() as client:
         items = result(await client.call_tool("open_assignments", {}))
-    sheet = next(a for a in items if a["kind"] == "exercise_sheet")
-    assert (sheet["module"], sheet["number"]) == ("os", 1)
-    # "Abgabe bis <date>, 12:00 Uhr" in the sheet wins over the semester-file rhythm
-    assert sheet["due_source"] == "text"
-    due = dt.datetime.fromisoformat(sheet["due_at"]).astimezone(ZoneInfo("Europe/Berlin"))
-    assert (due.date(), due.hour) == (TODAY + dt.timedelta(days=4), 12)
-    assert any(a["kind"] == "exam" for a in items)
+    sheets = [a for a in items if a["kind"] == "exercise_sheet"]
+    assert [(s["module"], s["number"]) for s in sheets] == [("os", 1), ("os", 2)]
+    # the ILIAS exercise page gives the deadline, not "Abgabe bis ..." in the sheet text;
+    # returned in local time with its offset, not in UTC
+    due = dt.datetime.fromisoformat(sheets[0]["due_at"])
+    expected = dt.datetime.combine(ILIAS_DUE, dt.time(9, 0), tzinfo=ZoneInfo("Europe/Berlin"))
+    assert due == expected and due.utcoffset() == expected.utcoffset()
+    assert sheets[1]["due_at"] is None  # no deadline in ILIAS: deadline unknown
+    exam = next(a for a in items if a["kind"] == "exam")
+    assert exam["starts_at"].endswith(("+01:00", "+02:00"))
 
 
 def test_status_page(indexed):
@@ -65,6 +68,8 @@ def test_status_page(indexed):
         time.sleep(2)
     # the exam is always within 14 days
     assert "Betriebssysteme: Klausur" in page
+    assert "<b>Betriebssysteme</b> Blatt 1: Abgabe" in page
+    assert '<b>Betriebssysteme</b> Blatt 2: <span class="muted">Abgabe unbekannt</span>' in page
     assert ">ok<" in page and "ohne ILIAS-Download" in page
     assert "Version " in page
 

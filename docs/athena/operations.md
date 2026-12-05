@@ -143,4 +143,4 @@ PFERD prints its own progress and a summary of added/changed files.
 | Connector returns 401 | Missing/wrong `Authorization: Bearer` header in the client |
 | Connector refuses to start | `ATHENA_MCP_TOKEN` missing while listening on a non-local address |
 | Permission denied writing `/data/files` | Host directory not writable by uid 1000: `sudo chown 1000:1000 data` |
-| Open sheets have no deadlines | No `release_weekday` in the module's `sheets` rhythm |
+| Open sheets have no deadlines | Deadlines come only from ILIAS ([sheet deadlines](ilias-crawler.md#sheet-deadlines)): the exercise assignment has none, or its title names no sheet number (warning `ILIAS assignment without a sheet number`); `.pferd-pages/` shows what ILIAS delivered |

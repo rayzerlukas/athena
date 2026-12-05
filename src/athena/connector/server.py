@@ -12,16 +12,13 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from athena.assignments import exam_day, open_sheets
 from athena.db.models import (
-    DocumentPage,
-    ExamTask,
-    ExamTaskLink,
     File,
     Item,
     ItemKind,
     Module,
     OutlineEntry,
 )
-from athena.search import chapters_of, read_pages, search, tsquery
+from athena.search import read_pages, search
 
 INSTRUCTIONS = """\
 athena holds the user's university course material (KIT): lecture slides, exercise
@@ -39,8 +36,9 @@ How to use it:
 - Use list_modules to see the courses, list_files to browse a course's documents, and
   open_assignments for exercise sheets that are not marked as submitted yet and for
   upcoming exams.
-- For exam preparation use exam_tasks (past exam tasks of a module, optionally by topic,
-  with solution pages and related lecture pages) or exam_tasks_for_lecture.
+- For exam preparation, find past exams of the module with list_files (folders and file
+  names like "Klausur", "Altklausur", "Exam") or search_documents, read them with
+  read_document, and relate them to the lecture via outline and search.
 - When you use the material, cite it as <file path>, p. <page> (and the chapter if known).
 - Pages can be empty when a PDF has no extractable text (e.g. scanned slides).
 """
@@ -62,29 +60,6 @@ class SearchResult(BaseModel):
     )
     chapter: str | None = Field(
         None, description="Chapter or slide title the page belongs to (see outline)"
-    )
-
-
-class RelatedPage(BaseModel):
-    file_id: int
-    path: str
-    page: int
-    chapter: str | None
-    score: float = Field(description="Full-text match strength; higher is closer")
-
-
-class ExamTaskResult(BaseModel):
-    exam_file_id: int
-    exam_path: str
-    module: str
-    number: int
-    title: str | None
-    first_page: int
-    last_page: int
-    solution_file_id: int | None = Field(None, description="Solution document, if found")
-    solution_pages: list[int] = Field([], description="First and last page of the solution")
-    related: list[RelatedPage] = Field(
-        [], description="Lecture/sheet pages with the most terms in common, best first"
     )
 
 
@@ -158,59 +133,6 @@ class Assignment(BaseModel):
 
 def _float(value: Decimal | None) -> float | None:
     return float(value) if value is not None else None
-
-
-async def _task_results(session: AsyncSession, tasks: list[ExamTask]) -> list[ExamTaskResult]:
-    if not tasks:
-        return []
-    task_ids = [task.id for task in tasks]
-    links = (
-        await session.scalars(
-            select(ExamTaskLink)
-            .where(ExamTaskLink.task_id.in_(task_ids))
-            .order_by(ExamTaskLink.task_id, ExamTaskLink.rank)
-        )
-    ).all()
-    file_ids = {task.file_id for task in tasks} | {link.file_id for link in links}
-    paths = dict(
-        (await session.execute(select(File.id, File.path).where(File.id.in_(file_ids)))).all()
-    )
-    modules = dict(
-        (
-            await session.execute(
-                select(Module.id, Module.key).where(Module.id.in_({t.module_id for t in tasks}))
-            )
-        ).all()
-    )
-    chapters = await chapters_of(session, [(link.file_id, link.page) for link in links])
-    by_task: dict[int, list[RelatedPage]] = {}
-    for link in links:
-        by_task.setdefault(link.task_id, []).append(
-            RelatedPage(
-                file_id=link.file_id,
-                path=paths.get(link.file_id, ""),
-                page=link.page,
-                chapter=chapters.get((link.file_id, link.page)),
-                score=round(link.score, 4),
-            )
-        )
-    return [
-        ExamTaskResult(
-            exam_file_id=task.file_id,
-            exam_path=paths.get(task.file_id, ""),
-            module=modules.get(task.module_id, ""),
-            number=task.number,
-            title=task.title,
-            first_page=task.first_page,
-            last_page=task.last_page,
-            solution_file_id=task.solution_file_id,
-            solution_pages=[task.solution_first_page, task.solution_last_page]
-            if task.solution_first_page and task.solution_last_page
-            else [],
-            related=by_task.get(task.id, []),
-        )
-        for task in tasks
-    ]
 
 
 async def _check_filters(
@@ -381,85 +303,6 @@ def build_server(
                 for e in entries
             ],
         )
-
-    @server.tool(annotations=READ_ONLY)
-    async def exam_tasks(
-        module: str, topic: str | None = None, semester: str | None = None, limit: int = 30
-    ) -> list[ExamTaskResult]:
-        """Tasks of past exams of a module, with the lecture pages they relate to.
-
-        Use it for exam preparation ("Was kam zu Paging in Altklausuren dran?"): optionally
-        filtered by a topic (full-text, like search_documents). Each task lists its exam
-        pages, the solution pages if a solution exists, and the lecture/sheet pages with
-        the most terms in common. Read the pages with read_document before answering.
-
-        Args:
-            module: Module id (e.g. "os").
-            topic: Optional search terms; only tasks whose text matches.
-            semester: Optional semester id.
-            limit: Maximum number of tasks (1-100).
-        """
-        async with sessions() as session:
-            await _check_filters(session, module, semester)
-            stmt = (
-                select(ExamTask)
-                .join(Module, Module.id == ExamTask.module_id)
-                .join(File, File.id == ExamTask.file_id)
-                .where(Module.key == module)
-                .order_by(File.path.desc(), ExamTask.number)
-                .limit(max(1, min(limit, 100)))
-            )
-            if semester:
-                stmt = stmt.where(Module.semester_id == semester)
-            if topic and topic.strip():
-                matching = (
-                    select(DocumentPage.file_id)
-                    .where(
-                        DocumentPage.file_id == ExamTask.file_id,
-                        DocumentPage.page.between(ExamTask.first_page, ExamTask.last_page),
-                        DocumentPage.search.op("@@")(tsquery(topic.strip())),
-                    )
-                    .correlate(ExamTask)
-                    .exists()
-                )
-                stmt = stmt.where(matching)
-            tasks = list((await session.scalars(stmt)).all())
-            return await _task_results(session, tasks)
-
-    @server.tool(annotations=READ_ONLY)
-    async def exam_tasks_for_lecture(
-        file_id: int, first_page: int | None = None, last_page: int | None = None
-    ) -> list[ExamTaskResult]:
-        """Past exam tasks related to a lecture document (or a page range of it).
-
-        Args:
-            file_id: The lecture document (from search_documents, list_files or outline).
-            first_page: Optional start of the page range (e.g. a chapter from outline).
-            last_page: Optional end of the page range.
-        """
-        async with sessions() as session:
-            if await session.get(File, file_id) is None:
-                raise ToolError(
-                    f"No document with file_id {file_id}. "
-                    "Get file ids from search_documents or list_files."
-                )
-            stmt = select(ExamTaskLink.task_id).where(ExamTaskLink.file_id == file_id)
-            if first_page is not None:
-                stmt = stmt.where(ExamTaskLink.page >= first_page)
-            if last_page is not None:
-                stmt = stmt.where(ExamTaskLink.page <= last_page)
-            task_ids = set((await session.scalars(stmt)).all())
-            tasks = list(
-                (
-                    await session.scalars(
-                        select(ExamTask)
-                        .join(File, File.id == ExamTask.file_id)
-                        .where(ExamTask.id.in_(task_ids))
-                        .order_by(File.path.desc(), ExamTask.number)
-                    )
-                ).all()
-            )
-            return await _task_results(session, tasks)
 
     @server.tool(annotations=READ_ONLY)
     async def list_modules(semester: str | None = None) -> list[ModuleInfo]:

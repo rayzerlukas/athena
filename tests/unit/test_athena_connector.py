@@ -73,8 +73,6 @@ async def test_tools_are_listed_and_read_only(sessions):
         "search_documents",
         "read_document",
         "outline",
-        "exam_tasks",
-        "exam_tasks_for_lecture",
         "list_modules",
         "list_files",
         "open_assignments",

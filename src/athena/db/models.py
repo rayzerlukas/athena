@@ -218,44 +218,6 @@ class DocumentPage(Base):
     file: Mapped[File] = relationship(back_populates="pages")
 
 
-class ExamTask(Base):
-    """One task of a past exam (see athena.exams)."""
-
-    __tablename__ = "exam_tasks"
-
-    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
-    file_id: Mapped[int] = mapped_column(ForeignKey("files.id", ondelete="CASCADE"), index=True)
-    module_id: Mapped[int] = mapped_column(ForeignKey("modules.id", ondelete="CASCADE"), index=True)
-    number: Mapped[int]
-    title: Mapped[str | None] = mapped_column(Text)
-    first_page: Mapped[int]
-    last_page: Mapped[int]
-    solution_file_id: Mapped[int | None] = mapped_column(
-        ForeignKey("files.id", ondelete="SET NULL")
-    )
-    solution_first_page: Mapped[int | None]
-    solution_last_page: Mapped[int | None]
-
-    links: Mapped[list["ExamTaskLink"]] = relationship(
-        cascade="all, delete-orphan", passive_deletes=True, order_by="ExamTaskLink.rank"
-    )
-
-
-class ExamTaskLink(Base):
-    """A lecture page related to an exam task (full-text match), best first."""
-
-    __tablename__ = "exam_task_links"
-
-    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
-    task_id: Mapped[int] = mapped_column(
-        ForeignKey("exam_tasks.id", ondelete="CASCADE"), index=True
-    )
-    file_id: Mapped[int] = mapped_column(ForeignKey("files.id", ondelete="CASCADE"), index=True)
-    page: Mapped[int]
-    score: Mapped[float]
-    rank: Mapped[int]
-
-
 class OutlineEntry(Base):
     """One chapter / slide title of a document (see athena.outline)."""
 

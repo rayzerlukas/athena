@@ -47,24 +47,10 @@ documents).
 
 ## Past exams
 
-After each crawl that extracted something, athena rebuilds an index of past exams
-(`src/athena/exams.py`, tables `exam_tasks` and `exam_task_links`), rule-based:
-
-- **Exams** are documents whose name or folder says so: `Altklausur…`, `Klausur…`,
-  `Probeklausur`, `Nachklausur`, `exam` (as a word). A solution (`…_Loesung`, `solution`,
-  `mit Lösungen`) is paired with its exam by name.
-- **Tasks** start at a heading at the beginning of a line: `Aufgabe 3 (12 Punkte): Paging`,
-  `Task 2`, `Problem 1`, `Frage 4`. Numbers must increase by one, so references in the text
-  ("siehe Aufgabe 2") and sub-tasks (`Aufgabe 2.1`) don't split a task. Points are removed
-  from the title. Exams without such headings are logged ("exam without recognisable
-  tasks").
-- **Solution pages** come from the solution's own task headings.
-- **Related pages:** the 40 most frequent terms of a task are searched (OR) in the same
-  module's other documents (not exams, solutions or own submissions); the best page of
-  each of the top 3 documents is stored with its score and chapter.
-
-The links are hints, not judgements: Claude reads the pages and decides when asked. The
-connector exposes them as `exam_tasks` and `exam_tasks_for_lecture`.
+athena has no index of past exams: finding tasks in exam text would need parsing rules
+(#74). Claude finds past exams with `list_files` (folders and names like `Klausur`,
+`Altklausur`) or `search_documents`, reads them with `read_document` and relates them to
+the lecture with `outline` and search.
 
 ## Search
 

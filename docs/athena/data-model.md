@@ -10,8 +10,6 @@ worker starts. A test fails if models and migrations drift apart.
 | `items` | things you attend, hand in or sit: `lecture`, `tutorial`, `exercise_sheet`, `exam`; dates (`starts_at`, `ends_at`, `due_at` with `due_source`: `ilias` / `text` / `rhythm`), room, `cancelled`, and personal state (`attended`, `submitted`, `presented`, `points`, `max_points`, `grade`, `notes`) | sync (schedule, rhythm deadlines), crawl (deadlines from ILIAS and sheet text), indexer (sheets), crawl (submitted, from own ILIAS submissions) |
 | `files` | downloaded documents: path relative to the data dir, SHA-256, size, MIME type, link to module and item, extraction status (`text_sha256`, `page_count`, `extraction_error`) | indexer, extractor |
 | `document_pages` | text per page with a generated `search` tsvector (German + English, GIN index) | extractor |
-| `exam_tasks` | tasks of past exams: exam file, number, title, pages, solution file and pages ([past exams](search.md#past-exams)) | exam index (rebuilt after crawls) |
-| `exam_task_links` | lecture/sheet pages related to an exam task: file, page, score, rank | exam index |
 | `outline_entries` | outline per document: title, level, page range, position ([outline](search.md#outline)) | extractor |
 | `heartbeats` | last sign of life of the `worker`, with the worker's state and next planned crawl; `backup`: result of the last backup run | worker, backup script ([operations.md](operations.md#health-checks)) |
 | `events` | append-only log: source (`schedule`, `crawler`, `manual`; `bot` in old rows), action, JSON payload | sync, indexer, worker (`crawl`: outcome of each crawl, for the status page) |

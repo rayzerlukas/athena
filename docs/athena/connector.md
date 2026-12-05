@@ -12,8 +12,6 @@ All tools are read-only (`readOnlyHint`).
 |---|---|---|
 | `search_documents` | `query`, `module?`, `semester?`, `limit?` (1-50, default 10), `include_submissions?` (own uploads, default no) | Ranked page hits: `file_id`, `path`, `page`, `page_count`, `module`, `snippet`, `other_pages` (further matching pages of the same file), `chapter` (outline entry of the page); see [ranking](search.md#ranking) |
 | `read_document` | `file_id`, `first_page?` (default 1), `last_page?` | Page texts, at most `ATHENA_MCP_MAX_PAGES` per call, plus a `note` telling Claude how to continue |
-| `exam_tasks` | `module`, `topic?`, `semester?`, `limit?` | Tasks of past exams (exam pages, solution pages, related lecture pages with chapter), optionally only those matching a topic; see [past exams](search.md#past-exams) |
-| `exam_tasks_for_lecture` | `file_id`, `first_page?`, `last_page?` | Past exam tasks related to a lecture document or a page range of it (e.g. one chapter) |
 | `outline` | `file_id` | Chapters or slide titles with page ranges (from PDF bookmarks, else slide titles; see [outline](search.md#outline)) |
 | `list_modules` | `semester?` | Modules with ECTS, number of files and open exercise sheets |
 | `list_files` | `module`, `semester?`, `path_contains?` | Documents of a module (newest first) with `file_id`, page count, sheet number |
@@ -44,7 +42,6 @@ Example questions:
 - "Erklär mir, wie der TLB funktioniert, mit Bezug auf die Vorlesungsfolien."
 - "Welche Abgaben sind noch offen?"
 - "Was kam zu Paging in den OS-Altklausuren dran?"
-- "Welche Klausuraufgaben gehören zu Vorlesung 5?"
 
 ## Running it
 

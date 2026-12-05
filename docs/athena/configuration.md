@@ -66,25 +66,34 @@ in the env file applies without a restart:
 | Variable | Read again by | When |
 |---|---|---|
 | `ATHENA_ILIAS_USERNAME`, `ATHENA_ILIAS_PASSWORD`, `ATHENA_ILIAS_TOTP_SECRET` | worker | before each crawl or [job](operations.md#jobs) |
-| `ATHENA_CRAWL_INTERVAL_MINUTES`, `ATHENA_CRAWL_VIDEOS` | worker | before each crawl or job (a new interval counts from the end of the last crawl) |
+| `ATHENA_CRAWL_INTERVAL_MINUTES`, `ATHENA_CRAWL_VIDEOS` | worker | before each crawl or job (a new interval counts from the end of the last crawl). The worker publishes the interval in its heartbeat, so the connector's [crawl health](connector.md#crawl-health) uses the new one too |
 | `ATHENA_MCP_TOKEN` | web process | on every `/mcp` request (cached until `.env` or the env file changes); the old token stops working at once |
 
 The web app (#88, #89) writes them into the file named by `ATHENA_ENV_FILE`, never into
 the database, so secrets stay out of the daily database dumps
-([decisions.md](../decisions.md)). How it writes:
+([decisions.md](../decisions.md)). It writes only through `live_config.save`, which
+accepts the live settings above and nothing else (`env_file.update` needs an explicit
+list of allowed keys). How it writes:
 
 - atomically (a temporary file in the same directory, then a rename), so a reader never
-  sees half a file. The directory must be writable by the web process (uid 1000 in the
-  containers);
+  sees half a file. **The config directory itself** (e.g. `data/config`), not only the
+  file, must be writable by the web process (uid 1000 in the containers); otherwise
+  saving fails with a plain error naming the file. A symlinked env file is followed:
+  its target is replaced, the link stays;
 - with mode 600; reading a file that others can read tightens it to 600;
 - comments, blank lines and other keys stay as they are; a changed key keeps its line, a
   new one is appended;
 - values in single quotes (`KEY='value'`), so `$`, `#`, spaces and quotes in passwords
   stay literal. Values with line breaks or `${` are refused: python-dotenv, which reads
   the file, would expand `${…}` even in single quotes;
+- `ATHENA_MCP_TOKEN` can only be replaced by a new token of at least 32 characters
+  (`secrets.token_urlsafe(32)` gives 43); removing or emptying it is refused, since it
+  would lock Claude out;
 - every change is logged in `events` (source `web`, action `config_changed`) with the
   names of the changed keys; values only for the crawl interval and the videos flag,
-  never secrets or the KIT account.
+  never secrets or the KIT account. The event is written after the file; if the
+  database is down, the change still applies and only its log entry is missing (logged
+  as an error).
 
 **Precedence still holds:** a real environment variable wins over the files. A key set in
 Compose's `environment:` (or `env_file:`) can't be changed by the web app; it refuses

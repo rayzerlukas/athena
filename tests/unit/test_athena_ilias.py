@@ -9,6 +9,7 @@ from athena.db.models import Module
 from athena.ilias.auth import CredentialsAuthenticator, TotpAuthenticator
 from athena.ilias.crawl import (
     CREDENTIALS_TYPE,
+    NO_TOTP_TYPE,
     TOTP_TYPE,
     build_config,
     crawl_targets,
@@ -113,10 +114,42 @@ def test_build_config_is_headless_and_polite(tmp_path):
 
 
 def test_build_config_without_totp(tmp_path):
+    """Regression (#91 review): without `tfa_auth` PFERD prompts on stdin when KIT asks
+    for a code; in the container that never returns and the worker hangs."""
     settings = make_settings(tmp_path, ilias_totp_secret=None)
     parser = build_config(settings, crawl_targets(modules(), tmp_path))
-    assert "auth:athena-tfa" not in parser
-    assert "tfa_auth" not in parser["crawl:os"]
+    assert parser["auth:athena-tfa"]["type"] == NO_TOTP_TYPE
+    assert parser["crawl:os"]["tfa_auth"] == "auth:athena-tfa"
+
+
+async def test_crawl_login_without_totp_secret_fails_cleanly(tmp_path):
+    """The crawl's own login (PFERD config, authenticators, Shibboleth) against a fake
+    ILIAS that requires a TOTP code: a clean `TotpMissing`, no prompt, no hang."""
+    import asyncio
+
+    import aiohttp
+    from fake_ilias import FakeIlias
+
+    from athena.ilias.auth import TotpMissing
+
+    fake = FakeIlias("uabcd", "pw", pyotp.random_base32())
+    await fake.start()
+    try:
+        settings = make_settings(tmp_path, ilias_totp_secret=None)
+        register_authenticators(settings)
+        pferd = Pferd(
+            Config(build_config(settings, crawl_targets(modules(), tmp_path))), None, None
+        )
+        pferd._load_authenticators()
+        pferd._load_crawlers()
+        login = pferd._crawlers["crawl:os"]._shibboleth_login
+        login._ilias_url = fake.ilias_url  # the crawler is fixed to KIT's ILIAS
+        async with aiohttp.ClientSession() as session:
+            with pytest.raises(TotpMissing):
+                await asyncio.wait_for(login.login(session), 10)
+    finally:
+        await fake.stop()
+    assert fake.logins == 0
 
 
 async def test_pferd_loads_our_config_and_authenticators(tmp_path):

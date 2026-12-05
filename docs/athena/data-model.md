@@ -10,7 +10,7 @@ worker starts. A test fails if models and migrations drift apart.
 | `files` | downloaded documents: path relative to the data dir, SHA-256, size, MIME type, link to module and item, extraction status (`text_sha256`, `page_count`, `extraction_error`) | indexer, extractor |
 | `document_pages` | text per page with a generated `search` tsvector (German + English, GIN index) | extractor |
 | `outline_entries` | outline per document from its PDF bookmarks: title, level, page range, position ([outline](search.md#outline)) | extractor |
-| `heartbeats` | last sign of life of the `worker`, with the worker's state and next planned crawl; `backup`: result of the last backup run | worker, backup script ([operations.md](operations.md#health-checks)) |
+| `heartbeats` | last sign of life of the `worker`, with the worker's state (`idle`, `crawling`, `test_login`), current job, next planned crawl and crawl interval; `backup`: result of the last backup run | worker, backup script ([operations.md](operations.md#health-checks)) |
 | `jobs` | work the web process asks the worker to do: `kind` (`crawl`, `test_login`), `state` (`queued`, `running`, `done`, `failed`), `requested_at`, `started_at`, `finished_at`, `progress` (current step), `result` (JSON), `error` (plain words, never secrets) ([operations.md](operations.md#jobs)) | web process (inserts), worker (runs) |
 | `events` | append-only log: source (`crawler`, `manual`, `web`; `schedule` and `bot` in old rows), action, JSON payload | indexer, worker (`crawl`: outcome of each crawl, for the status page; with `job_id` for a `crawl` job), `athena modules` (`module_added`, `module_removed`), web process (`job_requested`; `config_changed` with the changed keys, never secret values) |
 

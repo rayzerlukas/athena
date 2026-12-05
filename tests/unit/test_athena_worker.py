@@ -46,6 +46,23 @@ async def until(check: Callable[[], Awaitable[bool]], timeout: float = 10) -> No
         await asyncio.sleep(0.02)
 
 
+async def idle_beat(sessions) -> health.Beat:
+    """The first heartbeat of an idle worker that knows its next crawl (the heartbeat is
+    written by its own task, a moment after the state changed)."""
+    found: dict[str, health.Beat] = {}
+
+    async def idle() -> bool:
+        async with sessions() as session:
+            beat = (await health.heartbeats(session)).get("worker")
+        if beat is None or beat.data["state"] != "idle" or not beat.data["next_crawl_at"]:
+            return False
+        found["beat"] = beat
+        return True
+
+    await until(idle)
+    return found["beat"]
+
+
 def job_state(sessions, job_id: int, *states: JobState) -> Callable[[], Awaitable[bool]]:
     async def check() -> bool:
         async with sessions() as session:
@@ -83,8 +100,7 @@ async def test_crawl_job_counts_as_a_crawl(sessions, settings, pinged, monkeypat
 
     stop, task = start(settings)
     await until(job_state(sessions, job.id, JobState.DONE))
-    async with sessions() as session:
-        beat = (await health.heartbeats(session))["worker"]
+    beat = await idle_beat(sessions)
     await finish(stop, task)
 
     # the job replaced the crawl at start; the next one follows one interval later
@@ -100,6 +116,84 @@ async def test_crawl_job_counts_as_a_crawl(sessions, settings, pinged, monkeypat
     assert next_at - done.finished_at == pytest.approx(
         dt.timedelta(minutes=180), abs=dt.timedelta(minutes=1)
     )
+    assert beat.data["crawl_interval_minutes"] == 180
+    assert "note" not in done.result  # files came from ILIAS
+
+
+@pytest.mark.parametrize(("username", "note"), [(None, "no_credentials"), ("uabcd", "no_modules")])
+async def test_crawl_job_without_download_has_a_note(
+    sessions, settings, pinged, monkeypatch, username, note
+):
+    """`done`, but nothing came from ILIAS: the result says why (for the web app)."""
+
+    async def fake_crawl(_settings, progress):
+        return CrawlResult(index=IndexReport(), download_ok=None)
+
+    monkeypatch.setattr(worker, "crawl_once", fake_crawl)
+    async with sessions() as session:
+        job = await jobs.request_job(session, "crawl")
+    live = settings.model_copy(
+        update={"ilias_username": username, "ilias_password": SecretStr("pw")}
+    )
+    stop, task = start(live)
+    await until(job_state(sessions, job.id, JobState.DONE))
+    await finish(stop, task)
+    async with sessions() as session:
+        assert (await jobs.get_job(session, job.id)).result["note"] == note
+
+
+async def test_outcome_is_stored_when_the_database_is_back(sessions, settings, pinged, monkeypatch):
+    """`jobs.finish` fails (database blip): the job must not stay `running`. The worker
+    retries, logs once, and runs no new job before the outcome is stored."""
+    calls: list[int] = []
+    real_finish = jobs.finish
+    logged: list[str] = []
+
+    async def flaky_finish(session, job_id, **kwargs):
+        calls.append(job_id)
+        if len(calls) < 4:
+            raise ConnectionError("database down")
+        await real_finish(session, job_id, **kwargs)
+
+    async def fake_login(_settings):
+        return LoginResult(True, "ok")
+
+    monkeypatch.setattr(jobs, "finish", flaky_finish)
+    monkeypatch.setattr(worker, "check_login", fake_login)
+    monkeypatch.setattr(worker.log, "exception", lambda msg, **_kw: logged.append(msg))
+    async with sessions() as session:
+        first = await jobs.request_job(session, "test_login")
+    stop, task = start(settings.model_copy(update={"crawl_interval_minutes": 0}))
+    await until(job_state(sessions, first.id, JobState.DONE))
+    await finish(stop, task)
+    assert calls == [first.id] * 4
+    assert logged == ["could not store a job's outcome, retrying quietly"]
+
+
+async def test_outcome_is_stored_on_stop(sessions, settings, monkeypatch):
+    """Stopped right after a job whose outcome could not be stored: one last try."""
+    calls: list[int] = []
+    real_finish = jobs.finish
+    stop = asyncio.Event()
+
+    async def finish_after_stop(session, job_id, **kwargs):
+        calls.append(job_id)
+        if not stop.is_set():
+            stop.set()
+            raise ConnectionError("database down")
+        await real_finish(session, job_id, **kwargs)
+
+    async def fake_login(_settings):
+        return LoginResult(True, "ok")
+
+    monkeypatch.setattr(jobs, "finish", finish_after_stop)
+    monkeypatch.setattr(worker, "check_login", fake_login)
+    async with sessions() as session:
+        job = await jobs.request_job(session, "test_login")
+    live = settings.model_copy(update={"crawl_interval_minutes": 0})
+    await asyncio.wait_for(worker.run(live, stop, poll_seconds=POLL), 10)
+    async with sessions() as session:
+        assert (await jobs.get_job(session, job.id)).state == JobState.DONE
 
 
 async def test_worker_wakes_up_for_a_job(sessions, settings, pinged, monkeypatch):
@@ -273,21 +367,30 @@ async def test_live_settings_apply_without_restart(sessions, settings, pinged, m
 
 async def test_worker_survives_database_errors_while_polling(settings, monkeypatch):
     attempts: list[str] = []
+    logged: list[str] = []
+    real_claim = jobs.claim_next
 
-    async def broken_claim(_session):
+    async def broken_claim(session):
         attempts.append("claim")
-        raise ConnectionError("database down")
+        if len(attempts) < 4:
+            raise ConnectionError("database down")
+        return await real_claim(session)
 
     async def broken_stale(_session, _before):
         raise ConnectionError("database down")
 
     monkeypatch.setattr(jobs, "claim_next", broken_claim)
     monkeypatch.setattr(jobs, "fail_stale", broken_stale)
+    monkeypatch.setattr(worker.log, "exception", lambda msg, **_kw: logged.append(msg))
+    monkeypatch.setattr(worker.log, "info", lambda msg, **_kw: logged.append(msg))
     stop, task = start(settings.model_copy(update={"crawl_interval_minutes": 0}))
 
     async def kept_polling() -> bool:
         assert not task.done()
-        return len(attempts) >= 3
+        return len(attempts) >= 6
 
     await until(kept_polling)
     await finish(stop, task)
+    # logged once while the database is down, once when it is back: no traceback per poll
+    assert logged.count("could not look for jobs, retrying quietly") == 1
+    assert logged.count("can look for jobs again") == 1

@@ -60,6 +60,9 @@ is from …, the last crawl failed: …"). The source is the worker's `crawl` ev
 heartbeat, the same as for the [status page](status-page.md); nothing extra is stored.
 The worker counts as not running when its heartbeat is older than 5 minutes; this
 takes precedence over the result of the last crawl, since it explains why nothing changes.
+The interval is the one the worker uses now (from its heartbeat; it can be changed live,
+[configuration.md](configuration.md#live-settings)); `ATHENA_CRAWL_INTERVAL_MINUTES` of the
+web process is only the fallback.
 The interval is the wait after a crawl finishes, so a long crawl delays the next success:
 while the worker is crawling, a last success within 3 × the interval still counts as fresh.
 Without ILIAS credentials or modules, crawls only index the local files and count as

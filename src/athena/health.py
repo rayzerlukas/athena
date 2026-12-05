@@ -130,6 +130,13 @@ class CrawlHealth:
     stale: bool
 
 
+def worker_interval(worker: Beat | None, fallback: int) -> int:
+    """The crawl interval the worker uses now (its heartbeat; the web app can change it
+    live), else `fallback` (the web process's own setting, e.g. an older worker)."""
+    value = worker.data.get("crawl_interval_minutes") if worker else None
+    return value if isinstance(value, int) and not isinstance(value, bool) else fallback
+
+
 def crawl_health(
     now: dt.datetime,
     worker: Beat | None,
@@ -143,8 +150,10 @@ def crawl_health(
     The interval is the wait after a crawl finishes, so a long, healthy crawl pushes the
     next success past two intervals: while the worker is crawling, a success within three
     intervals still counts as fresh. With crawling disabled the data is deliberately not
-    refreshed; it is never stale.
+    refreshed; it is never stale. The worker's heartbeat interval wins over
+    `crawl_interval_minutes` (`worker_interval`).
     """
+    crawl_interval_minutes = worker_interval(worker, crawl_interval_minutes)
     if crawl_interval_minutes <= 0:
         return CrawlHealth(False, last_success_at, None, stale=False)
     error = None
@@ -202,6 +211,7 @@ def problem(
     if worker is None or not worker.alive(now):
         age = fmt_age(worker.age(now)) if worker else "dem Start"
         return Problem("worker_down", WORKER_DOWN.format(age=age))
+    crawl_interval_minutes = worker_interval(worker, crawl_interval_minutes)
     if crawl_interval_minutes <= 0:
         return None
     candidates = [t for t in (last_crawl, parse_time(worker.data.get("started_at"))) if t]

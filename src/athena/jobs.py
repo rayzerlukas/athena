@@ -13,6 +13,7 @@ import datetime as dt
 from typing import Any
 
 from sqlalchemy import select, update
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from athena.db.models import Event, Job, JobKind, JobState, Source
@@ -43,26 +44,37 @@ async def request_job(session: AsyncSession, kind: JobKind | str) -> Job:
         kind = JobKind(kind)
     except ValueError as e:
         raise JobError(f"unknown job kind {kind!r}") from e
-    waiting = await session.scalar(
-        select(Job).where(Job.kind == kind, Job.state == JobState.QUEUED).order_by(Job.id)
-    )
-    if waiting is not None:
-        return waiting
-    job = Job(kind=kind, state=JobState.QUEUED)
-    session.add(job)
-    await session.flush()
+    for _ in range(3):
+        # a partial unique index allows one queued job per kind, so two concurrent
+        # requests can't both insert
+        inserted = await session.scalar(
+            insert(Job)
+            .values(kind=kind, state=JobState.QUEUED)
+            .on_conflict_do_nothing(index_elements=[Job.kind], index_where=Job.state == "queued")
+            .returning(Job.id)
+        )
+        if inserted is not None:
+            break
+        await session.commit()
+        waiting = await session.scalar(
+            select(Job).where(Job.kind == kind, Job.state == JobState.QUEUED)
+        )
+        if waiting is not None:
+            return waiting
+        # the waiting job started in between: try to queue a new one
+    else:
+        raise JobError(f"could not queue a {kind.value} job")
     session.add(
         Event(
             source=Source.WEB,
             action="job_requested",
             entity="job",
-            entity_id=str(job.id),
+            entity_id=str(inserted),
             data={"kind": kind.value},
         )
     )
     await session.commit()
-    await session.refresh(job)
-    return job
+    return await session.get_one(Job, inserted, populate_existing=True)
 
 
 async def latest_jobs(

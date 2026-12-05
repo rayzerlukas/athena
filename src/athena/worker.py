@@ -20,6 +20,7 @@ import contextlib
 import datetime as dt
 import signal
 from collections.abc import Callable
+from dataclasses import dataclass
 from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -88,8 +89,38 @@ async def crawl(
     return status, data, error
 
 
-async def run_job(settings: Settings, sessions: async_sessionmaker[AsyncSession], job: Job) -> None:
-    """Run a claimed job and write its outcome; never raises (but for cancellation)."""
+@dataclass(frozen=True)
+class Outcome:
+    """What a finished job reports (`jobs.finish`)."""
+
+    job_id: int
+    error: str | None
+    result: dict[str, Any] | None
+
+
+class _Quiet:
+    """Logs a failing database operation once, not on every poll, until it works again."""
+
+    def __init__(self, what: str) -> None:
+        self.what = what
+        self.failing = False
+
+    def failed(self, **context: Any) -> None:
+        if not self.failing:
+            log.exception(f"could not {self.what}, retrying quietly", **context)
+        self.failing = True
+
+    def ok(self) -> None:
+        if self.failing:
+            log.info(f"can {self.what} again")
+        self.failing = False
+
+
+async def run_job(
+    settings: Settings, sessions: async_sessionmaker[AsyncSession], job: Job
+) -> Outcome:
+    """Run a claimed job; never raises (but for cancellation). Returns its outcome, which
+    the caller stores (`store_outcome`)."""
     log.info("running job", job_id=job.id, kind=job.kind.value)
     error: str | None = None
     result: dict[str, Any] | None = None
@@ -100,6 +131,8 @@ async def run_job(settings: Settings, sessions: async_sessionmaker[AsyncSession]
                 error = CRAWL_FAILED
             elif status != "ok":
                 error = JOB_ERROR.format(error=crawl_error)
+            elif result.get("download_ok") is None:  # ok, but nothing came from ILIAS
+                result["note"] = "no_modules" if settings.ilias_configured else "no_credentials"
         else:  # JobKind.TEST_LOGIN
             async with sessions() as session:
                 await jobs.set_progress(session, job.id, "login")
@@ -109,21 +142,24 @@ async def run_job(settings: Settings, sessions: async_sessionmaker[AsyncSession]
     except Exception as e:
         log.exception("job failed", job_id=job.id)
         error = JOB_ERROR.format(error=type(e).__name__)
-    try:
-        async with sessions() as session:
-            await jobs.finish(session, job.id, error=error, result=result)
-    except Exception:
-        log.exception("could not store the job's outcome", job_id=job.id)
     log.info("job finished", job_id=job.id, kind=job.kind.value, ok=error is None)
+    return Outcome(job.id, error, result)
 
 
-async def _claim(sessions: async_sessionmaker[AsyncSession]) -> Job | None:
+async def store_outcome(sessions: async_sessionmaker[AsyncSession], outcome: Outcome) -> None:
+    async with sessions() as session:
+        await jobs.finish(session, outcome.job_id, error=outcome.error, result=outcome.result)
+
+
+async def _claim(sessions: async_sessionmaker[AsyncSession], quiet: _Quiet) -> Job | None:
     try:
         async with sessions() as session:
-            return await jobs.claim_next(session)
+            job = await jobs.claim_next(session)
     except Exception:
-        log.exception("could not look for jobs")
+        quiet.failed()
         return None
+    quiet.ok()
+    return job
 
 
 class _Refresh:
@@ -176,6 +212,8 @@ async def run(
         "state": "idle",
         "next_crawl_at": None,
         "job_id": None,
+        # the web process judges crawl health with the interval the worker uses now
+        "crawl_interval_minutes": settings.crawl_interval_minutes,
     }
     changed = asyncio.Event()
 
@@ -195,24 +233,39 @@ async def run(
         health.heartbeat_loop(sessions, "worker", lambda: dict(state), stop, wake=changed)
     )
     refresh = _Refresh(reload)
+    polling = _Quiet("look for jobs")
+    storing = _Quiet("store a job's outcome")
+    unstored: list[Outcome] = []
+    """Outcomes not yet in the database (it was down): retried before the next job, so
+    no job stays `running`."""
     last_crawl_end: dt.datetime | None = None
     enabled: bool | None = None
     try:
         while not stop.is_set():
             settings = refresh(settings)
+            if state["crawl_interval_minutes"] != settings.crawl_interval_minutes:
+                set_state(crawl_interval_minutes=settings.crawl_interval_minutes)
+            for outcome in list(unstored):
+                try:
+                    await store_outcome(sessions, outcome)
+                except Exception:
+                    storing.failed(job_id=outcome.job_id)
+                    break
+                storing.ok()
+                unstored.remove(outcome)
             interval = dt.timedelta(minutes=max(settings.crawl_interval_minutes, 0))
             if enabled is not (interval > dt.timedelta(0)):
                 enabled = interval > dt.timedelta(0)
                 if not enabled:
                     log.info("crawling disabled (crawl_interval_minutes=0), waiting for jobs")
 
-            job = await _claim(sessions)
+            job = await _claim(sessions, polling) if not unstored else None
             if job is not None:
                 if job.kind == JobKind.CRAWL:
                     set_state(state="crawling", next_crawl_at=None, job_id=job.id)
                 else:  # the scheduled crawl stays as planned
                     set_state(state=job.kind.value, job_id=job.id)
-                await run_job(settings, sessions, job)
+                unstored.append(await run_job(settings, sessions, job))
                 if job.kind == JobKind.CRAWL:
                     last_crawl_end = _now()
                 set_state(state="idle", job_id=None)
@@ -238,6 +291,9 @@ async def run(
                 await asyncio.wait_for(stop.wait(), timeout=timeout)
     finally:
         stop.set()
+        for outcome in unstored:  # last try; else the next start fails the job as stale
+            with contextlib.suppress(Exception):
+                await store_outcome(sessions, outcome)
         await beating
         await engine.dispose()
     log.info("worker stopped")

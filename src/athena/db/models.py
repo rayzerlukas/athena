@@ -21,6 +21,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     func,
+    text,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB, TSVECTOR
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
@@ -233,7 +234,16 @@ class Job(Base):
     """Work the web process asks the worker to do (see athena.jobs): Postgres is the queue."""
 
     __tablename__ = "jobs"
-    __table_args__ = (Index("ix_jobs_state_id", "state", "id"),)
+    __table_args__ = (
+        Index("ix_jobs_state_id", "state", "id"),
+        # at most one queued job per kind: request_job inserts or returns the waiting one
+        Index(
+            "uq_jobs_queued_kind",
+            "kind",
+            unique=True,
+            postgresql_where=text("state = 'queued'"),
+        ),
+    )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
     kind: Mapped[JobKind] = mapped_column(_str_enum(JobKind))

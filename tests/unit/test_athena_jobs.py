@@ -101,3 +101,19 @@ async def test_fail_stale(session):
     assert stale.finished_at is not None
     assert (await jobs.get_job(session, queued.id)).state == JobState.QUEUED  # still to do
     assert await jobs.fail_stale(session, worker_start) == 0
+
+
+async def test_concurrent_requests_queue_one_job(sessions):
+    """Two web requests at the same moment: the partial unique index lets one insert,
+    the other gets the same job (review of #91)."""
+
+    async def request() -> int:
+        async with sessions() as session:
+            return (await jobs.request_job(session, "crawl")).id
+
+    ids = await asyncio.gather(*(request() for _ in range(8)))
+    assert len(set(ids)) == 1
+    async with sessions() as session:
+        queued = (await session.scalars(select(Job).where(Job.state == JobState.QUEUED))).all()
+        requested = (await session.scalars(select(Event))).all()
+    assert len(queued) == 1 and len(requested) == 1

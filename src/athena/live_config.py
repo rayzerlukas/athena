@@ -12,6 +12,7 @@ The usual precedence still holds: a real environment variable (Compose `environm
 wins over the files, so a key set there can't be changed by the web app (`overridden`).
 """
 
+import asyncio
 import os
 from collections.abc import Mapping
 from pathlib import Path
@@ -41,6 +42,9 @@ WORKER_FIELDS = LIVE_FIELDS[:-1]
 """What the worker re-reads before each crawl or job."""
 LIVE_KEYS = {PREFIX + field.upper(): field for field in LIVE_FIELDS}
 """Environment variable name -> settings field, for the keys the web app may write."""
+TOKEN_KEY = "ATHENA_MCP_TOKEN"
+MIN_TOKEN_LENGTH = 32
+"""`secrets.token_urlsafe(32)` gives 43 characters."""
 LOGGED_VALUES = {"ATHENA_CRAWL_INTERVAL_MINUTES", "ATHENA_CRAWL_VIDEOS"}
 """Keys whose new value goes into the `config_changed` event; of all others (secrets,
 the KIT account) only the name is logged."""
@@ -85,9 +89,11 @@ async def save(
     """Write live settings to the env file (`None` removes a key) and log a
     `config_changed` event (source `web`) without secret values.
 
-    Raises `ConfigError` for keys that aren't live settings, invalid values and keys set
-    as real environment variables (the change would have no effect), and
-    `env_file.EnvFileError` when there is no env file to write.
+    The only way the web app should write settings. Raises `ConfigError` for keys that
+    aren't live settings, invalid values, keys set as real environment variables (the
+    change would have no effect) and a connector token that is removed, empty or
+    shorter than `MIN_TOKEN_LENGTH`; `env_file.EnvFileError` when there is no env file
+    or it can't be written.
     """
     unknown = sorted(set(changes) - set(LIVE_KEYS))
     if unknown:
@@ -96,9 +102,17 @@ async def save(
     if fixed:
         raise ConfigError(f"set in the Compose environment, can't be changed here: {fixed}")
     for key, value in changes.items():
+        if key == TOKEN_KEY and len(value or "") < MIN_TOKEN_LENGTH:
+            # removing or emptying it would lock Claude out (and `athena web` would not
+            # start again); a short one is easy to guess
+            raise ConfigError(
+                f"{TOKEN_KEY}: needs a new token of at least {MIN_TOKEN_LENGTH} characters"
+            )
         if value:
             _validate(key, value)
-    env_file.update(changes, file)
+    # the file first: an event must not claim a change that was never written
+    await asyncio.to_thread(env_file.update, changes, file, allowed=LIVE_KEYS)
+    log.info("configuration changed", keys=sorted(changes))
     values = {k: v for k, v in changes.items() if k in LOGGED_VALUES}
     session.add(
         Event(
@@ -108,8 +122,11 @@ async def save(
             data={"keys": sorted(changes), "values": values},
         )
     )
-    await session.commit()
-    log.info("configuration changed", keys=sorted(changes))
+    try:
+        await session.commit()
+    except Exception:  # the change is saved and applies; only its log entry is missing
+        log.exception("could not log the configuration change", keys=sorted(changes))
+        await session.rollback()
 
 
 class TokenSource:

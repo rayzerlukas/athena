@@ -21,7 +21,7 @@ import re
 import stat
 import tempfile
 import threading
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from pathlib import Path
 
 from dotenv import dotenv_values
@@ -85,22 +85,37 @@ def quote(value: str) -> str:
     return "'" + value.replace("\\", "\\\\").replace("'", "\\'") + "'"
 
 
-def update(changes: Mapping[str, str | None], file: Path | None = None) -> None:
+def update(
+    changes: Mapping[str, str | None],
+    file: Path | None = None,
+    *,
+    allowed: Collection[str],
+) -> None:
     """Set the keys in `changes` (`None` removes a key) and write the file atomically.
 
-    The first line of a key is replaced in place, later duplicates are dropped (dotenv
-    would let the last one win), keys not in the file are appended. Everything else
-    stays as it was. The file is created if missing, always with mode 600.
+    Only keys in `allowed` may be written (the web app goes through
+    `live_config.save`, which allows the live settings only). The first line of a key is
+    replaced in place, later duplicates are dropped (dotenv would let the last one win),
+    keys not in the file are appended. Everything else stays as it was. The file is
+    created if missing, always with mode 600; a symlink is followed, so its target is
+    updated. `EnvFileError` for refused keys or values and for files that can't be
+    written.
     """
-    file = _resolve(file)
+    file = Path(os.path.realpath(_resolve(file)))
     for key, value in changes.items():
-        if not _KEY.fullmatch(key):
-            raise EnvFileError(f"invalid key {key!r}")
+        if key not in allowed or not _KEY.fullmatch(key):
+            raise EnvFileError(f"key {key!r} can't be written")
         if value is not None:
             quote(value)  # validate before touching the file
     with _lock:
-        original = file.read_bytes().decode("utf-8") if file.exists() else ""
-        _write_atomic(file, _render(original, changes))
+        try:
+            original = file.read_bytes().decode("utf-8") if file.exists() else ""
+            _write_atomic(file, _render(original, changes))
+        except OSError as e:
+            raise EnvFileError(
+                f"can't write {file} ({e.strerror or type(e).__name__}): its directory must "
+                "be writable by athena (uid 1000 in the containers)"
+            ) from e
 
 
 def _render(original: str, changes: Mapping[str, str | None]) -> str:

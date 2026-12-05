@@ -112,6 +112,23 @@ def test_crawl_health_disabled():
     assert found == health.CrawlHealth(False, ago(200), None, stale=False)
 
 
+def test_crawl_health_uses_the_workers_interval():
+    """The interval can change live (#87): the worker publishes it in its heartbeat; the
+    web process's own setting is only the fallback."""
+    # web process started with 180 min; the worker now crawls every 60 min
+    found = health.crawl_health(NOW, worker(0.5, crawl_interval_minutes=60), None, ago(2.5), 180)
+    assert found.stale
+    assert not health.crawl_health(NOW, worker(0.5), None, ago(2.5), 180).stale  # fallback
+    # crawling switched off in the web app: never stale
+    off = health.crawl_health(NOW, worker(0.5, crawl_interval_minutes=0), None, ago(50), 180)
+    assert off == health.CrawlHealth(False, ago(50), None, stale=False)
+    # switched on although the web process started with 0
+    assert health.crawl_health(NOW, worker(0.5, crawl_interval_minutes=60), None, None, 0).stale
+    assert health.worker_interval(worker(0.5, crawl_interval_minutes=True), 7) == 7
+    assert health.worker_interval(None, 7) == 7
+    assert health.problem(NOW, worker(0.5, 5, crawl_interval_minutes=60), ago(3), 180) is not None
+
+
 DOWN = Problem("worker_down", "down 6 min")
 DOWN_LATER = Problem("worker_down", "down 11 min")
 NO_CRAWL = Problem("no_crawl", "no crawl")

@@ -135,11 +135,17 @@ How the worker runs them:
 - a job goes `queued` → `running` (with its current step in `progress`: `download`,
   `index`, `extract`, `deadlines`, `login`) → `done` or `failed` (with `error` in plain
   German, never a secret). A `crawl` job's `result` holds the same data as its `crawl`
-  event, a `test_login` job's `{"ok": …, "message": …}`;
+  event; when it succeeded without anything from ILIAS it adds `note`:
+  `no_credentials` (no ILIAS login set) or `no_modules`. A `test_login` job's `result`
+  is `{"ok": …, "message": …}`;
 - requesting a job while one of the same kind is still queued returns that one (a double
   click queues one crawl);
 - a job left `running` by a worker that died (restart, crash) is marked failed when the
-  worker starts again.
+  worker starts again. If the database is briefly unreachable when a job ends, the
+  worker keeps its outcome and stores it as soon as the database is back (and once more
+  when it stops), before it starts the next job;
+- while the database is unreachable, the worker logs that once (not on every poll) and
+  again when it is back.
 
 Until the web app's pages exist (#88, #89), a job can be queued by hand:
 `docker compose exec athena-backup psql -c "INSERT INTO jobs (kind, state) VALUES ('crawl', 'queued')"`.
@@ -205,6 +211,7 @@ PFERD prints its own progress and a summary of added/changed files.
 |---|---|
 | `ILIAS rejected the username or password` | Check `ATHENA_ILIAS_USERNAME` / `_PASSWORD`; log in once in the browser |
 | `ILIAS rejected the TOTP code` | Wrong secret, or the machine's clock is off (TOTP needs correct time) |
+| `ILIAS asks for a TOTP code, but ATHENA_ILIAS_TOTP_SECRET is not set` | Set the TOTP secret; KIT requires two-factor login for this account |
 | `ILIAS Shibboleth entitlements changed` | Log in once in the browser and accept the consent screen |
 | `athena-worker` is `unhealthy` | No heartbeat for 5 minutes: `docker compose logs athena-worker`; a hanging worker is restarted with `docker compose restart athena-worker` |
 | `ILIAS credentials not set, skipping download` | Credentials missing; the worker still indexes local files |

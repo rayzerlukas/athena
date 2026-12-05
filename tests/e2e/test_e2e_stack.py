@@ -165,7 +165,10 @@ def test_status_page(indexed):
 def test_mcp_with_trailing_slash(stack):
     """`/mcp/` answers like `/mcp` instead of redirecting (a redirect can drop the token)."""
     body = INITIALIZE
-    headers = {"Accept": "application/json, text/event-stream", "Authorization": "Bearer e2e-token"}
+    headers = {
+        "Accept": "application/json, text/event-stream",
+        "Authorization": f"Bearer {MCP_TOKEN}",
+    }
     for path in ("/mcp", "/mcp/"):
         response = httpx.post(WEB_URL + path, json=body, headers=headers)
         assert response.status_code == 200, (path, response.text)

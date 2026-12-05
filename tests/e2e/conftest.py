@@ -33,7 +33,7 @@ COMPOSE = [
 ]
 WEB_PORT = 18080
 WEB_URL = f"http://127.0.0.1:{WEB_PORT}"
-MCP_TOKEN = "e2e-token"
+MCP_TOKEN = "e2e-token-0123456789abcdefghijklmnop"
 TODAY = dt.date.today()
 SHEET_TEXT_DUE = TODAY + dt.timedelta(days=4)
 """Deadline announced in the text of sheet 1; athena must not use it (#73)."""
@@ -51,7 +51,7 @@ ILIAS_EXERCISE_PAGE = """<html><body><div id="ilContentContainer">
 
 
 ENV_FILE = """# live settings, changed by the tests as the web app would (#87)
-ATHENA_MCP_TOKEN=e2e-token
+ATHENA_MCP_TOKEN=e2e-token-0123456789abcdefghijklmnop
 ATHENA_CRAWL_INTERVAL_MINUTES=1
 """
 """`data/config/athena.env` of the stack (`ATHENA_ENV_FILE`)."""

@@ -12,6 +12,19 @@ from athena.db.models import Event, Source
 from athena.env_file import EnvFileError
 from athena.live_config import ConfigError, TokenSource
 
+TOKEN = "t" * 32
+
+
+class AnyKey:
+    """`allowed=` for tests that write arbitrary keys."""
+
+    def __contains__(self, _key: object) -> bool:
+        return True
+
+
+def write(changes, file=None) -> None:
+    env_file.update(changes, file, allowed=AnyKey())
+
 
 @pytest.fixture
 def env(tmp_path, monkeypatch):
@@ -28,7 +41,7 @@ def test_reload_reads_live_fields_only(env, monkeypatch):
     started = Settings(  # pyright: ignore[reportCallIssue]
         _env_file=None, database_url="postgresql+asyncpg://x/y", crawl_interval_minutes=180
     )
-    env_file.update(
+    write(
         {
             "ATHENA_ILIAS_USERNAME": "unew",
             "ATHENA_ILIAS_PASSWORD": "pw",
@@ -71,13 +84,13 @@ async def test_save_writes_the_file_and_logs_without_secrets(env, session):
             "ATHENA_CRAWL_VIDEOS": "false",
         },
     )
-    await live_config.save(session, {"ATHENA_MCP_TOKEN": "tok-123", "ATHENA_ILIAS_USERNAME": None})
+    await live_config.save(session, {"ATHENA_MCP_TOKEN": TOKEN, "ATHENA_ILIAS_USERNAME": None})
     assert env_file.read() == {
         "ATHENA_ILIAS_PASSWORD": "geheim pw",
         "ATHENA_ILIAS_TOTP_SECRET": "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP",
         "ATHENA_CRAWL_INTERVAL_MINUTES": "60",
         "ATHENA_CRAWL_VIDEOS": "false",
-        "ATHENA_MCP_TOKEN": "tok-123",
+        "ATHENA_MCP_TOKEN": TOKEN,
     }
     events = (await session.scalars(select(Event).order_by(Event.id))).all()
     assert [(e.source, e.action) for e in events] == [(Source.WEB, "config_changed")] * 2
@@ -92,12 +105,12 @@ async def test_save_writes_the_file_and_logs_without_secrets(env, session):
         "values": {"ATHENA_CRAWL_INTERVAL_MINUTES": "60", "ATHENA_CRAWL_VIDEOS": "false"},
     }
     logged = repr([e.data for e in events])
-    for secret in ("geheim pw", "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP", "tok-123", "uabcd"):
+    for secret in ("geheim pw", "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP", TOKEN, "uabcd"):
         assert secret not in logged
 
 
 async def test_save_refuses_what_it_cannot_change(env, session, monkeypatch):
-    env_file.update({"ATHENA_CRAWL_VIDEOS": "true"})
+    write({"ATHENA_CRAWL_VIDEOS": "true"})
     refused = [
         ({"ATHENA_DATABASE_URL": "x"}, "not a live setting: ATHENA_DATABASE_URL"),
         ({"ATHENA_CRAWL_INTERVAL_MINUTES": "often"}, "invalid value"),
@@ -120,19 +133,19 @@ async def test_save_refuses_what_it_cannot_change(env, session, monkeypatch):
 def test_token_is_read_live(env, monkeypatch):
     token = TokenSource()
     assert token() is None
-    env_file.update({"ATHENA_MCP_TOKEN": "first"})
+    write({"ATHENA_MCP_TOKEN": "first"})
     assert token() == "first"
     assert token() == "first"  # cached: the file did not change
-    env_file.update({"ATHENA_MCP_TOKEN": "rotated"})
+    write({"ATHENA_MCP_TOKEN": "rotated"})
     assert token() == "rotated"
 
-    env_file.update({"ATHENA_CRAWL_INTERVAL_MINUTES": "x"})  # settings can't load
+    write({"ATHENA_CRAWL_INTERVAL_MINUTES": "x"})  # settings can't load
     assert token() == "rotated"  # the last good token stays
-    env_file.update({"ATHENA_CRAWL_INTERVAL_MINUTES": None, "ATHENA_MCP_TOKEN": None})
+    write({"ATHENA_CRAWL_INTERVAL_MINUTES": None, "ATHENA_MCP_TOKEN": None})
     assert token() is None  # removed: nobody gets in
 
     monkeypatch.setenv("ATHENA_MCP_TOKEN", "from-compose")
-    env_file.update({"ATHENA_MCP_TOKEN": "ignored"})
+    write({"ATHENA_MCP_TOKEN": "ignored"})
     assert token() == "from-compose"
 
 
@@ -183,3 +196,30 @@ def test_web_app_needs_a_token_now(sessions, tmp_path):
     with pytest.raises(ValueError, match="ATHENA_MCP_TOKEN is required"):
         create_web_app(sessions, tmp_path, token=lambda: None)
     assert create_web_app(sessions, tmp_path, token=lambda: "tok") is not None
+
+
+async def test_save_refuses_a_missing_or_short_token(env, session):
+    """Removing or emptying the token would lock Claude out; a short one is guessable."""
+    for value in (None, "", "x" * 31):
+        with pytest.raises(ConfigError, match="at least 32 characters"):
+            await live_config.save(session, {"ATHENA_MCP_TOKEN": value})
+    assert env_file.read() == {}
+
+
+async def test_save_keeps_the_change_when_logging_fails(env, session, monkeypatch):
+    async def broken_commit():
+        raise ConnectionError("database down")
+
+    monkeypatch.setattr(session, "commit", broken_commit)
+    await live_config.save(session, {"ATHENA_CRAWL_VIDEOS": "true"})  # no exception
+    assert env_file.read() == {"ATHENA_CRAWL_VIDEOS": "true"}
+
+
+async def test_save_reports_an_unwritable_file(env, session, monkeypatch):
+    def broken_replace(*_args):
+        raise PermissionError(13, "Permission denied")
+
+    monkeypatch.setattr(env_file.os, "replace", broken_replace)
+    with pytest.raises(EnvFileError, match=r"Permission denied.*uid 1000"):
+        await live_config.save(session, {"ATHENA_CRAWL_VIDEOS": "true"})
+    assert (await session.scalars(select(Event))).all() == []

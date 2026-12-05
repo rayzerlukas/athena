@@ -31,6 +31,7 @@ INITIALIZE = {
         "clientInfo": {"name": "e2e", "version": "0"},
     },
 }
+ROTATED = "rotated-e2e-token-0123456789abcdefghij"
 LOGIN_KEYS = ("ATHENA_ILIAS_USERNAME", "ATHENA_ILIAS_PASSWORD", "ATHENA_ILIAS_TOTP_SECRET")
 
 
@@ -42,6 +43,7 @@ def test_crawl_job_inserted_into_the_database(indexed):
     job = wait_for_job(job_id, env)
     assert job["state"] == "done", job
     assert job["result"]["status"] == "ok" and job["result"]["download_ok"] is None, job
+    assert job["result"]["note"] == "no_credentials", job  # nothing came from ILIAS
     assert job["error"] is None and job["started_at"] and job["finished_at"]
     events = f"SELECT count(*) FROM events WHERE action = 'crawl' AND data->>'job_id' = '{job_id}'"
     assert sql(events, env) == "1"
@@ -73,6 +75,13 @@ def test_test_login_against_fake_ilias(indexed):
         assert job["error"].startswith("ILIAS hat die Anmeldung abgelehnt"), job
     finally:
         save_config({**dict.fromkeys(LOGIN_KEYS), "ATHENA_CRAWL_INTERVAL_MINUTES": "1"}, env)
+        # the worker picks it up within its poll interval and publishes it in its heartbeat
+        # (crawl health in the connector reads it from there)
+        beat = "SELECT data->>'crawl_interval_minutes' FROM heartbeats WHERE component = 'worker'"
+        deadline = time.monotonic() + 30
+        while sql(beat, env) != "1":
+            assert time.monotonic() < deadline, "worker did not take up the interval again"
+            time.sleep(0.5)
 
     events = sql("SELECT string_agg(data::text, ' ') FROM events WHERE source = 'web'", env)
     assert "ATHENA_ILIAS_PASSWORD" in events  # the key is logged, never the value
@@ -89,9 +98,9 @@ def mcp_status(token: str) -> int:
 def test_rotated_token_applies_without_restart(stack):
     env = stack["env"]
     try:
-        save_config({"ATHENA_MCP_TOKEN": "rotated-e2e-token"}, env)
+        save_config({"ATHENA_MCP_TOKEN": ROTATED}, env)
         deadline = time.monotonic() + 30
-        while mcp_status("rotated-e2e-token") != 200:
+        while mcp_status(ROTATED) != 200:
             assert time.monotonic() < deadline, "rotated token not accepted"
             time.sleep(0.5)
         assert mcp_status(MCP_TOKEN) == 401

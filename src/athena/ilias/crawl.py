@@ -15,11 +15,15 @@ from PFERD.pferd import Pferd
 
 from athena.config import Settings
 from athena.db.models import Module
-from athena.ilias.auth import CredentialsAuthenticator, TotpAuthenticator
+from athena.ilias.auth import CredentialsAuthenticator, NoTotpAuthenticator, TotpAuthenticator
 from athena.ilias.exercises import DUMP_DIR
 
 CREDENTIALS_TYPE = "athena-credentials"
 TOTP_TYPE = "athena-totp"
+NO_TOTP_TYPE = "athena-no-totp"
+"""Without a TOTP secret: fails cleanly if KIT asks for a code. Without any `tfa_auth`,
+PFERD would prompt on the terminal, and with stdin at /dev/null that never returns (the
+crawl, and every job behind it, would hang)."""
 
 
 def crawler_names(key: str, refs: Iterable[int]) -> dict[int, str]:
@@ -79,10 +83,9 @@ def build_config(settings: Settings, targets: list[CrawlTarget]) -> ConfigParser
         "show_not_deleted": "no",
     }
     parser["auth:athena"] = {"type": CREDENTIALS_TYPE}
-    tfa = {}
-    if settings.ilias_totp_secret is not None:
-        parser["auth:athena-tfa"] = {"type": TOTP_TYPE}
-        tfa = {"tfa_auth": "auth:athena-tfa"}
+    has_secret = settings.ilias_totp_secret is not None
+    parser["auth:athena-tfa"] = {"type": TOTP_TYPE if has_secret else NO_TOTP_TYPE}
+    tfa = {"tfa_auth": "auth:athena-tfa"}  # always: PFERD's fallback prompts on stdin
 
     for t in targets:
         parser[f"crawl:{t.name}"] = {
@@ -120,6 +123,7 @@ def register_authenticators(settings: Settings) -> None:
         AUTHENTICATORS[TOTP_TYPE] = lambda name, _s, _c: TotpAuthenticator(
             name, secret.get_secret_value()
         )
+    AUTHENTICATORS[NO_TOTP_TYPE] = lambda name, _s, _c: NoTotpAuthenticator(name)
 
 
 async def run_pferd(settings: Settings, targets: list[CrawlTarget]) -> bool:

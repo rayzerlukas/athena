@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% block title %}Connector · athena{% endblock %}
+{% block content %}
+<h1>Connector für Claude</h1>
+{% if error %}<p class="message warn" role="alert">{{ error }}</p>{% endif %}
+{% if created %}
+<section class="token-once" aria-labelledby="h-new">
+  <h2 id="h-new">Neuer Token</h2>
+  <p>Jetzt kopieren: Dieser Token wird <b>nur dieses eine Mal</b> angezeigt. Bewahre ihn im Passwortmanager auf.</p>
+  <p><code id="new-token" class="token" aria-label="Neuer Token">{{ created }}</code></p>
+  <p class="muted small">Er gilt ab sofort; ein vorheriger Token funktioniert nicht mehr. Trage ihn unten in Claude ein.</p>
+</section>
+{% endif %}
+
+<section aria-labelledby="h-token">
+  <h2 id="h-token">Token</h2>
+  {% if fixed %}
+  <p>Der Token ist <span class="ok">gesetzt</span> und steht im <code>environment:</code> der Compose-Datei. Er hat Vorrang vor der Einstellungsdatei und lässt sich deshalb nur dort ändern (danach die Container neu starten).</p>
+  {% elif token_set %}
+  <p>Der Token ist <span class="ok">gesetzt</span>{% if token_tail %} <span class="muted">(endet auf <code>…{{ token_tail }}</code>)</span>{% endif %}. Claude muss ihn bei jeder Anfrage mitschicken.</p>
+  <div class="actions">
+    <a class="button secondary" href="/connector/rotate">Token erneuern …</a>
+  </div>
+  <p class="muted small">Erneuern, wenn der Token in falsche Hände geraten sein könnte. Der alte Token ist danach sofort ungültig.</p>
+  {% else %}
+  <p><span class="warn">Noch kein Token gesetzt.</span> Bis es einen gibt, lehnt athena jede Anfrage an den Connector ab.</p>
+  {% if not env_file %}
+  <p class="warn">Es ist keine Einstellungsdatei eingerichtet (<code>ATHENA_ENV_FILE</code>), daher lässt sich hier kein Token speichern.</p>
+  {% endif %}
+  <form method="post" action="/connector/token">
+    <input type="hidden" name="{{ csrf_field }}" value="{{ csrf_token }}">
+    <button type="submit"{% if not env_file %} disabled{% endif %}>Token erzeugen</button>
+  </form>
+  {% endif %}
+</section>
+
+<section aria-labelledby="h-url">
+  <h2 id="h-url">Adresse</h2>
+  <p><code class="url">{{ url }}</code></p>
+  {% if url_derived %}
+  <p class="muted small">Abgeleitet aus der Adresse, unter der du diese Seite geöffnet hast. Claude erreicht sie nur, wenn Tailscale Funnel den Pfad <code>/mcp</code> öffentlich macht (Port 443).</p>
+  {% else %}
+  <p class="muted small">Claude verbindet sich aus dem Internet, über Tailscale Funnel nur für den Pfad <code>/mcp</code>. Setze den Tailscale-Namen deines Geräts ein (Tailscale-App → Gerät, z. B. <code>umbrel.tail1234.ts.net</code>). Diese Seite selbst darf nie öffentlich sein.</p>
+  {% endif %}
+</section>
+
+<section aria-labelledby="h-claude">
+  <h2 id="h-claude">In Claude hinzufügen</h2>
+  <ol>
+    <li>In Claude (Web oder Desktop): <b>Einstellungen → Connectors → Custom Connector hinzufügen</b> (engl. <i>Settings → Connectors → Add custom connector</i>).</li>
+    <li>Name <code>athena</code>, URL <code class="url">{{ url }}</code>.</li>
+    <li>Authentifizierung: keine Anmeldung; als Request-Header <code>Authorization: Bearer &lt;Token&gt;</code> eintragen.</li>
+    <li>Fertig: Der Connector steht dann in allen Claude-Apps bereit, auch mobil. Frag z. B. „Welche Abgaben sind noch offen?“</li>
+  </ol>
+  <p class="muted small">Custom Connectors gibt es ab dem Pro-Plan. Die Menünamen können sich bei Claude ändern.</p>
+</section>
+{% endblock %}

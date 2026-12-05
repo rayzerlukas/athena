@@ -52,7 +52,7 @@ one port ([web-app.md](web-app.md), [connector.md](connector.md)).
 |---|---|---|
 | `ATHENA_WEB_HOST` | `127.0.0.1` | Listen address. The web app at `/` has no authentication: never expose it publicly ([deployment.md](deployment.md#tailscale)) |
 | `ATHENA_WEB_PORT` | `8080` | Listen port |
-| `ATHENA_MCP_TOKEN` 🔒 | – | **Required**: `athena web` does not start without it, whatever `ATHENA_WEB_HOST` is (a proxy such as Tailscale Funnel connects from localhost). Bearer token Claude must send for `/mcp`; the scheme `Bearer` is case-insensitive. Generate with `python -c "import secrets; print(secrets.token_urlsafe(32))"` |
+| `ATHENA_MCP_TOKEN` 🔒 | – | Bearer token Claude must send for `/mcp`; the scheme `Bearer` is case-insensitive. **Without it every `/mcp` request is refused** (401), whatever `ATHENA_WEB_HOST` is (a proxy such as Tailscale Funnel connects from localhost); `athena web` still starts and logs a warning, so the web app can generate one (page "Connector", [web-app.md](web-app.md#connector)). Or generate it with `python -c "import secrets; print(secrets.token_urlsafe(32))"` |
 | `ATHENA_MCP_MAX_PAGES` | `20` | Maximum pages per `read_document` call |
 
 Renamed in 0.2.0 (old names are ignored): `ATHENA_WEB_HOST` and `ATHENA_WEB_PORT` replace
@@ -70,7 +70,9 @@ in the env file applies without a restart:
 | `ATHENA_MCP_TOKEN` | web process | on every `/mcp` request (cached until `.env` or the env file changes); the old token stops working at once |
 
 The web app writes them (page "Einstellungen" for the crawl interval, 0 to a week, and
-videos, [web-app.md](web-app.md#settings); ILIAS login and token follow in #89) into the
+videos, [web-app.md](web-app.md#settings); page "ILIAS-Login" for the KIT login,
+[web-app.md](web-app.md#ilias-login); page "Connector" for the token,
+[web-app.md](web-app.md#connector)) into the
 file named by `ATHENA_ENV_FILE`, never into
 the database, so secrets stay out of the daily database dumps
 ([decisions.md](../decisions.md)). It writes only through `live_config.save`, which

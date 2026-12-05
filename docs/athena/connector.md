@@ -88,7 +88,7 @@ The connector is part of the web process, next to the [web app](web-app.md):
 
 ```bash
 uv run python -m athena web   # on ATHENA_WEB_HOST:ATHENA_WEB_PORT (127.0.0.1:8080);
-                              # needs ATHENA_MCP_TOKEN, also locally
+                              # /mcp needs ATHENA_MCP_TOKEN, also locally
 ```
 
 - `POST /mcp` → MCP endpoint (Streamable HTTP), requires
@@ -108,14 +108,18 @@ With `docker compose up` (see [operations.md](operations.md)) it runs as `athena
 - Claude connects **from Anthropic's cloud**, also when you use the mobile app, so the
   connector must be reachable from the internet over HTTPS.
 - Every request to `/mcp` must carry the bearer token (`Authorization: Bearer <token>`;
-  the scheme is case-insensitive). `ATHENA_MCP_TOKEN` is **mandatory**: `athena web` does
-  not start without it, also on localhost, because Tailscale Funnel and the Umbrel's
-  `app_proxy` connect from the same machine and would make an unprotected `/mcp` public.
-- The token is compared in constant time. Use a long random value:
-  `python -c "import secrets; print(secrets.token_urlsafe(32))"`. Store it in your
-  password manager; rotate it by changing the variable and the connector settings. A
-  token in the env file (`ATHENA_ENV_FILE`) is read live: a new one applies to the next
-  request without a restart, and the old one stops working at once
+  the scheme is case-insensitive). **`/mcp` is never unauthenticated:** without
+  `ATHENA_MCP_TOKEN` (first start) `athena web` still starts, so the web app can generate
+  a token, but it refuses every `/mcp*` request with 401, with or without a header, and
+  logs a warning at start. A local address protects nothing: Tailscale Funnel and the
+  Umbrel's `app_proxy` connect from the same machine.
+- Generate the token in the web app (page "Connector", [web-app.md](web-app.md#connector)):
+  43 random characters, shown once, then only "gesetzt" with its last four characters.
+  Or by hand: `python -c "import secrets; print(secrets.token_urlsafe(32))"`. Store it in
+  your password manager. Rotate it on the same page (with a confirmation) and then in
+  Claude's connector settings. The token is compared in constant time. A token in the env
+  file (`ATHENA_ENV_FILE`) is read live: a new one applies to the next request without a
+  restart, and the old one stops working at once
   ([configuration.md](configuration.md#live-settings)).
 - The tools only read. They cannot change data, trigger crawls or reach ILIAS.
 - Recommended exposure: **Tailscale Funnel** (HTTPS with a valid certificate, no open
@@ -154,7 +158,9 @@ in your tailnet at the same time, and what to avoid, is in
 
 ## Adding it to Claude
 
-In Claude (web or desktop): **Settings → Connectors → Add custom connector**:
+The web app's page "Connector" shows the URL (derived from the address you opened it
+with, if that is a `ts.net` name) and these steps. In Claude (web or desktop):
+**Settings → Connectors → Add custom connector**:
 
 | Field | Value |
 |---|---|

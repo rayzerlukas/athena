@@ -53,6 +53,8 @@ def test_test_login_against_fake_ilias(indexed):
     """Credentials saved live reach the worker without a restart; the login test reports
     success and rejection in plain words; no secret ends up in the event log."""
     env = indexed["env"]
+    requested = "SELECT count(*) FROM events WHERE action = 'job_requested' AND data->>'kind' = "
+    tests_before = int(sql(requested + "'test_login'", env))
     login = {
         "ATHENA_ILIAS_USERNAME": ILIAS_USER,
         "ATHENA_ILIAS_PASSWORD": ILIAS_PASSWORD,
@@ -87,8 +89,7 @@ def test_test_login_against_fake_ilias(indexed):
     assert "ATHENA_ILIAS_PASSWORD" in events  # the key is logged, never the value
     for secret in (ILIAS_PASSWORD, "wrong-e2e-password", ILIAS_TOTP_SECRET):
         assert secret not in events
-    requested = "SELECT count(*) FROM events WHERE action = 'job_requested' AND data->>'kind' = "
-    assert sql(requested + "'test_login'", env) == "2"
+    assert int(sql(requested + "'test_login'", env)) == tests_before + 2
 
 
 def mcp_status(token: str) -> int:

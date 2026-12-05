@@ -7,8 +7,22 @@
   <p>{{ alert.text }}</p>
 </div>
 {% endfor %}
-{% if not alerts %}
+{% if not alerts and not setup %}
 <p class="all-ok"><span class="dot" aria-hidden="true"></span>Alles in Ordnung · {{ today }}</p>
+{% endif %}
+{% if setup %}
+<section class="setup" aria-labelledby="h-setup">
+  <h2 id="h-setup">Einrichtung</h2>
+  <p class="muted">Drei Schritte, dann lädt athena deine Unterlagen und Claude kann sie lesen.</p>
+  <ol class="steps">
+    {% for step in setup %}
+    <li class="{{ 'done' if step.done else 'todo' }}">
+      <span class="step-mark" aria-hidden="true">{{ '✓' if step.done else loop.index }}</span>
+      <span><a href="{{ step.href }}">{{ step.title }}</a> <span class="{{ 'ok' if step.done else 'muted' }} small">{{ 'erledigt' if step.done else 'offen' }}</span><br><span class="muted small">{{ step.text }}</span></span>
+    </li>
+    {% endfor %}
+  </ol>
+</section>
 {% endif %}
 
 <section aria-labelledby="h-crawl">

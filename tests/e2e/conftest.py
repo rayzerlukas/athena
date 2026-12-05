@@ -11,14 +11,17 @@ at /, connector at /mcp), so it never touches a local athena stack.
 
 import asyncio
 import datetime as dt
+import http.client
 import json
 import os
+import re
 import subprocess
 import time
 from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 
+import httpx
 import pytest
 from pdfgen import make_pdf
 
@@ -51,10 +54,11 @@ ILIAS_EXERCISE_PAGE = """<html><body><div id="ilContentContainer">
 
 
 ENV_FILE = """# live settings, changed by the tests as the web app would (#87)
-ATHENA_MCP_TOKEN=e2e-token-0123456789abcdefghijklmnop
 ATHENA_CRAWL_INTERVAL_MINUTES=1
 """
-"""`data/config/athena.env` of the stack (`ATHENA_ENV_FILE`)."""
+"""`data/config/athena.env` of the stack (`ATHENA_ENV_FILE`). No connector token: the
+stack starts as on a first start (#89); `first_start` generates one in the web app,
+then sets `MCP_TOKEN` for the other tests."""
 ILIAS_USER = "e2e-user"
 ILIAS_PASSWORD = "e2e p@ss'word #1"
 ILIAS_TOTP_SECRET = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP"
@@ -202,13 +206,79 @@ def stack(tmp_path_factory) -> Iterator[dict]:
         if up.returncode != 0:
             logs = compose("logs", "--no-color", env=env, check=False).stdout
             pytest.fail(f"stack did not start:\n{up.stderr}\n--- logs ---\n{logs[-6000:]}")
-        yield {"workdir": workdir, "env": env}
+        observed = first_start()
+        save_config({"ATHENA_MCP_TOKEN": MCP_TOKEN}, env)  # known token for the other tests
+        yield {"workdir": workdir, "env": env, "first_start": observed}
     finally:
         log_file = workdir / "compose.log"
         log_file.write_text(compose("logs", "--no-color", env=env, check=False).stdout)
         print(f"\ncompose logs: {log_file}")
         if not os.environ.get("E2E_KEEP"):
             compose("down", "-v", "--remove-orphans", env=env, check=False)
+
+
+INITIALIZE = {
+    "jsonrpc": "2.0",
+    "id": 1,
+    "method": "initialize",
+    "params": {
+        "protocolVersion": "2025-06-18",
+        "capabilities": {},
+        "clientInfo": {"name": "e2e", "version": "0"},
+    },
+}
+NO_TOKEN_HEADERS = {
+    "no header": None,
+    "empty": "",
+    "Bearer": "Bearer",
+    "Bearer + space": "Bearer ",
+    "some token": f"Bearer {MCP_TOKEN}",
+}
+
+
+def mcp_status(authorization: str | None) -> int:
+    """POST an MCP `initialize` to `/mcp` with this `Authorization` header (None: none),
+    sent byte for byte (httpx refuses a header value with a trailing space)."""
+    conn = http.client.HTTPConnection("127.0.0.1", WEB_PORT, timeout=30)
+    headers = {"Accept": "application/json, text/event-stream", "Content-Type": "application/json"}
+    if authorization is not None:
+        headers["Authorization"] = authorization
+    try:
+        conn.request("POST", "/mcp", body=json.dumps(INITIALIZE), headers=headers)
+        return conn.getresponse().status
+    finally:
+        conn.close()
+
+
+def csrf_token(http: httpx.Client, path: str = "/") -> str:
+    match = re.search(r'name="csrf_token" value="([0-9a-f]+)"', http.get(path).text)
+    assert match, path
+    return match.group(1)
+
+
+def new_token_on(page: str) -> str | None:
+    match = re.search(r'<code id="new-token" class="token"[^>]*>([A-Za-z0-9_-]+)</code>', page)
+    return match.group(1) if match else None
+
+
+def first_start() -> dict:
+    """What a first start looks like, right after `up` (asserted in
+    test_e2e_first_start.py): `/mcp` without a token, then a token generated through
+    the web app's form (CSRF cookie and token, same-origin `Origin`)."""
+    observed: dict = {"before": {k: mcp_status(v) for k, v in NO_TOKEN_HEADERS.items()}}
+    with httpx.Client(base_url=WEB_URL) as browser:
+        observed["dashboard"] = browser.get("/").text
+        response = browser.post(
+            "/connector/token",
+            data={"csrf_token": csrf_token(browser, "/connector")},
+            headers={"Origin": WEB_URL},
+        )
+    observed["status"] = response.status_code
+    token = new_token_on(response.text)
+    observed["token"] = token
+    observed["with_token"] = mcp_status(f"Bearer {token}") if token else None
+    observed["after"] = {k: mcp_status(v) for k, v in NO_TOKEN_HEADERS.items()}
+    return observed
 
 
 @asynccontextmanager

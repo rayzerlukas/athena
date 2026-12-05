@@ -190,14 +190,6 @@ async def test_bearer_auth_follows_a_rotated_token():
     assert seen == ["/mcp", "/mcp"]
 
 
-def test_web_app_needs_a_token_now(sessions, tmp_path):
-    from athena.web import create_web_app
-
-    with pytest.raises(ValueError, match="ATHENA_MCP_TOKEN is required"):
-        create_web_app(sessions, tmp_path, token=lambda: None)
-    assert create_web_app(sessions, tmp_path, token=lambda: "tok") is not None
-
-
 async def test_save_refuses_a_missing_or_short_token(env, session):
     """Removing or emptying the token would lock Claude out; a short one is guessable."""
     for value in (None, "", "x" * 31):

@@ -9,18 +9,23 @@ database is wiped at the start of the run.
 """
 
 import os
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import pytest
 from dotenv import dotenv_values
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.pool import NullPool
+from starlette.testclient import TestClient
 
+from athena import env_file, live_config
 from athena.db import migrate
 from athena.db.models import Base
 from athena.db.session import create_sessionmaker
 from athena.modules import add_module
+from athena.webapp import create_site
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -138,3 +143,65 @@ def make_pdf(pages: list[str]) -> bytes:
 def pdf():
     """Factory: `pdf(["page 1 text", "page 2 text"])` -> PDF bytes."""
     return make_pdf
+
+
+# --- web app (test_athena_webapp*.py) ------------------------------------------------
+
+TZ = ZoneInfo("Europe/Berlin")
+WEB_ORIGIN = "http://testserver"
+USERNAME = "uabcd"
+SECRET = "geheimes-passwort-0815"
+TOKEN = "connector-token-0123456789abcdefghijklmnop"
+
+
+@pytest.fixture
+def env(tmp_path, monkeypatch) -> Path:
+    """An env file as `ATHENA_ENV_FILE` with an ILIAS login (no TOTP secret) and a
+    connector token; no live keys in the environment, no `.env`."""
+    for key in [*live_config.LIVE_KEYS, "ATHENA_ENV_FILE"]:
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.chdir(tmp_path)
+    file = tmp_path / "config" / "athena.env"
+    monkeypatch.setenv("ATHENA_ENV_FILE", str(file))
+    env_file.update(
+        {
+            "ATHENA_ILIAS_USERNAME": USERNAME,
+            "ATHENA_ILIAS_PASSWORD": SECRET,
+            "ATHENA_MCP_TOKEN": TOKEN,
+        },
+        file,
+        allowed=live_config.LIVE_KEYS,
+    )
+    return file
+
+
+@pytest.fixture
+def data_dir(tmp_path) -> Path:
+    path = tmp_path / "data"
+    path.mkdir()
+    return path
+
+
+@pytest.fixture
+def web_sessions(sessions, migrated_db) -> async_sessionmaker[AsyncSession]:
+    """Sessions for the app under TestClient, which runs it on its own event loop: no
+    pooled connections shared with the test's loop. `sessions` cleans the database."""
+    return create_sessionmaker(create_async_engine(migrated_db, poolclass=NullPool))
+
+
+Client = Callable[..., TestClient]
+
+
+@pytest.fixture
+def client(web_sessions, data_dir, env) -> Iterator[Client]:
+    opened: list[TestClient] = []
+
+    def make(**kwargs) -> TestClient:
+        app = create_site(web_sessions, data_dir, TZ, **kwargs)
+        test_client = TestClient(app, base_url=WEB_ORIGIN, follow_redirects=False)
+        opened.append(test_client)
+        return test_client
+
+    yield make
+    for test_client in opened:
+        test_client.close()

@@ -3,80 +3,24 @@ TestClient. Writes go through POST forms with CSRF protection (`athena.webapp.cs
 
 import datetime as dt
 import re
-from collections.abc import Callable, Iterator
 from pathlib import Path
-from zoneinfo import ZoneInfo
 
 import httpx
 import pytest
+from conftest import SECRET, TOKEN, TZ
 from sqlalchemy import select, update
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
-from sqlalchemy.pool import NullPool
 from starlette.testclient import TestClient
 
 from athena import env_file, health, jobs, live_config
 from athena.config import Settings
 from athena.db.models import Event, File, Item, ItemKind, Job, JobState, Module
-from athena.db.session import create_sessionmaker
 from athena.extract import extract_pending
 from athena.indexer import index_files
 from athena.modules import add_module
 from athena.submissions import apply_submissions
-from athena.webapp import create_site
 from athena.webapp.csrf import COOKIE, FIELD
 
-TZ = ZoneInfo("Europe/Berlin")
 ORIGIN = "http://testserver"
-SECRET = "geheimes-passwort-0815"
-TOKEN = "connector-token-0123456789abcdefghijklmnop"
-
-
-@pytest.fixture
-def env(tmp_path, monkeypatch) -> Path:
-    """An env file as `ATHENA_ENV_FILE`, no live keys in the environment, no `.env`."""
-    for key in [*live_config.LIVE_KEYS, "ATHENA_ENV_FILE"]:
-        monkeypatch.delenv(key, raising=False)
-    monkeypatch.chdir(tmp_path)
-    file = tmp_path / "config" / "athena.env"
-    monkeypatch.setenv("ATHENA_ENV_FILE", str(file))
-    env_file.update(
-        {"ATHENA_ILIAS_PASSWORD": SECRET, "ATHENA_MCP_TOKEN": TOKEN},
-        file,
-        allowed=live_config.LIVE_KEYS,
-    )
-    return file
-
-
-@pytest.fixture
-def data_dir(tmp_path) -> Path:
-    path = tmp_path / "data"
-    path.mkdir()
-    return path
-
-
-@pytest.fixture
-def web_sessions(sessions, migrated_db) -> async_sessionmaker[AsyncSession]:
-    """Sessions for the app under TestClient, which runs it on its own event loop: no
-    pooled connections shared with the test's loop. `sessions` cleans the database."""
-    return create_sessionmaker(create_async_engine(migrated_db, poolclass=NullPool))
-
-
-Client = Callable[..., TestClient]
-
-
-@pytest.fixture
-def client(web_sessions, data_dir, env) -> Iterator[Client]:
-    opened: list[TestClient] = []
-
-    def make(**kwargs) -> TestClient:
-        app = create_site(web_sessions, data_dir, TZ, **kwargs)
-        test_client = TestClient(app, base_url=ORIGIN, follow_redirects=False)
-        opened.append(test_client)
-        return test_client
-
-    yield make
-    for test_client in opened:
-        test_client.close()
 
 
 def token(http: TestClient, path: str = "/") -> str:

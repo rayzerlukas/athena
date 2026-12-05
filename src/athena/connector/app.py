@@ -41,8 +41,8 @@ class BearerAuth:
 
     def authorized(self, header: bytes) -> bool:
         """`Bearer <token>`; the scheme is case-insensitive (RFC 7235)."""
-        expected = self.token()
-        if not expected:
+        expected = (self.token() or "").strip()
+        if not expected:  # no token set (first start): nothing gets in
             return False
         scheme, _, given = header.strip().partition(b" ")
         if scheme.lower() != b"bearer":

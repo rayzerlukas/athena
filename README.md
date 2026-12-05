@@ -22,19 +22,20 @@ its own repository. Material for apollo and hephaistos waits in
 | 2. ILIAS crawler (KIT login with TOTP via PFERD), file index, sheet detection | done |
 | 3. Text extraction and full-text search (German + English) | done |
 | 4. MCP connector for Claude (search, read, modules, files, open assignments) | done |
-| 5. Admin web app: dashboard, modules, sheets, settings (#88); ILIAS login, token, first start (#89) | in progress |
+| 5. Admin web app: dashboard, modules, sheets, settings (#88); ILIAS login, token, first start (#89) | done |
 
 ## Quick start
 
 ```bash
-cp .env.example .env    # ILIAS credentials, ATHENA_MCP_TOKEN (required)
+cp .env.example .env    # ILIAS credentials, ATHENA_MCP_TOKEN (else /mcp refuses all)
 mkdir -p data
 docker compose up -d --build
 docker compose exec athena-worker athena modules add os 123456 --name Betriebssysteme
 ```
 
-The web app is then at <http://127.0.0.1:8080> (dashboard, modules, sheets, settings;
-modules can also be added there), the connector at
+The web app is then at <http://127.0.0.1:8080> (dashboard, modules, sheets, ILIAS login,
+connector token, settings; with `ATHENA_ENV_FILE` set, a first start needs no `.env`
+secrets: the dashboard guides through ILIAS login, modules and connector), the connector at
 `http://127.0.0.1:8080/mcp` (both served by `athena-web`).
 
 Then follow the first-start checklist in [docs/athena/operations.md](docs/athena/operations.md).

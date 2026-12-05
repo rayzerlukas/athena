@@ -1,15 +1,16 @@
 # Web app
 
 athena's admin web app in the browser: is athena working, what is due, and the few
-things to change by hand (modules, sheet marks, settings). It is the page the Umbrel app
+things to change by hand (modules, sheet marks, ILIAS login, connector token, settings).
+It is the page the Umbrel app
 opens to. There is no reading or learning UI here (no PDF viewer, no search): the
 material is used through Claude and the [connector](connector.md) (#42).
 
 The texts are German. Pages are server-rendered (Starlette + Jinja2 templates in
 `src/athena/webapp/templates/`), styled with plain CSS in light and dark
 (`prefers-color-scheme`) and work on a phone. There is no build step and no CDN; the one
-small script (`static/app.js`) only refreshes a running crawl job, and the page works
-without it.
+small script (`static/app.js`) only refreshes a running job (crawl, login test), and the
+page works without it.
 
 ## Pages
 
@@ -18,14 +19,21 @@ without it.
 | Übersicht | `/` | see [dashboard](#dashboard) |
 | Module | `/modules` | the modules with their ILIAS refs, files and sheets; add a module; delete one ([modules](#modules)) |
 | Blätter | `/sheets` | every exercise sheet by module with deadline and state; mark as submitted or not ([sheets](#sheets)) |
+| ILIAS-Login | `/ilias` | KIT username, password and TOTP secret; "Login testen" ([ILIAS login](#ilias-login)) |
+| Connector | `/connector` | generate or rotate the connector token; URL and how to add it in Claude ([connector](#connector)) |
 | Einstellungen | `/settings` | crawl interval, videos on/off ([settings](#settings)) |
 
-Pages for the ILIAS login, the connector token and the first start follow (#89).
+A first start needs no SSH: install, open the app, and the dashboard's checklist leads
+through ILIAS login, modules and connector ([first start](#first-start)).
 
 ### Dashboard
 
 From top to bottom:
 
+- **Einrichtung** (setup checklist), only while something is missing: 1. ILIAS-Login
+  (username and password set), 2. Module (at least one), 3. Connector (token set), each
+  linking to its page and marked `erledigt` or `offen` ([first start](#first-start)).
+  While it shows, the page doesn't say `Alles in Ordnung`.
 - **Banner** (red, at the top, in plain words) when something needs attention:
   - the worker sends no heartbeat (`Worker läuft nicht`) or has not finished a crawl for
     two intervals (`Crawl hängt`), from `health.problem`;
@@ -99,6 +107,64 @@ Who decides whether a sheet is submitted (`src/athena/submissions.py`):
    crawls never reset it. A sheet marked as not submitted stays so until a crawl finds
    an ILIAS submission for it.
 
+### ILIAS login
+
+- **Benutzername**, **Passwort**, **TOTP-Secret**, written with `live_config.save` to the
+  env file (`config_changed` event with the key names only); the worker uses them from its
+  next crawl or job, without a restart.
+- Secrets are never sent back: password and TOTP secret only show `gesetzt` or `nicht
+  gesetzt`, also after an invalid submission. An **empty field keeps** the current value.
+  The TOTP secret is removed with its own checkbox (`TOTP-Secret entfernen`); the password
+  can only be replaced. The username is not a secret and is shown.
+- The **TOTP secret** is checked before it is saved: spaces, dashes and lower case are
+  accepted and normalised (upper case, no separators, no `=` padding); only base32
+  (`A`–`Z`, `2`–`7`), at least 23 characters (112 bits, what pyotp needs; KIT's have 32),
+  and a length that is valid base32. A 6-digit code is refused with a hint that the
+  secret is meant. Invalid input is answered with 400 and the reason next to the field.
+- A short guide to creating a **separate KIT TOTP token for athena**: in the KIT account
+  self-service, add a new TOTP token, copy its secret (the text below the QR code), save
+  it here. It is independent of the phone's token and can be revoked on its own
+  ([ilias-crawler.md](ilias-crawler.md#kit-2fa-totp)).
+- **Login testen** (only with username and password) queues a `test_login` job
+  ([operations.md](operations.md#jobs)): the worker logs in to ILIAS once without
+  downloading anything. The box shows its state like the crawl job on the dashboard
+  (waiting, `Anmeldung bei ILIAS …`, `Login erfolgreich` or `Login fehlgeschlagen` with
+  the reason in plain words), polled the same way, for an hour after it finished.
+- Keys set in the Compose environment are shown read-only (`gesetzt`) and their fields
+  are disabled, as on the [settings](#settings) page.
+
+### Connector
+
+- **Token:** without one, `Token erzeugen` generates `secrets.token_urlsafe(32)` (43
+  characters) and saves it with `live_config.save`. It is shown **once**: in the answer to
+  that POST itself (200, `Cache-Control: no-store`), not after a redirect, so it is never
+  in a URL and never stored anywhere but the env file. Every other page shows only
+  `gesetzt` and the last four characters.
+- **Rotating** an existing token needs the confirmation page `/connector/rotate` (the old
+  token stops working at once, Claude is locked out until the new one is entered there);
+  a POST without its `confirm` field is refused (400).
+- The web process reads the token live (`live_config.current_token`): the new one applies
+  to the next `/mcp` request, without a restart.
+- **URL:** if the page was opened through a Tailscale name (`<machine>.<tailnet>.ts.net`,
+  from `Host` or `X-Forwarded-Host`, any port), the connector URL is
+  `https://<that name>/mcp` (Funnel serves `/mcp` on 443); otherwise the page shows
+  `https://<dein-gerät>.<tailnet>.ts.net/mcp` and explains what to put in.
+- **In Claude:** Settings → Connectors → Add custom connector, name, URL and the request
+  header `Authorization: Bearer <Token>` ([connector.md](connector.md#adding-it-to-claude)).
+- A token set in the Compose environment can't be changed here; the page says so.
+
+### First start
+
+With the store's Compose file (`ATHENA_ENV_FILE` in a directory the containers can write)
+nothing has to be entered over SSH:
+
+1. `athena web` starts **without a connector token** and logs a warning; `/mcp*` refuses
+   every request (401) until a token is set, whatever header is sent
+   ([connector.md](connector.md#security)).
+2. The dashboard shows the checklist: ILIAS login (and "Login testen"), modules,
+   connector.
+3. Once all three are done, the checklist disappears.
+
 ### Settings
 
 - **Crawl interval** in minutes (0 switches automatic crawling off; "Jetzt crawlen"
@@ -139,6 +205,11 @@ restart. `/health` returns `{"status": "ok"}` for health checks.
 | `/modules/<key>/delete` | GET, POST | confirmation, delete |
 | `/sheets` | GET | sheets |
 | `/sheets/<id>` | POST | mark as submitted (`submitted=1`) or not (`0`) |
+| `/ilias` | GET, POST | show, save the ILIAS login |
+| `/ilias/test` | POST | queue a `test_login` job |
+| `/connector` | GET | token state, URL, steps for Claude |
+| `/connector/rotate` | GET | confirmation before a new token replaces the old one |
+| `/connector/token` | POST | generate a token (`confirm=rotate` to replace one); shown once in the answer |
 | `/settings` | GET, POST | show, save |
 | `/files/<id>` | GET | a file from the index |
 | `/static/…` | GET | `app.css`, `app.js` |
@@ -165,7 +236,7 @@ stay off the internet:
 for invalid input and `403` when the CSRF check fails. Ids in paths are numbers up to
 2³¹−1; anything else is `404` (`400` for marking a sheet). Each change is logged in `events`
 with source `web` (`module_added`, `module_removed`, `sheet_marked`, `config_changed`,
-`job_requested`). A logged-in browser could still be made to send a form by another
+`job_requested`; never a secret value). A logged-in browser could still be made to send a form by another
 site, so every POST must pass two checks (`src/athena/webapp/csrf.py`):
 
 1. **Same origin:** `Origin` (or, without it, `Referer`) must name the host the request
@@ -188,10 +259,17 @@ open inline; other files are downloads, so nothing downloaded from ILIAS runs on
 
 ## Tests
 
-- Unit tests (`tests/unit/test_athena_webapp.py`, `test_athena_webapp_parts.py`) with
-  Starlette's TestClient: every page and form, CSRF rejections, validation errors, the
-  delete confirmation, settings fixed in Compose, no secret on any page.
+- Unit tests (`tests/unit/test_athena_webapp.py`, `test_athena_webapp_parts.py`,
+  `test_athena_webapp_login.py`) with Starlette's TestClient: every page and form, CSRF
+  rejections, validation errors (TOTP secret), the delete confirmation, settings fixed in
+  Compose, no secret on any page (password, TOTP secret, old and new token), the token
+  shown once, the rotation confirmation, the setup checklist, `/mcp` closed without a
+  token until the web app generates one.
 - E2E (`tests/e2e/test_e2e_stack.py`, `test_e2e_webapp.py`): the dashboard renders the
   fixture data and serves a PDF and the stylesheet from the image; "Jetzt crawlen"
   through the form creates a job the worker runs; `/mcp` needs the token while `/` and
   `/health` don't; `docker-compose.yml` publishes the port on localhost only.
+  `test_e2e_first_start.py`: the stack starts without a token and `/mcp` answers 401
+  (no header, empty, `Bearer`, `Bearer `); a token generated through the web app's form
+  opens it, rotating needs the confirmation; the ILIAS login saved through the form
+  (crawling switched off first) and "Login testen" against the fake ILIAS succeed.

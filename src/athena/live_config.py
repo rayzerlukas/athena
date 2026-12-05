@@ -103,8 +103,8 @@ async def save(
         raise ConfigError(f"set in the Compose environment, can't be changed here: {fixed}")
     for key, value in changes.items():
         if key == TOKEN_KEY and len(value or "") < MIN_TOKEN_LENGTH:
-            # removing or emptying it would lock Claude out (and `athena web` would not
-            # start again); a short one is easy to guess
+            # removing or emptying it would lock Claude out (`/mcp` refuses every
+            # request without a token); a short one is easy to guess
             raise ConfigError(
                 f"{TOKEN_KEY}: needs a new token of at least {MIN_TOKEN_LENGTH} characters"
             )

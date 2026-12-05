@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>{% block title %}athena{% endblock %}</title>
+<link rel="icon" href="/static/favicon.svg?v={{ version }}" type="image/svg+xml">
 <link rel="stylesheet" href="/static/app.css?v={{ version }}">
 {% if head_refresh %}
 <noscript><meta http-equiv="refresh" content="{{ head_refresh }}; url={{ refresh_url }}"></noscript>

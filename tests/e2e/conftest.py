@@ -6,7 +6,8 @@ Env:  E2E_NO_BUILD=1   use existing images (ATHENA_IMAGE, default athena:local)
                        `docker compose -p athena-e2e down -v`)
 
 The stack runs as compose project `athena-e2e` on port 18080 (`athena-web`: web app
-at /, connector at /mcp), so it never touches a local athena stack.
+at /, connector at /mcp), so it never touches a local athena stack. The browser tests
+(test_e2e_webapp_browser.py, marker `browser`) use the same stack.
 """
 
 import asyncio
@@ -154,6 +155,14 @@ asyncio.run(main())
 """
 
 
+REMOVE_TOKEN = """
+from athena import env_file
+env_file.update({"ATHENA_MCP_TOKEN": None}, allowed={"ATHENA_MCP_TOKEN"})
+"""
+"""Removes the connector token from the env file, as by hand: `live_config.save` (the web
+app) refuses to, it would lock Claude out."""
+
+
 def web_python(code: str, *args: str, env: dict) -> str:
     """Run `code` with the web process's helpers (`live_config.save`, `jobs.request_job`)
     in the web container, as the web app will."""
@@ -164,6 +173,11 @@ def web_python(code: str, *args: str, env: dict) -> str:
 
 def save_config(changes: dict[str, str | None], env: dict) -> None:
     web_python(SAVE_CONFIG, json.dumps(changes), env=env)
+
+
+def remove_token(env: dict) -> None:
+    """Back to no connector token, as on a first start."""
+    web_python(REMOVE_TOKEN, env=env)
 
 
 def request_job(kind: str, env: dict) -> int:
@@ -186,6 +200,16 @@ def wait_for_job(job_id: int, env: dict, timeout: float = 120) -> dict:
             return row
         assert time.monotonic() < deadline, f"job {job_id} not finished: {row}"
         time.sleep(1)
+
+
+def wait_for_interval(env: dict, value: str) -> None:
+    """Wait until the worker has taken up the crawl interval `value` (minutes) from the
+    env file; it publishes it in its heartbeat."""
+    query = "SELECT data->>'crawl_interval_minutes' FROM heartbeats WHERE component = 'worker'"
+    deadline = time.monotonic() + 30
+    while sql(query, env) != value:
+        assert time.monotonic() < deadline, f"worker did not take up the interval {value}"
+        time.sleep(0.5)
 
 
 @pytest.fixture(scope="session")

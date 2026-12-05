@@ -4,7 +4,14 @@ Study tracker for KIT and, above all, **a source for Claude**: athena downloads 
 material from ILIAS, makes it searchable page by page and exposes it to Claude as a
 custom connector (MCP), so you can ask questions about your lectures and exercise sheets
 in any Claude app, on your own subscription. Claude is the interface: it also tells you
-which exercise sheets are open. athena runs as Docker containers, locally or on the Umbrel
+which exercise sheets are open.
+
+- **Crawler:** ILIAS courses (KIT login with TOTP), exercise sheets and their deadlines.
+- **Search:** full text of every page (German and English), for Claude to read.
+- **Connector:** a read-only MCP server for Claude, protected by a bearer token.
+- **Admin web app** (German, works on a phone): what is due, whether athena is working,
+  and setup without SSH: ILIAS login with "Login testen", modules, sheet marks, connector
+  token, settings ([web-app.md](docs/athena/web-app.md)). athena runs as Docker containers, locally or on the Umbrel
 home server; images are built by GitHub Actions and published to GHCR.
 
 athena is one of the owner's self-hosted apps, collectively called "olymp"; each lives in
@@ -22,7 +29,7 @@ its own repository. Material for apollo and hephaistos waits in
 | 2. ILIAS crawler (KIT login with TOTP via PFERD), file index, sheet detection | done |
 | 3. Text extraction and full-text search (German + English) | done |
 | 4. MCP connector for Claude (search, read, modules, files, open assignments) | done |
-| 5. Admin web app: dashboard, modules, sheets, settings (#88); ILIAS login, token, first start (#89) | done |
+| 5. Admin web app: dashboard, modules, sheets, settings (#88); ILIAS login, token, first start (#89); browser E2E tests (#90) | done |
 
 ## Quick start
 
@@ -50,7 +57,7 @@ Then follow the first-start checklist in [docs/athena/operations.md](docs/athena
 | ILIAS crawler and sheet detection | [ilias-crawler.md](docs/athena/ilias-crawler.md) |
 | Text extraction and search | [search.md](docs/athena/search.md) |
 | MCP connector and adding it to Claude | [connector.md](docs/athena/connector.md) |
-| Web app: dashboard, modules, sheets, settings | [web-app.md](docs/athena/web-app.md) |
+| Web app: pages, first start, security | [web-app.md](docs/athena/web-app.md) |
 | Database tables | [data-model.md](docs/athena/data-model.md) |
 
 ## Code layout
@@ -66,7 +73,7 @@ src/athena/
 ├── extract.py       text per page → document_pages
 ├── search.py        full-text search, page reading
 ├── web.py           web process: web app at /, connector at /mcp, /health
-├── webapp/          admin web app: dashboard, modules, sheets, settings (templates, CSS)
+├── webapp/          admin web app: pages, forms, jobs (templates, CSS, one script)
 ├── connector/       MCP server (tools) and HTTP app (auth)
 ├── assignments.py   open sheets
 └── db/              models, sessions, Alembic migrations
@@ -76,7 +83,7 @@ src/athena/
 
 ```
 ├── src/athena/        # the app (see "Code layout")
-├── tests/             # unit/ (unit + DB), e2e/ (compose), scripts/
+├── tests/             # unit/ (unit + DB), e2e/ (compose, browser), scripts/
 ├── backup/            # backup script used by the athena-backup service
 ├── docs/              # documentation
 ├── scripts/           # deploy, docs/settings checks, image cleanup

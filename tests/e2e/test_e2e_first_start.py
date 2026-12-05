@@ -8,7 +8,6 @@ app's forms only: rotating the token, saving the ILIAS login for the fake ILIAS 
 """
 
 import re
-import time
 
 import httpx
 from conftest import (
@@ -22,6 +21,7 @@ from conftest import (
     new_token_on,
     save_config,
     sql,
+    wait_for_interval,
     wait_for_job,
 )
 
@@ -79,19 +79,6 @@ def test_rotate_the_token_in_the_web_app(stack):
     finally:
         save_config({"ATHENA_MCP_TOKEN": MCP_TOKEN}, env)
     assert mcp_status(f"Bearer {MCP_TOKEN}") == 200
-
-
-def worker_interval(env: dict) -> str:
-    return sql(
-        "SELECT data->>'crawl_interval_minutes' FROM heartbeats WHERE component = 'worker'", env
-    )
-
-
-def wait_for_interval(env: dict, value: str) -> None:
-    deadline = time.monotonic() + 30
-    while worker_interval(env) != value:
-        assert time.monotonic() < deadline, f"worker did not take up the interval {value}"
-        time.sleep(0.5)
 
 
 def test_ilias_login_and_login_test_in_the_web_app(indexed):

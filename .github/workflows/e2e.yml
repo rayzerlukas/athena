@@ -1,5 +1,6 @@
 # End-to-end tests: builds the real images, starts postgres + worker + web (web app and
-# connector) + backup with docker compose and tests them from the outside (tests/e2e).
+# connector) + backup with docker compose and tests them from the outside (tests/e2e):
+# over HTTP, then in Chromium with Playwright (marker `browser`, last, on the same stack).
 name: E2E
 
 on:
@@ -28,6 +29,10 @@ jobs:
           version: "0.11.32"
           enable-cache: true
       - run: uv sync --locked
+      # headless Chromium for the browser tests (tests/e2e/test_e2e_webapp_browser.py),
+      # the version that matches the locked playwright
+      - run: uv run playwright install --with-deps --only-shell chromium
+      # one stack for all: the HTTP tests, then the browser tests
       - run: uv run pytest tests/e2e -v
       - name: Container logs
         if: failure()

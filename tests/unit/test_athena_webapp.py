@@ -579,6 +579,10 @@ async def test_errors_static_and_health(client):
     css = http.get("/static/app.css")
     assert css.status_code == 200 and "prefers-color-scheme: dark" in css.text
     assert "data-poll" in http.get("/static/app.js").text
+    # an icon of its own: browsers don't ask for /favicon.ico (a 404 in the console)
+    assert '<link rel="icon" href="/static/favicon.svg' in http.get("/").text
+    icon = http.get("/static/favicon.svg")
+    assert icon.status_code == 200 and icon.headers["content-type"] == "image/svg+xml"
     assert http.get("/health").json() == {"status": "ok"}
 
 

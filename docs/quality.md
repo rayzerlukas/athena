@@ -56,6 +56,7 @@ Principles:
 | models ↔ migrations in sync | ✅ | missing migrations | `tests/unit/test_athena_migrations.py` | `ci.yml` / `lint-test` |
 | image builds | ✅ | broken Dockerfiles | `<app>/Dockerfile` | `<app>-image.yml` |
 | end-to-end with the real images | ✅ | integration bugs: `docker compose up` of postgres, worker, web (web app + connector) and backup; web health check (`/health`) healthy; worker health check healthy; modules added with `athena modules add` in a one-off container before the worker starts, `modules list/add/remove` in the running worker; worker indexes and extracts fixture PDFs; one web port: `/mcp` needs the token (also `/mcp/`, `/mcpx`), `/` and `/health` don't, `/mcp/` is answered without a redirect; connector search, read, open assignments with crawl health through `/mcp`; env file with empty values; sheet deadline read from the ILIAS exercise page (not from the sheet text), times in local time; a fresh database backup restores into an empty database with the same data; web app dashboard renders fixture data and serves a PDF and its stylesheet from the image; "Jetzt crawlen" through the web app's form (CSRF cookie, token, same origin) creates a `crawl` job the worker runs; the web port is published on localhost only; a `crawl` job inserted into the database is run by the worker and recorded as a crawl; credentials saved live reach the worker, whose `test_login` job logs in to a fake ILIAS (Shibboleth with TOTP) and reports a wrong password in plain words, without secrets in the event log; a rotated connector token applies without a restart; first start: the stack starts without a connector token and `/mcp` refuses every request (401, also `Bearer ` and no header) until a token generated through the web app's form opens it; rotating it there needs a confirmation; the ILIAS login saved through the web app's form and its "Login testen" against the fake ILIAS | `tests/e2e/` (+ `tests/e2e/docker-compose.e2e.yml`) | `e2e.yml` |
+| browser end-to-end (Playwright, Chromium) on the same stack | ✅ | what only a browser shows: the polling script (`app.js`) finishing a job in the page, scripts, styles or icons blocked by the Content-Security-Policy or missing (any console error or uncaught exception fails), forms and links as a person clicks them, a phone-sized screen. Flow: first-start checklist; token generated in the page opens `/mcp`, rotated on the confirmation page (old 401, new 200); module added, "Jetzt crawlen" until done, its sheet open on the dashboard, marked as submitted, module deleted through the confirmation page; crawling off, ILIAS login, "Login testen" until `Login erfolgreich`; every page at 360 px without horizontal overflow ([browser tests](#browser-tests)) | `tests/e2e/test_e2e_webapp_browser.py` (marker `browser`) | `e2e.yml` (after the HTTP tests, same stack) |
 | type checking (pyright: standard mode plus missing parameter types, missing type arguments, private usage, unneeded ignores) | ✅ | wrong types, unhandled `None`, wrong arguments | `pyproject.toml` (`[tool.pyright]`) | `ci.yml` / `lint-test` |
 | diff coverage ≥ 90 % of changed lines (diff-cover; unit and DB tests only, E2E does not count) | ✅ | new code without tests | `pyproject.toml` (`[tool.coverage]`) | `ci.yml` / `lint-test` |
 | property-based tests (Hypothesis) | 🔜 | edge cases in parsers and time logic (sheet names, schedules, DST) | `<app>/tests/test_<app>_*_properties.py` | `ci.yml` / `lint-test` |
@@ -127,8 +128,35 @@ uv run python scripts/check_links.py     # Markdown links and anchors
 uv run pytest tests/e2e                  # end-to-end (needs Docker; builds the images)
 E2E_NO_BUILD=1 uv run pytest tests/e2e   # reuse existing images (ATHENA_IMAGE)
 E2E_KEEP=1 uv run pytest tests/e2e       # keep the stack for inspection afterwards
+uv run pytest tests/e2e -m browser       # only the browser tests (still starts the stack)
+uv run pytest tests/e2e -m "not browser" # only the HTTP E2E tests
 uv run pytest -m live tests/live         # 🔜 live smoke tests (needs real credentials)
 ```
+
+## Browser tests
+
+`tests/e2e/test_e2e_webapp_browser.py` drives the web app with Playwright (Python, sync
+API, no pytest plugin) in headless Chromium, against the stack the other E2E tests start
+(one stack per run; the file sorts last, so in CI they run after the HTTP tests). They are
+marked `browser` (`pyproject.toml`), so `-m browser` or `-m "not browser"` selects them.
+
+- **Chromium:** `ATHENA_E2E_CHROMIUM=/path/to/chrome` if set; else
+  `/opt/pw-browsers/chromium` if it exists (preinstalled in some dev containers); else the
+  browser Playwright installed: `uv run playwright install chromium` once per Playwright
+  version (CI: `uv run playwright install --with-deps --only-shell chromium`).
+- **No fixed sleeps:** every wait is Playwright's auto-waiting or `expect(...)`; jobs get
+  up to 2 minutes (`JOB_TIMEOUT_MS`), since a job may queue behind a scheduled crawl.
+- **Never the real ILIAS:** the crawl runs without credentials (it indexes the fixture
+  files written into the new module's folder); the ILIAS login is saved only after the
+  settings page switched crawling off and the worker took that up, and it is removed
+  afterwards. The tests that change the connector token or the login put the stack's
+  state back in `finally`.
+- **Debugging:** `E2E_KEEP=1` keeps the stack; open <http://127.0.0.1:18080> in a browser.
+  For a trace, wrap a test's context in `context.tracing.start(screenshots=True,
+  snapshots=True)` / `context.tracing.stop(path="trace.zip")` and open it with
+  `uv run playwright show-trace trace.zip`; no traces are recorded by default.
+- The four browser tests take about 25 s on top of the stack (locally, plus starting
+  Chromium).
 
 ## Roadmap
 

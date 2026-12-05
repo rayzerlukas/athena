@@ -213,9 +213,14 @@ async def test_worker_cycle_beats_records_and_pings(sessions, worker_settings, m
     recorded, pinged = [], []
 
     async def fake_crawl(settings):
-        await asyncio.sleep(0.05)  # let the heartbeat task write while crawling
-        async with sessions() as session:
-            seen["while_crawling"] = (await health.heartbeats(session))["worker"].data
+        # wait until the heartbeat task has written while crawling (no fixed sleep: CI is slow)
+        for _ in range(500):
+            async with sessions() as session:
+                beat = (await health.heartbeats(session)).get("worker")
+            if beat and beat.data.get("state") == "crawling":
+                break
+            await asyncio.sleep(0.01)
+        seen["while_crawling"] = beat.data if beat else {}
         return CrawlResult(index=IndexReport(), download_ok=True)
 
     async def fake_record(settings, started_at, result, error):

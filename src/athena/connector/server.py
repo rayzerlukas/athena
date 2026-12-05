@@ -46,9 +46,9 @@ How to use it:
   read_document, and relate them to the lecture via outline and search.
 - Times are local (the user's timezone) with their UTC offset; state them as they are.
 - open_assignments and list_modules include crawl: how fresh athena's data is. When
-  crawl.stale is true, tell the user, e.g. "athena's data is from <last_success_at>, the
-  last crawl failed: <last_error>" (or that no crawl has succeeded yet), since new sheets,
-  deadlines and files may be missing.
+  crawl.stale is true, tell the user, since new sheets, deadlines and files may be
+  missing: "athena's data is from <last_success_at>" (or, if it is null, "no crawl has
+  succeeded yet"), followed by the reason in last_error if it is set.
 - When you use the material, cite it as <file path>, p. <page> (and the chapter if known).
 - Pages can be empty when a PDF has no extractable text (e.g. scanned slides).
 """
@@ -163,7 +163,7 @@ class CrawlStatus(BaseModel):
     )
     stale: bool = Field(
         description="True: athena's data may be outdated (last success older than two "
-        "crawl intervals, or the last crawl failed). Tell the user"
+        "crawl intervals, the last crawl failed, or the worker is not running). Tell the user"
     )
     enabled: bool = Field(
         description="False: automatic crawling is switched off, data is never refreshed"

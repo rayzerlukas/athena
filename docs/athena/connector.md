@@ -52,7 +52,7 @@ athena's data is outdated. `open_assignments` and `list_modules` therefore retur
 |---|---|
 | `last_success_at` | End of the last successful crawl (local time), `null` if none succeeded yet |
 | `last_error` | Why the data is not refreshed, `null` if nothing is wrong: `worker not running, nothing is being crawled`, `ILIAS download failed (…)` (e.g. login failed), or `crawl failed with an internal error (<exception class>)` |
-| `stale` | `true` if the last successful crawl is older than 2 × `ATHENA_CRAWL_INTERVAL_MINUTES` (or there is none), the last crawl failed, or the worker is not running |
+| `stale` | `true` if the last successful crawl is older than 2 × `ATHENA_CRAWL_INTERVAL_MINUTES` (3 × while a crawl is running) or there is none, the last crawl failed, or the worker is not running |
 | `enabled` | `false` if crawling is disabled (`ATHENA_CRAWL_INTERVAL_MINUTES=0`) |
 
 The server's instructions tell Claude to mention it when `stale` is true ("athena's data
@@ -60,6 +60,10 @@ is from …, the last crawl failed: …"). The source is the worker's `crawl` ev
 heartbeat, the same as for the [status page](status-page.md); nothing extra is stored.
 The worker counts as not running when its heartbeat is older than 5 minutes; this
 takes precedence over the result of the last crawl, since it explains why nothing changes.
+The interval is the wait after a crawl finishes, so a long crawl delays the next success:
+while the worker is crawling, a last success within 3 × the interval still counts as fresh.
+Without ILIAS credentials or modules, crawls only index the local files and count as
+successful, so the data never turns stale.
 With crawling disabled the data is deliberately not refreshed, so it is never `stale`
 and `last_error` stays `null`. `last_error` holds at most the exception's class name,
 never its message, so it cannot leak credentials or URLs.

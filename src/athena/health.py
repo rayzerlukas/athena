@@ -141,7 +141,10 @@ def crawl_health(
     """Stale when crawling is enabled and the worker is down (see `problem`), the last
     crawl failed, or no crawl succeeded within two intervals (or ever).
 
-    With crawling disabled the data is deliberately not refreshed; it is never stale.
+    The interval is the wait after a crawl finishes, so a long, healthy crawl pushes the
+    next success past two intervals: while the worker is crawling, a success within three
+    intervals still counts as fresh. With crawling disabled the data is deliberately not
+    refreshed; it is never stale.
     """
     if crawl_interval_minutes <= 0:
         return CrawlHealth(False, last_success_at, None, stale=False)
@@ -153,9 +156,9 @@ def crawl_health(
         error = DOWNLOAD_FAILED
     elif last is not None and last.status != "ok":
         error = CRAWL_ERROR.format(error=(last.error or "unknown")[:MAX_ERROR_CHARS])
-    too_old = last_success_at is None or now - last_success_at > dt.timedelta(
-        minutes=2 * crawl_interval_minutes
-    )
+    crawling = worker is not None and worker.data.get("state") == "crawling"
+    max_age = dt.timedelta(minutes=(3 if crawling else 2) * crawl_interval_minutes)
+    too_old = last_success_at is None or now - last_success_at > max_age
     return CrawlHealth(True, last_success_at, error, stale=error is not None or too_old)
 
 

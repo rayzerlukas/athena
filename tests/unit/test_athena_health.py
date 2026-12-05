@@ -79,6 +79,15 @@ def test_crawl_health_stale_without_recent_success():
     assert health.crawl_health(NOW, worker(0.5), None, None, 180).stale
 
 
+def test_crawl_health_long_crawl_in_progress():
+    """The interval is the wait after a crawl: a long crawl must not turn the data stale."""
+    busy = worker(0.5, state="crawling")
+    assert not health.crawl_health(NOW, busy, crawled(7), ago(7), 180).stale
+    assert health.crawl_health(NOW, worker(0.5, state="idle"), crawled(7), ago(7), 180).stale
+    # but not forever: a crawl that hangs makes it stale after three intervals
+    assert health.crawl_health(NOW, busy, crawled(9.5), ago(9.5), 180).stale
+
+
 def test_crawl_health_last_crawl_failed():
     found = health.crawl_health(NOW, worker(0.5), crawled(0.5, "failed"), ago(1), 180)
     assert found.stale and found.last_error == health.DOWNLOAD_FAILED

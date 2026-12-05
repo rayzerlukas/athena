@@ -57,10 +57,11 @@ async def test_sheet_deadline_only_from_ilias(indexed):
     assert due == expected and due.utcoffset() == expected.utcoffset()
     assert sheets[1]["due_at"] is None  # no deadline in ILIAS: deadline unknown
     # crawl health (#76): the worker's fixture crawl succeeded (no ILIAS download) and the
-    # connector reads it, with its interval, from the shared database
+    # connector reads it from the shared database. `stale` is not asserted: with the 1-minute
+    # E2E interval it depends on timing.
     crawl = found["crawl"]
-    assert crawl["enabled"] is True and crawl["stale"] is False, crawl
-    assert crawl["last_error"] is None
+    assert crawl["enabled"] is True and crawl["last_error"] is None, crawl
+    assert crawl["last_success_at"] is not None, crawl
     assert crawl["last_success_at"][-6:] in ("+01:00", "+02:00")  # local time
 
 

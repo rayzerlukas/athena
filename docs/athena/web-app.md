@@ -16,12 +16,19 @@ page works without it.
 
 | Page | Path | Content |
 |---|---|---|
-| Übersicht | `/` | see [dashboard](#dashboard) |
+| Übersicht | `/` | setup checklist, problems, last crawl and "Jetzt crawlen", open sheets, processes, documents ([dashboard](#dashboard)) |
 | Module | `/modules` | the modules with their ILIAS refs, files and sheets; add a module; delete one ([modules](#modules)) |
+| Modul löschen | `/modules/<key>/delete` | confirmation: what goes with the module ([modules](#modules)) |
 | Blätter | `/sheets` | every exercise sheet by module with deadline and state; mark as submitted or not ([sheets](#sheets)) |
 | ILIAS-Login | `/ilias` | KIT username, password and TOTP secret; "Login testen" ([ILIAS login](#ilias-login)) |
 | Connector | `/connector` | generate or rotate the connector token; URL and how to add it in Claude ([connector](#connector)) |
+| Token erneuern | `/connector/rotate` | confirmation before a new token replaces the old one ([connector](#connector)) |
 | Einstellungen | `/settings` | crawl interval, videos on/off ([settings](#settings)) |
+
+The navigation at the top links the six main pages (Übersicht, Module, Blätter,
+ILIAS-Login, Connector, Einstellungen); the two confirmation pages are reached from their
+page's button. After a form, the page shows a short message at the top (e.g. `Modul os
+angelegt.`); invalid input is shown next to its field.
 
 A first start needs no SSH: install, open the app, and the dashboard's checklist leads
 through ILIAS login, modules and connector ([first start](#first-start)).
@@ -164,14 +171,33 @@ Who decides whether a sheet is submitted (`src/athena/submissions.py`):
 ### First start
 
 With the store's Compose file (`ATHENA_ENV_FILE` in a directory the containers can write)
-nothing has to be entered over SSH:
+nothing has to be entered over SSH. `athena web` starts **without a connector token** and
+logs a warning; `/mcp*` refuses every request (401) until a token is set, whatever header
+is sent ([connector.md](connector.md#security)). The worker starts too and crawls nothing
+until there are credentials and modules.
 
-1. `athena web` starts **without a connector token** and logs a warning; `/mcp*` refuses
-   every request (401) until a token is set, whatever header is sent
-   ([connector.md](connector.md#security)).
-2. The dashboard shows the checklist: ILIAS login (and "Login testen"), modules,
-   connector.
-3. Once all three are done, the checklist disappears.
+1. **Open the app** (on the Umbrel: its icon, behind the Umbrel login). The dashboard
+   shows the checklist **Einrichtung** with three steps, each `offen` or `erledigt` and
+   linking to its page: ILIAS-Login, Module, Connector.
+2. **ILIAS-Login:** Benutzername, Passwort and TOTP-Secret (best a token created only for
+   athena, the page explains how), `Speichern`, then `Login testen`. The box below the
+   button shows `Anmeldung bei ILIAS …` and then `Login erfolgreich` (or why the login
+   failed) without reloading by hand.
+3. **Module:** for each course `Schlüssel` (e.g. `os`), `Name` and `ILIAS-Refs` (the
+   number after `ref_id=` in the course URL, or the whole URL), `Hinzufügen`. Then
+   `Jetzt crawlen` on the dashboard downloads them right away (the first crawl takes a
+   while); otherwise the next scheduled crawl does.
+4. **Connector:** `Token erzeugen`, copy the token shown (once) into a password
+   manager. The page shows the connector URL and the steps for Claude.
+5. **Funnel** (outside athena): make only `/mcp` public with Tailscale Funnel
+   ([deployment.md](deployment.md#tailscale)); this is the one step that needs the
+   Tailscale app or a shell on the server.
+6. **In Claude:** Settings → Connectors → Add custom connector with the URL and the header
+   `Authorization: Bearer <Token>` ([connector.md](connector.md#adding-it-to-claude)).
+
+Once all three steps of the checklist are done, it disappears and the dashboard says
+`Alles in Ordnung` (or shows what needs attention). The same flow is clicked through in
+Chromium by the browser tests ([tests](#tests)).
 
 ### Settings
 
@@ -220,7 +246,7 @@ restart. `/health` returns `{"status": "ok"}` for health checks.
 | `/connector/token` | POST | generate a token (`confirm=rotate` to replace one); shown once in the answer |
 | `/settings` | GET, POST | show, save |
 | `/files/<id>` | GET | a file from the index |
-| `/static/…` | GET | `app.css`, `app.js` |
+| `/static/…` | GET | `app.css`, `app.js`, `favicon.svg` |
 | `/health` | GET | health check |
 
 ## Access and security
@@ -281,3 +307,14 @@ open inline; other files are downloads, so nothing downloaded from ILIAS runs on
   (no header, empty, `Bearer`, `Bearer `); a token generated through the web app's form
   opens it, rotating needs the confirmation; the ILIAS login saved through the form
   (crawling switched off first) and "Login testen" against the fake ILIAS succeed.
+- Browser (`tests/e2e/test_e2e_webapp_browser.py`, marker `browser`, Playwright with
+  Chromium against the same compose stack): the checklist on a first start; generating
+  the token in the page opens `/mcp`, rotating it on the confirmation page locks the old
+  one out (401) and lets the new one in (200); a module added in the form, "Jetzt
+  crawlen" until the job box says `Crawl abgeschlossen` (polled by `app.js`), its sheet
+  under "Offene Blätter", marked as submitted on the sheets page, then the module deleted
+  through its confirmation page (folder gone); crawling switched off in the settings,
+  the ILIAS login saved and "Login testen" until `Login erfolgreich` shows; every page
+  on a phone-sized screen (no horizontal overflow). Each page fails the test on a console
+  error or uncaught exception, so a script, style or icon blocked by the CSP or missing
+  is caught. How to run them: [quality.md](../quality.md#browser-tests).

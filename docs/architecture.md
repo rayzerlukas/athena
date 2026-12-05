@@ -31,8 +31,8 @@ other apps waits in `_migrate/`.
 
 ## Build and release
 
-- Every pull request runs lint, types and tests (with a Postgres service), E2E, and builds
-  the image without pushing.
+- Every pull request runs lint, types and tests (with a Postgres service), E2E (over
+  HTTP and in Chromium with Playwright), and builds the image without pushing.
 - A merge to `main` pushes `:main` and `:sha-<commit>`.
 - The manual **Release** workflow tags `vX.Y.Z`, creates a GitHub Release and
   pushes `:X.Y.Z`, `:X.Y` and `:latest`. Servers run released versions only.

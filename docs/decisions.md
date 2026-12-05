@@ -11,7 +11,11 @@ lists and forms, which server-rendered pages handle well, while a single-page ap
 add a second toolchain, a JSON API, generated types and an npm supply chain to keep up
 to date. Writes are POST forms with CSRF protection (same-origin check plus an HMAC-signed
 double-submit cookie), since the app has no login of its own and relies on the Umbrel
-login. Supersedes "TypeScript frontends on a Python JSON API" for athena; apollo, which
+login. It is tested at three levels: Starlette's TestClient for every page and form,
+HTTP E2E tests against the compose stack, and Playwright (Python, in `tests/e2e`, marker
+`browser`) clicking through the real pages in Chromium, which also catches what only a
+browser sees (the polling script, the Content-Security-Policy, a phone-sized screen;
+#90). Supersedes "TypeScript frontends on a Python JSON API" for athena; apollo, which
 needs charts and live views, can keep that choice.
 
 ### Modules only, managed in the database

@@ -154,6 +154,8 @@ docker compose up -d
 - Backups: [operations.md](operations.md#backups-and-restore). Copy `backups/` off the
   server regularly (Umbrel backup, external disk).
 - Change settings: edit `.env`, then `docker compose up -d` (recreates changed services).
+  With `ATHENA_ENV_FILE`, the [live settings](configuration.md#live-settings) in that
+  file apply without a restart.
 - New semester: remove the old modules and add the new ones
   ([operations.md](operations.md#modules)); no restart needed.
 

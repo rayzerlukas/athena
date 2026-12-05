@@ -7,6 +7,7 @@ the web process (`athena.web`), which puts `BearerAuth` in front of it.
 """
 
 import hmac
+from collections.abc import Callable
 from zoneinfo import ZoneInfo
 
 from mcp.server.transport_security import TransportSecuritySettings
@@ -19,25 +20,34 @@ from athena.connector.server import DEFAULT_TZ, build_server
 
 MCP_PATH = "/mcp"
 
+TokenProvider = Callable[[], str | None]
+"""Returns the expected token now (e.g. `live_config.current_token`); None or empty
+rejects every request."""
+
 
 class BearerAuth:
     """ASGI middleware: reject HTTP requests without the expected bearer token.
 
-    Lifespan events pass through untouched.
+    `token` is a fixed token or a function returning the current one, asked on every
+    request, so a rotated token applies without a restart. Lifespan events pass through
+    untouched.
     """
 
-    def __init__(self, app: ASGIApp, token: str) -> None:
+    def __init__(self, app: ASGIApp, token: str | TokenProvider) -> None:
         if not token:
             raise ValueError("BearerAuth needs a non-empty token")
         self.app = app
-        self.expected = token.encode()
+        self.token: TokenProvider = token if callable(token) else lambda: token
 
     def authorized(self, header: bytes) -> bool:
         """`Bearer <token>`; the scheme is case-insensitive (RFC 7235)."""
+        expected = self.token()
+        if not expected:
+            return False
         scheme, _, given = header.strip().partition(b" ")
         if scheme.lower() != b"bearer":
             return False
-        return hmac.compare_digest(given.strip(), self.expected)
+        return hmac.compare_digest(given.strip(), expected.encode())
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         header = dict(scope.get("headers", [])).get(b"authorization", b"")

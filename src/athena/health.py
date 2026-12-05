@@ -12,7 +12,6 @@ script after each run.
 """
 
 import asyncio
-import contextlib
 import datetime as dt
 import urllib.request
 from collections.abc import Callable
@@ -131,6 +130,13 @@ class CrawlHealth:
     stale: bool
 
 
+def worker_interval(worker: Beat | None, fallback: int) -> int:
+    """The crawl interval the worker uses now (its heartbeat; the web app can change it
+    live), else `fallback` (the web process's own setting, e.g. an older worker)."""
+    value = worker.data.get("crawl_interval_minutes") if worker else None
+    return value if isinstance(value, int) and not isinstance(value, bool) else fallback
+
+
 def crawl_health(
     now: dt.datetime,
     worker: Beat | None,
@@ -144,8 +150,10 @@ def crawl_health(
     The interval is the wait after a crawl finishes, so a long, healthy crawl pushes the
     next success past two intervals: while the worker is crawling, a success within three
     intervals still counts as fresh. With crawling disabled the data is deliberately not
-    refreshed; it is never stale.
+    refreshed; it is never stale. The worker's heartbeat interval wins over
+    `crawl_interval_minutes` (`worker_interval`).
     """
+    crawl_interval_minutes = worker_interval(worker, crawl_interval_minutes)
     if crawl_interval_minutes <= 0:
         return CrawlHealth(False, last_success_at, None, stale=False)
     error = None
@@ -203,6 +211,7 @@ def problem(
     if worker is None or not worker.alive(now):
         age = fmt_age(worker.age(now)) if worker else "dem Start"
         return Problem("worker_down", WORKER_DOWN.format(age=age))
+    crawl_interval_minutes = worker_interval(worker, crawl_interval_minutes)
     if crawl_interval_minutes <= 0:
         return None
     candidates = [t for t in (last_crawl, parse_time(worker.data.get("started_at"))) if t]
@@ -247,17 +256,24 @@ async def heartbeat_loop(
     data: Callable[[], dict[str, Any]],
     stop: asyncio.Event,
     every: float = HEARTBEAT_SECONDS,
+    wake: asyncio.Event | None = None,
 ) -> None:
-    """Beat every `every` seconds until `stop` is set. Database errors are logged, not
-    raised: a short database outage must not kill the process."""
+    """Beat every `every` seconds until `stop` is set, and right away when `wake` is set
+    (the state changed). Database errors are logged, not raised: a short database outage
+    must not kill the process."""
+    wake = wake or asyncio.Event()
     while not stop.is_set():
+        wake.clear()
         try:
             async with sessions() as session:
                 await beat(session, component, data())
         except Exception:
             log.exception("could not write heartbeat", component=component)
-        with contextlib.suppress(TimeoutError):
-            await asyncio.wait_for(stop.wait(), timeout=every)
+        waiting = [asyncio.create_task(stop.wait()), asyncio.create_task(wake.wait())]
+        await asyncio.wait(waiting, timeout=every, return_when=asyncio.FIRST_COMPLETED)
+        for task in waiting:
+            task.cancel()
+        await asyncio.gather(*waiting, return_exceptions=True)
 
 
 async def check(sessions: async_sessionmaker[AsyncSession], component: str) -> bool:

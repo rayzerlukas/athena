@@ -160,6 +160,7 @@ def test_web_command_serves_the_app(monkeypatch, tmp_path):
 
     served = {}
     monkeypatch.setattr(uvicorn, "run", lambda asgi, **kw: served.update(app=asgi, **kw))
+    monkeypatch.setenv("ATHENA_MCP_TOKEN", TOKEN)  # the app reads it live
     settings = Settings(  # pyright: ignore[reportCallIssue]
         _env_file=None, web_host="0.0.0.0", web_port=18471, mcp_token=TOKEN, data_dir=tmp_path
     )
@@ -168,7 +169,6 @@ def test_web_command_serves_the_app(monkeypatch, tmp_path):
     assert type(served["app"]).__name__ == "WebApp"
 
     monkeypatch.setenv("ATHENA_DATA_DIR", str(tmp_path))
-    monkeypatch.setenv("ATHENA_MCP_TOKEN", TOKEN)
     monkeypatch.setenv("ATHENA_WEB_PORT", "18472")
     app.main(["web"])  # no migration: the worker migrates
     assert served["port"] == 18472

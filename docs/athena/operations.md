@@ -18,7 +18,7 @@ Services (`docker-compose.yml`):
 | Service | Does |
 |---|---|
 | `postgres` | database (volume `postgres-data`) |
-| `athena-worker` | `athena run`: migrate, crawl/index/extract every interval |
+| `athena-worker` | `athena run`: migrate, crawl/index/extract every interval, run [jobs](#jobs) of the web process |
 | `athena-web` | `athena web` on `127.0.0.1:8080` (`ATHENA_WEB_PUBLISH_PORT`): status page at `/` ([status-page.md](status-page.md)), connector at `/mcp` ([connector.md](connector.md)), `/health` |
 | `athena-backup` | daily database backup into `./backups` ([below](#backups-and-restore)) |
 
@@ -98,7 +98,7 @@ In Docker: `docker compose exec athena-worker athena modules …` (on Umbrel:
 
 | Command | Does |
 |---|---|
-| `athena run` | default; migrate, then crawl periodically until SIGTERM/Ctrl+C |
+| `athena run` | default; migrate, then crawl periodically and run [jobs](#jobs) until SIGTERM/Ctrl+C |
 | `athena migrate` | apply database migrations |
 | `athena modules list` | list the modules with their ILIAS refs, files and sheets |
 | `athena modules add KEY REF... [--name NAME]` | add a module ([modules](#modules)) |
@@ -111,6 +111,44 @@ In Docker: `docker compose exec athena-worker athena modules …` (on Umbrel:
 
 Run them as `uv run athena …` (or `uv run python -m athena …`) locally or
 `docker compose exec athena-worker athena …` in Docker.
+
+## Jobs
+
+The web process asks the worker to do things through the database (`jobs` table,
+[data-model.md](data-model.md)); it never contacts ILIAS itself (`src/athena/jobs.py`,
+`src/athena/worker.py`):
+
+| Kind | Does |
+|---|---|
+| `crawl` | crawl now: download, index, extract, like a scheduled crawl. It is recorded as a crawl (status page, crawl health, `ATHENA_HEALTHCHECK_URL`), and the next scheduled crawl follows one interval after it |
+| `test_login` | log in to ILIAS once with the current credentials (PFERD's Shibboleth login with the TOTP code, then a check that ILIAS shows a logged-in page); nothing is downloaded. The result says in plain words what failed: wrong password or TOTP code, TOTP secret invalid or missing, ILIAS unreachable |
+
+How the worker runs them:
+
+- one thing at a time: jobs and scheduled crawls never run in parallel; queued jobs go
+  first, oldest first (`SELECT … FOR UPDATE SKIP LOCKED`);
+- an idle worker looks for new jobs every 5 seconds, so a job starts within seconds, not
+  at the next crawl; with crawling disabled (`ATHENA_CRAWL_INTERVAL_MINUTES=0`) it still
+  runs jobs;
+- before each job or crawl it re-reads the [live settings](configuration.md#live-settings),
+  so new credentials apply to the very next login;
+- a job goes `queued` → `running` (with its current step in `progress`: `download`,
+  `index`, `extract`, `deadlines`, `login`) → `done` or `failed` (with `error` in plain
+  German, never a secret). A `crawl` job's `result` holds the same data as its `crawl`
+  event; when it succeeded without anything from ILIAS it adds `note`:
+  `no_credentials` (no ILIAS login set) or `no_modules`. A `test_login` job's `result`
+  is `{"ok": …, "message": …}`;
+- requesting a job while one of the same kind is still queued returns that one (a double
+  click queues one crawl);
+- a job left `running` by a worker that died (restart, crash) is marked failed when the
+  worker starts again. If the database is briefly unreachable when a job ends, the
+  worker keeps its outcome and stores it as soon as the database is back (and once more
+  when it stops), before it starts the next job;
+- while the database is unreachable, the worker logs that once (not on every poll) and
+  again when it is back.
+
+Until the web app's pages exist (#88, #89), a job can be queued by hand:
+`docker compose exec athena-backup psql -c "INSERT INTO jobs (kind, state) VALUES ('crawl', 'queued')"`.
 
 ## Health checks
 
@@ -173,6 +211,7 @@ PFERD prints its own progress and a summary of added/changed files.
 |---|---|
 | `ILIAS rejected the username or password` | Check `ATHENA_ILIAS_USERNAME` / `_PASSWORD`; log in once in the browser |
 | `ILIAS rejected the TOTP code` | Wrong secret, or the machine's clock is off (TOTP needs correct time) |
+| `ILIAS asks for a TOTP code, but ATHENA_ILIAS_TOTP_SECRET is not set` | Set the TOTP secret; KIT requires two-factor login for this account |
 | `ILIAS Shibboleth entitlements changed` | Log in once in the browser and accept the consent screen |
 | `athena-worker` is `unhealthy` | No heartbeat for 5 minutes: `docker compose logs athena-worker`; a hanging worker is restarted with `docker compose restart athena-worker` |
 | `ILIAS credentials not set, skipping download` | Credentials missing; the worker still indexes local files |

@@ -17,6 +17,9 @@ The owner communicates in German; code, comments, commit messages and docs are i
   subscription, never via the API. One process, `athena web` (`src/athena/web.py`), serves
   the status page at `/`, the connector at `/mcp` (token checked for `/mcp*` only) and
   `/health`; the status page has no auth and must never be public.
+  The web process never contacts ILIAS: it queues jobs in Postgres (`jobs.py`), the worker
+  (`worker.py`) runs them. Live settings and secrets go into `ATHENA_ENV_FILE`
+  (`env_file.py`, `live_config.py`), never into the database.
 - `athena.common` – settings base class (`BaseAppSettings`, env prefix `ATHENA_`), logging,
   version. Formerly the shared library of the monorepo.
 - `_migrate/` – apollo and hephaistos material waiting to move to their own repositories

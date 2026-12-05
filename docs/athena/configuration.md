@@ -9,6 +9,9 @@ in increasing priority:
 
 Empty values (`KEY=`, as in `.env.example`) count as not set.
 
+Most settings are read once at start. The [live settings](#live-settings) are read again
+while athena runs, so the web app can change them without a restart.
+
 Secrets are marked 🔒. Never commit them; keep a copy in a password manager.
 
 ## General
@@ -17,7 +20,7 @@ Secrets are marked 🔒. Never commit them; keep a copy in a password manager.
 |---|---|---|
 | `ATHENA_LOG_LEVEL` | `INFO` | `DEBUG`, `INFO`, `WARNING`, `ERROR` |
 | `ATHENA_LOG_JSON` | `true` | JSON logs (containers); `false` for readable console output |
-| `ATHENA_ENV_FILE` | – | Extra env file to read, e.g. `/data/config/athena.env` |
+| `ATHENA_ENV_FILE` | – | Extra env file to read, e.g. `/data/config/athena.env`; the web app writes the [live settings](#live-settings) into it |
 | `ATHENA_TIMEZONE` | `Europe/Berlin` | Local timezone: interprets dates on ILIAS pages (`Heute, 23:59`, deadlines without an offset); the connector and the status page show times in it, with their UTC offset |
 | `ATHENA_OPEN_SHEET_MAX_AGE_DAYS` | `14` | Sheets without an ILIAS deadline ("deadline unknown") count as open for this many days after they appeared (≥ 0) |
 | `ATHENA_HEALTHCHECK_URL` | – | URL the worker requests (GET) after every successful crawl, e.g. a healthchecks.io ping URL, so an outside service notices when athena stops ([operations.md](operations.md#health-checks)) |
@@ -36,6 +39,7 @@ Secrets are marked 🔒. Never commit them; keep a copy in a password manager.
 | `ATHENA_ILIAS_USERNAME` | – | KIT account (`uxxxx`). Without it the worker only indexes local files |
 | `ATHENA_ILIAS_PASSWORD` 🔒 | – | KIT password |
 | `ATHENA_ILIAS_TOTP_SECRET` 🔒 | – | Base32 secret of an authenticator token (the key behind the QR code, **not** a 6-digit code). Ideally a token created only for athena |
+| `ATHENA_ILIAS_URL` | `https://ilias.studium.kit.edu` | ILIAS the login test (`test_login` job, [operations.md](operations.md#jobs)) talks to. Only for tests against a fake ILIAS; crawls always use KIT's ILIAS |
 | `ATHENA_CRAWL_INTERVAL_MINUTES` | `180` | Worker crawl interval; `0` disables crawling. The connector also reads it: data older than two intervals counts as [stale](connector.md#crawl-health) |
 | `ATHENA_CRAWL_VIDEOS` | `false` | Also download lecture videos (large) |
 
@@ -53,6 +57,49 @@ one port ([status-page.md](status-page.md), [connector.md](connector.md)).
 
 Renamed in 0.2.0 (old names are ignored): `ATHENA_WEB_HOST` and `ATHENA_WEB_PORT` replace
 ATHENA_MCP_HOST/ATHENA_MCP_PORT and ATHENA_STATUS_HOST/ATHENA_STATUS_PORT.
+
+## Live settings
+
+These settings are read again while athena runs (`src/athena/live_config.py`), so a change
+in the env file applies without a restart:
+
+| Variable | Read again by | When |
+|---|---|---|
+| `ATHENA_ILIAS_USERNAME`, `ATHENA_ILIAS_PASSWORD`, `ATHENA_ILIAS_TOTP_SECRET` | worker | before each crawl or [job](operations.md#jobs) |
+| `ATHENA_CRAWL_INTERVAL_MINUTES`, `ATHENA_CRAWL_VIDEOS` | worker | before each crawl or job (a new interval counts from the end of the last crawl). The worker publishes the interval in its heartbeat, so the connector's [crawl health](connector.md#crawl-health) uses the new one too |
+| `ATHENA_MCP_TOKEN` | web process | on every `/mcp` request (cached until `.env` or the env file changes); the old token stops working at once |
+
+The web app (#88, #89) writes them into the file named by `ATHENA_ENV_FILE`, never into
+the database, so secrets stay out of the daily database dumps
+([decisions.md](../decisions.md)). It writes only through `live_config.save`, which
+accepts the live settings above and nothing else (`env_file.update` needs an explicit
+list of allowed keys). How it writes:
+
+- atomically (a temporary file in the same directory, then a rename), so a reader never
+  sees half a file. **The config directory itself** (e.g. `data/config`), not only the
+  file, must be writable by the web process (uid 1000 in the containers); otherwise
+  saving fails with a plain error naming the file. A symlinked env file is followed:
+  its target is replaced, the link stays;
+- with mode 600; reading a file that others can read tightens it to 600;
+- comments, blank lines and other keys stay as they are; a changed key keeps its line, a
+  new one is appended;
+- values in single quotes (`KEY='value'`), so `$`, `#`, spaces and quotes in passwords
+  stay literal. Values with line breaks or `${` are refused: python-dotenv, which reads
+  the file, would expand `${…}` even in single quotes;
+- `ATHENA_MCP_TOKEN` can only be replaced by a new token of at least 32 characters
+  (`secrets.token_urlsafe(32)` gives 43); removing or emptying it is refused, since it
+  would lock Claude out;
+- every change is logged in `events` (source `web`, action `config_changed`) with the
+  names of the changed keys; values only for the crawl interval and the videos flag,
+  never secrets or the KIT account. The event is written after the file; if the
+  database is down, the change still applies and only its log entry is missing (logged
+  as an error).
+
+**Precedence still holds:** a real environment variable wins over the files. A key set in
+Compose's `environment:` (or `env_file:`) can't be changed by the web app; it refuses
+such a change instead of writing a value that would have no effect. Keep the live
+settings out of the Compose environment if they should be changed in the web app.
+Everything else (database, data directory, ports, …) still needs a restart.
 
 ## Docker Compose
 

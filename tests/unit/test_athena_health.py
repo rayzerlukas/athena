@@ -112,6 +112,23 @@ def test_crawl_health_disabled():
     assert found == health.CrawlHealth(False, ago(200), None, stale=False)
 
 
+def test_crawl_health_uses_the_workers_interval():
+    """The interval can change live (#87): the worker publishes it in its heartbeat; the
+    web process's own setting is only the fallback."""
+    # web process started with 180 min; the worker now crawls every 60 min
+    found = health.crawl_health(NOW, worker(0.5, crawl_interval_minutes=60), None, ago(2.5), 180)
+    assert found.stale
+    assert not health.crawl_health(NOW, worker(0.5), None, ago(2.5), 180).stale  # fallback
+    # crawling switched off in the web app: never stale
+    off = health.crawl_health(NOW, worker(0.5, crawl_interval_minutes=0), None, ago(50), 180)
+    assert off == health.CrawlHealth(False, ago(50), None, stale=False)
+    # switched on although the web process started with 0
+    assert health.crawl_health(NOW, worker(0.5, crawl_interval_minutes=60), None, None, 0).stale
+    assert health.worker_interval(worker(0.5, crawl_interval_minutes=True), 7) == 7
+    assert health.worker_interval(None, 7) == 7
+    assert health.problem(NOW, worker(0.5, 5, crawl_interval_minutes=60), ago(3), 180) is not None
+
+
 DOWN = Problem("worker_down", "down 6 min")
 DOWN_LATER = Problem("worker_down", "down 11 min")
 NO_CRAWL = Problem("no_crawl", "no crawl")
@@ -266,7 +283,7 @@ def worker_settings(migrated_db, tmp_path):
 
 
 async def test_worker_cycle_beats_records_and_pings(sessions, worker_settings, monkeypatch):
-    from athena import app
+    from athena import worker
     from athena.crawl_job import CrawlResult
     from athena.indexer import IndexReport
 
@@ -274,7 +291,7 @@ async def test_worker_cycle_beats_records_and_pings(sessions, worker_settings, m
     seen = {}
     recorded, pinged = [], []
 
-    async def fake_crawl(settings):
+    async def fake_crawl(settings, **_kwargs):
         # wait until the heartbeat task has written while crawling (no fixed sleep: CI is slow)
         for _ in range(500):
             async with sessions() as session:
@@ -285,14 +302,15 @@ async def test_worker_cycle_beats_records_and_pings(sessions, worker_settings, m
         seen["while_crawling"] = beat.data if beat else {}
         return CrawlResult(index=IndexReport(), download_ok=True)
 
-    async def fake_record(settings, started_at, result, error):
+    async def fake_record(settings, started_at, result, error, job_id=None):
         recorded.append((result.status, error))
         stop.set()
+        return {}
 
-    monkeypatch.setattr(app, "crawl_once", fake_crawl)
-    monkeypatch.setattr(app, "record_crawl", fake_record)
+    monkeypatch.setattr(worker, "crawl_once", fake_crawl)
+    monkeypatch.setattr(worker, "record_crawl", fake_record)
     monkeypatch.setattr(health, "ping", pinged.append)
-    await asyncio.wait_for(app._worker(worker_settings, stop), 10)
+    await asyncio.wait_for(worker.run(worker_settings, stop), 10)
 
     assert seen["while_crawling"]["state"] == "crawling"
     assert recorded == [("ok", None)]
@@ -300,23 +318,23 @@ async def test_worker_cycle_beats_records_and_pings(sessions, worker_settings, m
 
 
 async def test_worker_survives_a_crawl_that_raises(sessions, worker_settings, monkeypatch):
-    from athena import app
+    from athena import worker
 
     stop = asyncio.Event()
     recorded, pinged = [], []
 
-    async def broken_crawl(settings):
+    async def broken_crawl(settings, **_kwargs):
         raise TimeoutError
 
-    async def fake_record(settings, started_at, result, error):
+    async def fake_record(settings, started_at, result, error, job_id=None):
         recorded.append((result, error))
         stop.set()
         raise ConnectionError("database down")  # logged, the worker goes on
 
-    monkeypatch.setattr(app, "crawl_once", broken_crawl)
-    monkeypatch.setattr(app, "record_crawl", fake_record)
+    monkeypatch.setattr(worker, "crawl_once", broken_crawl)
+    monkeypatch.setattr(worker, "record_crawl", fake_record)
     monkeypatch.setattr(health, "ping", pinged.append)
-    await asyncio.wait_for(app._worker(worker_settings, stop), 10)
+    await asyncio.wait_for(worker.run(worker_settings, stop), 10)
 
     assert recorded == [(None, "TimeoutError")]
     assert pinged == []  # only successful cycles ping

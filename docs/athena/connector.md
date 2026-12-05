@@ -60,6 +60,9 @@ is from …, the last crawl failed: …"). The source is the worker's `crawl` ev
 heartbeat, the same as for the [status page](status-page.md); nothing extra is stored.
 The worker counts as not running when its heartbeat is older than 5 minutes; this
 takes precedence over the result of the last crawl, since it explains why nothing changes.
+The interval is the one the worker uses now (from its heartbeat; it can be changed live,
+[configuration.md](configuration.md#live-settings)); `ATHENA_CRAWL_INTERVAL_MINUTES` of the
+web process is only the fallback.
 The interval is the wait after a crawl finishes, so a long crawl delays the next success:
 while the worker is crawling, a last success within 3 × the interval still counts as fresh.
 Without ILIAS credentials or modules, crawls only index the local files and count as
@@ -109,7 +112,10 @@ With `docker compose up` (see [operations.md](operations.md)) it runs as `athena
   `app_proxy` connect from the same machine and would make an unprotected `/mcp` public.
 - The token is compared in constant time. Use a long random value:
   `python -c "import secrets; print(secrets.token_urlsafe(32))"`. Store it in your
-  password manager; rotate it by changing the variable and the connector settings.
+  password manager; rotate it by changing the variable and the connector settings. A
+  token in the env file (`ATHENA_ENV_FILE`) is read live: a new one applies to the next
+  request without a restart, and the old one stops working at once
+  ([configuration.md](configuration.md#live-settings)).
 - The tools only read. They cannot change data, trigger crawls or reach ILIAS.
 - Recommended exposure: **Tailscale Funnel** (HTTPS with a valid certificate, no open
   router ports) for the path `/mcp` only. The status page on the same port has no

@@ -100,7 +100,9 @@ async def mark_submitted(
     submission (it wins at the next crawl, see the module docstring). Marking a sheet
     with the state it has already changes and logs nothing.
     """
-    item = await session.get(Item, item_id)
+    # locked until the commit: a crawl's `apply_submissions` (or a second click) waits,
+    # so the check below still holds when the mark is written
+    item = await session.get(Item, item_id, with_for_update=True)
     if item is None or item.kind != ItemKind.EXERCISE_SHEET:
         raise SubmissionError("Dieses Blatt gibt es nicht (mehr).")
     if not submitted and item_id in await ilias_submitted(session):
@@ -109,6 +111,7 @@ async def mark_submitted(
             "würde es wieder als abgegeben markieren."
         )
     if bool(item.submitted) == submitted:
+        await session.commit()  # release the lock
         return item
     module = await session.get(Module, item.module_id)
     item.submitted = submitted

@@ -135,3 +135,24 @@ async def test_manual_mark_holds_until_an_ilias_submission_wins(session, tmp_pat
     ]
     with pytest.raises(SubmissionError, match="gibt es nicht"):
         await mark_submitted(session, 99999, True)
+
+
+async def test_mark_submitted_locks_the_sheet(sessions, tmp_path, pdf):
+    """The sheet row is locked before the check (`SELECT … FOR UPDATE`): a crawl writing
+    the same sheet can't slip in between check and mark."""
+    from sqlalchemy.exc import DBAPIError
+
+    async with sessions() as session:
+        await setup(session, tmp_path, pdf)
+        second = (await sheets(session))[2].id
+    async with sessions() as crawl, sessions() as web:
+        await crawl.get(Item, second, with_for_update=True)  # a crawl holds the row
+        await web.execute(text("SET lock_timeout = '50ms'"))
+        # "not submitted" for a sheet that is not submitted writes nothing; it still waits
+        # for the lock (here: until the lock timeout) instead of deciding on stale data
+        with pytest.raises(DBAPIError, match="lock"):
+            await mark_submitted(web, second, False)
+        await web.rollback()
+        await crawl.commit()
+        await web.execute(text("SET lock_timeout = 0"))
+        assert (await mark_submitted(web, second, True)).submitted is True

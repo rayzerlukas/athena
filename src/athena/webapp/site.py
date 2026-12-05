@@ -61,6 +61,9 @@ MESSAGES = {
 """Messages after a redirect (`?done=<code>&key=<module>`): fixed texts, so a link can't
 put words of its own on the page."""
 _KEY = re.compile(KEY_PATTERN)
+MAX_ID = 2**31 - 1
+"""Largest id in a path: files and items have 32-bit ids, and a larger number would make
+the database driver fail (500) instead of finding nothing."""
 
 
 class Forbidden(Exception):
@@ -140,3 +143,9 @@ def redirect(path: str, **params: str) -> RedirectResponse:
 
 def not_found() -> HTTPException:
     return HTTPException(404)
+
+
+def path_id(request: Request, name: str) -> int | None:
+    """The `{name:int}` path parameter, or None if it is too large to be an id."""
+    value: int = request.path_params[name]
+    return value if value <= MAX_ID else None

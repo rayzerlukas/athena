@@ -103,8 +103,8 @@ reaches `/mcp/`, which athena answers like `/mcp`). Paths other than `/mcp` on p
 get a 404 from Tailscale and never reach athena.
 
 Never:
-- `tailscale funnel 8080` (or `--set-path /` on a funneled port): it publishes the status
-  page and every downloaded file;
+- `tailscale funnel 8080` (or `--set-path /` on a funneled port): it publishes the web
+  app and every downloaded file;
 - add a `tailscale serve` path to port 443 while Funnel is on there: it becomes public too.
 
 Check from a device **outside** your tailnet (e.g. a phone on mobile data):

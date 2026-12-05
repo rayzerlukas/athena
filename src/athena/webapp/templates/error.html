@@ -1,9 +1,11 @@
 {% extends "base.html" %}
 {% block title %}Fehler · athena{% endblock %}
 {% block content %}
-<h1>{% if status == 403 %}Abgelehnt{% elif status == 404 %}Nicht gefunden{% else %}Fehler {{ status }}{% endif %}</h1>
+<h1>{% if status == 403 %}Abgelehnt{% elif status == 404 %}Nicht gefunden{% elif status == 503 %}Gerade nicht möglich{% else %}Fehler {{ status }}{% endif %}</h1>
 <section>
-  {% if status == 403 %}
+  {% if detail is defined %}
+  <p>{{ detail }}</p>
+  {% elif status == 403 %}
   <p>Die Sicherheitsprüfung des Formulars ist fehlgeschlagen. Das passiert, wenn die Seite vor einem Neustart von athena geladen wurde oder das Formular von einer anderen Website kam.</p>
   <p>Bitte die Seite neu laden und es noch einmal versuchen.</p>
   {% elif status == 404 %}

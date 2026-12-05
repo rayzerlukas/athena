@@ -211,7 +211,7 @@ async def test_crawl_now(sessions, client):
     assert "Crawl angefordert. Der Worker beginnt" in html
     assert f'data-poll="/jobs/{job.id}"' in html
     assert '<button type="submit" disabled>Jetzt crawlen</button>' in html
-    assert '<noscript><meta http-equiv="refresh"' in html
+    assert '<noscript><meta http-equiv="refresh" content="4; url=/">' in html  # no ?done=
     assert post(http, "/crawl").status_code == 303  # a double click queues one job
     async with sessions() as session:
         assert len(await jobs.latest_jobs(session)) == 1
@@ -226,6 +226,13 @@ async def test_crawl_now(sessions, client):
         return fragment.text
 
     assert "wartet auf den Worker" in await set_job()
+    # still queued after 10 minutes: the worker doesn't take it; polling stops
+    stuck = await set_job(requested_at=dt.datetime.now(dt.UTC) - dt.timedelta(minutes=11))
+    assert "Der Worker nimmt den Auftrag nicht an. Läuft er?" in stuck
+    assert "data-poll" not in stuck and "spinner" not in stuck
+    page = http.get("/").text
+    assert "noscript" not in page and "Läuft er?" in page
+    assert '<button type="submit" disabled>Jetzt crawlen</button>' in page
     running = await set_job(state=JobState.RUNNING, progress="download")
     assert "Crawl läuft</strong>: Download aus ILIAS" in running and "data-poll" in running
     done = await set_job(
@@ -244,6 +251,17 @@ async def test_crawl_now(sessions, client):
 
     assert http.get("/jobs/999").status_code == 404
     assert http.get("/jobs/abc").status_code == 404
+    assert http.get(f"/jobs/{2**31}").status_code == 404  # not a 500 from the driver
+
+
+async def test_crawl_now_when_the_job_cannot_be_queued(sessions, client, monkeypatch):
+    async def refuse(*_args, **_kwargs):
+        raise jobs.JobError("could not queue a crawl job")
+
+    monkeypatch.setattr(jobs, "request_job", refuse)
+    response = post(client(), "/crawl")
+    assert response.status_code == 503
+    assert "Der Crawl ließ sich gerade nicht anfordern" in response.text
 
 
 # --- CSRF --------------------------------------------------------------------------
@@ -369,7 +387,16 @@ async def test_delete_module_with_confirmation(sessions, client, data_dir, pdf):
     assert f"<code>{data_dir.resolve() / 'os'}</code>" in html
     assert "crawlt gerade" not in html
 
-    response = post(http, "/modules/os/delete", page="/modules/os/delete")
+    assert 'name="confirm" value="os"' in html
+    for confirm in ({}, {"confirm": ""}, {"confirm": "la"}):  # not from the confirmation
+        refused = post(http, "/modules/os/delete", confirm, page="/modules/os/delete")
+        assert refused.status_code == 400 and "nicht bestätigt" in refused.text
+    assert (data_dir / "os").is_dir()
+    async with sessions() as session:
+        assert await session.scalar(select(Module.key)) == "os"
+
+    confirmed = {"confirm": "os"}
+    response = post(http, "/modules/os/delete", confirmed, page="/modules/os/delete")
     assert response.status_code == 303
     assert response.headers["location"] == "/modules?done=module_removed&key=os"
     assert not (data_dir / "os").exists()
@@ -398,9 +425,7 @@ async def test_delete_warns_while_crawling_and_refuses_a_symlink(sessions, clien
     page = http.get("/modules/os/delete")
     assert page.status_code == 400 and "symlink" in page.text
     assert "Endgültig löschen" not in page.text
-    response = http.post(
-        "/modules/os/delete", data={FIELD: token(http, "/modules")}, headers={"Origin": ORIGIN}
-    )
+    response = post(http, "/modules/os/delete", {"confirm": "os"}, page="/modules")
     assert response.status_code == 303 and response.headers["location"] == "/modules/os/delete"
     assert (data_dir.parent / "elsewhere").is_dir()
     async with sessions() as session:
@@ -414,7 +439,7 @@ async def test_left_over_folders_are_reported(sessions, client, data_dir, monkey
         await add_module(session, "os", [1])
     (data_dir / "os").mkdir()
     monkeypatch.setattr(modules.shutil, "rmtree", lambda *a, **kw: None)
-    response = post(client(), "/modules/os/delete", page="/modules/os/delete")
+    response = post(client(), "/modules/os/delete", {"confirm": "os"}, page="/modules")
     assert response.headers["location"] == "/modules?done=module_removed_left_over&key=os"
 
 
@@ -461,6 +486,8 @@ async def test_sheet_mark_errors(sessions, client, data_dir, pdf):
     unknown = post(http, "/sheets/99999", {"submitted": "1"}, page="/sheets")
     assert unknown.status_code == 400 and "Dieses Blatt gibt es nicht" in unknown.text
     assert post(http, "/sheets/abc", {"submitted": "1"}, page="/sheets").status_code == 404
+    too_large = post(http, f"/sheets/{2**31}", {"submitted": "1"}, page="/sheets")
+    assert too_large.status_code == 400 and "Dieses Blatt gibt es nicht" in too_large.text
     assert [e for e in await web_events(sessions) if e.action == "sheet_marked"] == []
 
 
@@ -531,6 +558,20 @@ async def test_settings_fixed_in_compose(sessions, client, env, monkeypatch):
     assert response.status_code == 303
     assert env_file.read(env).get("ATHENA_CRAWL_INTERVAL_MINUTES") is None
     assert env_file.read(env)["ATHENA_CRAWL_VIDEOS"] == "true"
+
+
+async def test_settings_interval_out_of_range_by_hand(sessions, client, env):
+    """An interval outside the form's range, written into the env file by hand, doesn't
+    block the videos toggle: the interval is validated only when it changes."""
+    env_file.update({"ATHENA_CRAWL_INTERVAL_MINUTES": "20000"}, env, allowed=live_config.LIVE_KEYS)
+    http = client()
+    assert 'value="20000"' in http.get("/settings").text
+    response = post(http, "/settings", {"interval": "20000", "videos": "on"}, page="/settings")
+    assert response.status_code == 303
+    assert env_file.read(env)["ATHENA_CRAWL_VIDEOS"] == "true"
+    assert env_file.read(env)["ATHENA_CRAWL_INTERVAL_MINUTES"] == "20000"
+    changed = post(http, "/settings", {"interval": "20001", "videos": "on"}, page="/settings")
+    assert changed.status_code == 400 and "Zwischen 0 (aus) und 10080" in changed.text
 
 
 async def test_settings_without_env_file(sessions, client, monkeypatch):
@@ -617,5 +658,5 @@ async def test_files_inside_the_data_dir_only(sessions, client, data_dir, pdf):
     assert response.status_code == 200 and response.content.startswith(b"%PDF")
     assert response.headers["content-disposition"].startswith("inline")
     assert http.get(f"/files/{page.id}").headers["content-disposition"].startswith("attachment")
-    for file_id in (outside.id, missing.id, 999, "abc"):
+    for file_id in (outside.id, missing.id, 999, "abc", 2**31, 10**12, 10**30):
         assert http.get(f"/files/{file_id}").status_code == 404

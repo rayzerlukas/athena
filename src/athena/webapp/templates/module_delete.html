@@ -20,6 +20,7 @@
   <div class="actions">
     <form method="post" action="/modules/{{ module.key }}/delete">
       <input type="hidden" name="{{ csrf_field }}" value="{{ csrf_token }}">
+      <input type="hidden" name="confirm" value="{{ module.key }}">
       <button type="submit" class="danger">Endgültig löschen</button>
     </form>
     <a class="button secondary" href="/modules">Abbrechen</a>

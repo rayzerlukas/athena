@@ -29,7 +29,7 @@ from athena.health import (
     worker_interval,
 )
 from athena.timefmt import fmt_date, relative_days
-from athena.webapp.site import Site, not_found, redirect
+from athena.webapp.site import Site, not_found, path_id, redirect
 
 MAX_LISTED = 20
 """Documents listed per problem (the count is always shown)."""
@@ -37,6 +37,9 @@ MAX_ADDED = 10
 """New files of the last crawl listed by name."""
 RECENT_JOB = dt.timedelta(hours=1)
 """A finished crawl job is shown this long after it ended."""
+STUCK_AFTER = dt.timedelta(minutes=10)
+"""A job still queued after this long: the worker doesn't take it (down?); the page
+stops polling and says so."""
 POLL_SECONDS = 2
 
 
@@ -192,19 +195,32 @@ NOTES = {
 class JobView:
     id: int
     active: bool
+    """Queued or running: the "Jetzt crawlen" button is disabled."""
     state: str
     """CSS class: `ok`, `warn`, `muted`."""
     title: str
     text: str = ""
     note: str = ""
+    poll: bool = False
+    """The page refreshes the box while the job waits (not too long) or runs."""
 
 
 def job_view(job: Job, now: dt.datetime, tz: ZoneInfo) -> JobView:
     if job.state == JobState.QUEUED:
-        return JobView(job.id, True, "muted", "Crawl angefordert", "wartet auf den Worker …")
+        if now - job.requested_at > STUCK_AFTER:
+            return JobView(
+                job.id,
+                True,
+                "warn",
+                "Crawl angefordert",
+                "Der Worker nimmt den Auftrag nicht an. Läuft er? Er startet den Crawl, "
+                "sobald er wieder läuft.",
+            )
+        text = "wartet auf den Worker …"
+        return JobView(job.id, True, "muted", "Crawl angefordert", text, poll=True)
     if job.state == JobState.RUNNING:
         step = jobs.PROGRESS.get(job.progress or "", "startet")
-        return JobView(job.id, True, "muted", "Crawl läuft", f"{step} …")
+        return JobView(job.id, True, "muted", "Crawl läuft", f"{step} …", poll=True)
     when = fmt_date(job.finished_at, tz) if job.finished_at else ""
     if job.state == JobState.FAILED:
         return JobView(job.id, False, "warn", f"Crawl fehlgeschlagen ({when})", job.error or "")
@@ -287,7 +303,7 @@ async def dashboard(site: Site, request: Request) -> Response:
             "crawl": crawl_view(event, now, site.tz),
             "job": job,
             "poll_seconds": POLL_SECONDS,
-            "head_refresh": POLL_SECONDS * 2 if job and job.active else None,
+            "head_refresh": POLL_SECONDS * 2 if job and job.poll else None,
             "sheets": sheet_views(sheets, now, site.tz),
             "processes": [
                 worker_line(worker, interval, now, site.tz),
@@ -306,16 +322,21 @@ async def dashboard(site: Site, request: Request) -> Response:
 async def crawl_now(site: Site, request: Request) -> Response:
     await site.form(request)
     async with site.sessions() as session:
-        await jobs.request_job(session, JobKind.CRAWL)
+        try:
+            await jobs.request_job(session, JobKind.CRAWL)
+        except jobs.JobError:
+            text = "Der Crawl ließ sich gerade nicht anfordern. Bitte gleich noch einmal versuchen."
+            return site.render(
+                request, "error.html", {"status": 503, "detail": text}, status_code=503
+            )
     return redirect("/", done="crawl_requested")
 
 
 async def job_fragment(site: Site, request: Request) -> Response:
     """The job box alone, for the dashboard's polling script."""
-    try:
-        job_id = int(request.path_params["job_id"])
-    except ValueError:
-        raise not_found() from None
+    job_id = path_id(request, "job_id")
+    if job_id is None:
+        raise not_found()
     async with site.sessions() as session:
         job = await jobs.get_job(session, job_id)
     if job is None:
@@ -329,10 +350,9 @@ async def job_fragment(site: Site, request: Request) -> Response:
 
 async def document(site: Site, request: Request) -> Response:
     """A file from the index, only inside the data directory."""
-    try:
-        file_id = int(request.path_params["file_id"])
-    except ValueError:
-        raise not_found() from None
+    file_id = path_id(request, "file_id")
+    if file_id is None:
+        raise not_found()
     async with site.sessions() as session:
         file = await session.get(File, file_id)
     if file is None:

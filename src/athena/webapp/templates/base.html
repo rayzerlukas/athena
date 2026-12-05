@@ -7,7 +7,7 @@
 <title>{% block title %}athena{% endblock %}</title>
 <link rel="stylesheet" href="/static/app.css?v={{ version }}">
 {% if head_refresh %}
-<noscript><meta http-equiv="refresh" content="{{ head_refresh }}"></noscript>
+<noscript><meta http-equiv="refresh" content="{{ head_refresh }}; url=/"></noscript>
 {% endif %}
 </head>
 <body>

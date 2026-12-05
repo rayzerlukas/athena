@@ -119,7 +119,9 @@ async def save(site: Site, request: Request) -> Response:
         videos=data.get("videos") == "on",
     )
     changes: dict[str, str | None] = {}
-    if INTERVAL not in overridden:
+    # validated only when changed: a value outside the range written by hand into the
+    # env file must not block the other setting
+    if INTERVAL not in overridden and form.interval != str(settings.crawl_interval_minutes):
         try:
             interval = int(form.interval)
         except ValueError:

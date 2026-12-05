@@ -142,13 +142,26 @@ async def confirm_delete(site: Site, request: Request) -> Response:
 
 
 async def delete(site: Site, request: Request) -> Response:
-    await site.form(request)
+    """Delete after the confirmation page: its form names the key again (`confirm`), so
+    a POST that didn't come from that page deletes nothing."""
+    form = await site.form(request)
     key = _key(request)
     async with site.sessions() as session:
         try:
             await get_summary(session, key)
         except ModuleError:
             raise not_found() from None
+        if form.get("confirm") != key:
+            return site.render(
+                request,
+                "error.html",
+                {
+                    "status": 400,
+                    "detail": "Das Löschen wurde nicht bestätigt. Bitte über „Löschen“ "
+                    "auf der Modulseite gehen.",
+                },
+                status_code=400,
+            )
         try:
             removal = await remove_module(session, key, site.data_dir, source=Source.WEB)
         except ModuleError:  # the folder is a symlink: the confirmation page explains it

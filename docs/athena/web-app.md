@@ -47,8 +47,13 @@ From top to bottom:
   job waits or runs, the box shows its step (`Download aus ILIAS`, `Dateien erfassen`,
   `Text extrahieren`, `Abgabetermine übernehmen`) and the button is disabled; the page
   polls `/jobs/<id>` every 2 seconds (without JavaScript it reloads every 4 seconds) and
-  reloads itself when the job has finished. The result (counts, or the error in plain
-  words; a note when there are no ILIAS credentials or no modules) stays for an hour.
+  reloads itself, without the message of the last form, when the job has finished. A job
+  still waiting after 10 minutes stops the polling and says the worker doesn't take it
+  ("Läuft er?"); the worker starts it once it runs again. After 10 minutes of a running
+  job the script polls every 15 seconds, after errors it waits longer, and it stops when
+  the job is gone (404). The result (counts, or the error in plain
+  words; a note when there are no ILIAS credentials or no modules) stays for an hour. If
+  the job can't be queued (database busy), the page says so (503).
 - **Offene Blätter**: all [open sheets](connector.md#open-sheets) (without an ILIAS
   deadline as "Abgabe unbekannt"; due within a day in red), with a link to the sheets page.
 - **Prozesse**: worker (running with heartbeat age, crawling now or the next planned
@@ -72,7 +77,9 @@ The same functions as `athena modules` (`src/athena/modules.py`); the events
   (400); the next crawl downloads the new module.
 - **Delete**: a confirmation page names what goes: the number of files (with texts and
   outlines) and sheets (with deadlines and submission marks), and the download folder.
-  It warns while the worker is crawling. A module whose folder is a symlink can't be
+  It warns while the worker is crawling. Its form names the key again (`confirm`); a
+  delete request without it is refused (400), so nothing is deleted without that page.
+  A module whose folder is a symlink can't be
   deleted here (the page says why; remove it by hand). Folders that could not be deleted
   are reported after the deletion and named in the web process's log.
 
@@ -99,7 +106,8 @@ Who decides whether a sheet is submitted (`src/athena/submissions.py`):
   `live_config.save` to the env file (`ATHENA_ENV_FILE`, a `config_changed` event with
   source `web`); the worker reads them before its next crawl, without a restart
   ([configuration.md](configuration.md#live-settings)). Saving unchanged values writes
-  nothing.
+  nothing, and the interval is only checked when it changes (a value outside the range
+  set by hand in the env file doesn't block the videos switch).
 - **In Compose festgelegt**: live settings set in the Compose `environment:` win over the
   env file, so they can't be changed here. They are listed read-only with an
   explanation, their fields are disabled; secrets (ILIAS login, connector token) only
@@ -154,7 +162,8 @@ stay off the internet:
   web app is under `/mcp`.
 
 **Writes** are POST forms only, answered with `303 See Other` (post/redirect/get), `400`
-for invalid input and `403` when the CSRF check fails. Each change is logged in `events`
+for invalid input and `403` when the CSRF check fails. Ids in paths are numbers up to
+2³¹−1; anything else is `404` (`400` for marking a sheet). Each change is logged in `events`
 with source `web` (`module_added`, `module_removed`, `sheet_marked`, `config_changed`,
 `job_requested`). A logged-in browser could still be made to send a form by another
 site, so every POST must pass two checks (`src/athena/webapp/csrf.py`):

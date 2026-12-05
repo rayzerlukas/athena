@@ -13,7 +13,7 @@ from starlette.responses import Response
 from athena.db.models import Item, ItemKind, Module
 from athena.submissions import SubmissionError, ilias_submitted, mark_submitted
 from athena.timefmt import fmt_date, relative_days
-from athena.webapp.site import Site, not_found, redirect
+from athena.webapp.site import Site, path_id, redirect
 
 
 @dataclass(frozen=True)
@@ -77,10 +77,9 @@ async def sheets_page(site: Site, request: Request) -> Response:
 
 async def mark(site: Site, request: Request) -> Response:
     form = await site.form(request)
-    try:
-        item_id = int(request.path_params["item_id"])
-    except ValueError:
-        raise not_found() from None
+    item_id = path_id(request, "item_id")
+    if item_id is None:
+        return await page(site, request, "Dieses Blatt gibt es nicht.")
     value = form.get("submitted")
     if value not in ("1", "0"):
         return await page(site, request, "Ungültige Angabe: abgegeben oder nicht abgegeben?")

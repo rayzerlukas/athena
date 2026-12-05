@@ -1,7 +1,7 @@
 # Running athena
 
 athena runs the same way on a laptop and on the server: four processes from one image
-(worker, connector, status page, bot) plus Postgres.
+(worker, connector, status page) plus Postgres and the backup service.
 
 ## Option A: Docker Compose (recommended)
 
@@ -20,7 +20,6 @@ Services (`docker-compose.yml`):
 | `athena-worker` | `athena run`: migrate, sync semesters, crawl/index/extract every interval |
 | `athena-mcp` | `athena mcp`: connector on `127.0.0.1:8080` (`ATHENA_MCP_PUBLISH_PORT`) |
 | `athena-status` | `athena status`: status page on `127.0.0.1:8081` (`ATHENA_STATUS_PUBLISH_PORT`, [status-page.md](status-page.md)) |
-| `athena-bot` | `athena bot`: Telegram bot ([telegram.md](telegram.md)) |
 | `athena-backup` | daily database backup into `./backups` ([below](#backups-and-restore)) |
 
 Semester files are mounted from `semesters/`, downloads go to `./data`. `.env` is
@@ -44,7 +43,6 @@ docker compose -f docker-compose.dev.yml up -d   # only Postgres
 cp .env.example .env
 uv run python -m athena run                      # worker (Ctrl+C to stop)
 uv run python -m athena mcp                      # connector, in a second terminal
-uv run python -m athena bot                      # Telegram bot, in a third terminal
 uv run python -m athena status                   # status page on http://127.0.0.1:8081
 ```
 
@@ -57,8 +55,7 @@ uv run python -m athena status                   # status page on http://127.0.0
 4. Check the result: `uv run python -m athena search "<a word from the slides>"`.
 5. Set `ATHENA_MCP_TOKEN`, start the connector and try it with Claude Code
    ([connector.md](connector.md)).
-6. Create the Telegram bot and get your chat id ([telegram.md](telegram.md#setup)).
-7. Open the status page at <http://127.0.0.1:8081> and check the last crawl
+6. Open the status page at <http://127.0.0.1:8081> and check the last crawl
    ([status-page.md](status-page.md)).
 
 ## CLI reference
@@ -72,25 +69,21 @@ uv run python -m athena status                   # status page on http://127.0.0
 | `athena extract [--force]` | extract text from new/changed files (or all) |
 | `athena search QUERY [--module M] [--limit N]` | full-text search from the terminal |
 | `athena mcp` | serve the MCP connector |
-| `athena health worker\|bot` | exit 0 if the process beat within 5 minutes (container health check) |
+| `athena health worker` | exit 0 if the worker beat within 5 minutes (container health check) |
 | `athena status` | serve the read-only status page ([status-page.md](status-page.md)) |
-| `athena bot` | run the Telegram bot |
 
 Run them as `uv run python -m athena …` locally or
 `docker compose exec athena-worker python -m athena …` in Docker.
 
 ## Health checks
 
-The worker and the bot write a heartbeat into the database every minute (`heartbeats`
-table, [data-model.md](data-model.md)). `athena health worker` / `athena health bot`
-exit 0 if the heartbeat is younger than 5 minutes; Compose uses them as container health
-checks, so `docker compose ps` shows a hanging worker as `unhealthy` even though its
+The worker writes a heartbeat into the database every minute (`heartbeats` table,
+[data-model.md](data-model.md)). `athena health worker` exits 0 if the heartbeat is
+younger than 5 minutes; Compose uses it as the container health check, so `docker compose ps` shows a hanging worker as `unhealthy` even though its
 container still runs. The connector and the status page answer `/health`.
 
 On top of that:
-- the bot alerts in Telegram when the worker stops beating or no crawl finished for
-  two crawl intervals ([telegram.md](telegram.md#problem-alerts));
-- the status page shows both heartbeats and the next planned crawl
+- the status page shows the heartbeat and the next planned crawl
   ([status-page.md](status-page.md));
 - with `ATHENA_HEALTHCHECK_URL` set (e.g. a healthchecks.io ping URL), the worker
   requests it after every successful crawl, so an outside service notices when the
@@ -107,9 +100,8 @@ The `athena-backup` service (image `postgres:17-alpine`, script
 - files: `./backups/athena-YYYY-MM-DD.dump` (custom format; a second backup on the
   same day replaces that day's file), owned by root;
 - kept: every backup of the last 7 days and the Sunday backups of the last 5 weeks;
-- each run is recorded as the `backup` heartbeat: the status page shows it, and the bot
-  alerts when a backup fails or the last successful one is older than 26 hours
-  ([telegram.md](telegram.md#problem-alerts)).
+- each run is recorded as the `backup` heartbeat: the status page shows it and warns when
+  a backup failed or the last successful one is older than 26 hours.
 
 Backup by hand: `docker compose exec athena-backup sh /backup/backup.sh once`.
 
@@ -119,10 +111,10 @@ backup on the same disk doesn't survive a broken disk.
 ### Restore
 
 ```bash
-docker compose stop athena-worker athena-bot athena-mcp athena-status
+docker compose stop athena-worker athena-mcp athena-status
 docker compose exec athena-backup sh -c \
   'pg_restore --clean --if-exists --no-owner --dbname=athena /backups/athena-2026-11-10.dump'
-docker compose start athena-worker athena-bot athena-mcp athena-status
+docker compose start athena-worker athena-mcp athena-status
 ```
 
 `--clean` replaces the current contents. To look at a backup without touching the live
@@ -151,5 +143,4 @@ PFERD prints its own progress and a summary of added/changed files.
 | Connector returns 401 | Missing/wrong `Authorization: Bearer` header in the client |
 | Connector refuses to start | `ATHENA_MCP_TOKEN` missing while listening on a non-local address |
 | Permission denied writing `/data/files` | Host directory not writable by uid 1000: `sudo chown 1000:1000 data` |
-| Bot doesn't answer | Wrong `ATHENA_TELEGRAM_CHAT_ID` (the bot ignores other chats), or the bot process isn't running |
-| `/offen` shows no deadlines | No `release_weekday` in the module's `sheets` rhythm |
+| Open sheets have no deadlines | No `release_weekday` in the module's `sheets` rhythm |

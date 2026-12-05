@@ -1,4 +1,4 @@
-"""End-to-end: worker, connector and bot from the real images, talking to each other."""
+"""End-to-end: worker, connector and status page from the real images, talking to each other."""
 
 import datetime as dt
 import json
@@ -8,7 +8,7 @@ import time
 from zoneinfo import ZoneInfo
 
 import httpx
-from conftest import MCP_URL, OWNER_CHAT, ROOT, STATUS_URL, TODAY, compose, mcp_client, result
+from conftest import MCP_URL, ROOT, STATUS_URL, TODAY, compose, mcp_client, result
 
 
 def test_services_are_running(stack):
@@ -16,14 +16,13 @@ def test_services_are_running(stack):
     ps = compose("ps", "--format", "json", env=stack["env"]).stdout
     entries = [json.loads(line) for line in ps.splitlines() if line.strip()]
     states = {e["Service"]: e["State"] for e in entries}
-    services = ["postgres", "athena-worker", "athena-mcp", "athena-status", "athena-bot"]
-    services += ["athena-backup"]
-    for service in [*services, "fake-telegram"]:
+    services = ["postgres", "athena-worker", "athena-mcp", "athena-status", "athena-backup"]
+    for service in services:
         assert states.get(service) == "running", states
-    # heartbeat-based health checks (athena health worker / bot)
+    assert set(states) == set(services), states  # no bot any more
+    # heartbeat-based health check (athena health worker)
     health = {e["Service"]: e.get("Health") for e in entries}
     assert health["athena-worker"] == "healthy", health
-    assert health["athena-bot"] == "healthy", health
 
 
 def test_connector_requires_token(stack):
@@ -58,55 +57,13 @@ async def test_sheet_deadline_from_sheet_text(indexed):
     assert any(a["kind"] == "exam" for a in items)
 
 
-async def test_bot_commands_change_what_the_connector_sees(indexed, telegram):
-    assert "setMyCommands" in telegram.calls()
-    telegram.reset()
-
-    telegram.send("/start")
-    assert "/offen" in telegram.wait_for_reply(0)["text"]
-
-    telegram.send("/offen")
-    offen = telegram.wait_for_reply(1)["text"]
-    assert "Betriebssysteme</b> Blatt 1: Abgabe" in offen
-    assert "Blatt 2: erscheint" in offen  # next sheet from the rhythm
-    assert "Klausur" in offen
-
-    telegram.send("/abgabe os 1 18/20")
-    assert "abgegeben" in telegram.wait_for_reply(2)["text"]
-
-    telegram.send("/semester")
-    assert "Punkte 18/20 (90 %) ✅" in telegram.wait_for_reply(3)["text"]
-
-    async with mcp_client() as client:  # the bot's change is visible to Claude
-        items = result(await client.call_tool("open_assignments", {}))
-    assert not [a for a in items if a["kind"] == "exercise_sheet" and a["number"] == 1]
-
-
-def test_bot_ignores_other_chats(indexed, telegram):
-    telegram.reset()
-    telegram.send("/offen", chat_id=999)
-    telegram.send("/hilfe")  # owner message after it, to know the bot processed both
-    telegram.wait_for_reply(0)
-    assert telegram.messages(999) == []
-    assert all(m["chat_id"] == OWNER_CHAT for m in telegram.messages())
-
-
-def test_bot_token_never_logged(indexed, telegram):
-    """Regression: httpx logged Bot API URLs including the token."""
-    telegram.reset()
-    telegram.send("/hilfe")
-    telegram.wait_for_reply(0)
-    logs = compose("logs", "--no-color", "athena-bot", "athena-worker", env=indexed["env"]).stdout
-    assert "123456:E2E-TEST" not in logs
-
-
 def test_status_page(indexed):
     """Status page renders the fixture data and links search hits to the PDF page."""
     deadline = time.monotonic() + 90
     while "Noch kein Crawl" in (page := httpx.get(STATUS_URL + "/").text):
         assert time.monotonic() < deadline, "worker did not record its crawl"
         time.sleep(2)
-    # sheet 1 may already be submitted by the bot test; the exam is always within 14 days
+    # the exam is always within 14 days
     assert "Betriebssysteme: Klausur" in page
     assert ">ok<" in page and "ohne ILIAS-Download" in page
     assert "Version " in page
@@ -143,7 +100,7 @@ def test_status_page_only_published_locally(stack):
 def test_status_page_shows_processes(indexed):
     page = httpx.get(STATUS_URL + "/").text
     assert "Worker: <span class='ok'>läuft</span>" in page
-    assert "Telegram-Bot: <span class='ok'>läuft</span>" in page
+    assert "Telegram" not in page
 
 
 def test_backup_and_restore(indexed):

@@ -70,8 +70,8 @@ modules:
 
 Deadlines of published sheets come from ILIAS or the sheet text first
 ([sheet deadlines](ilias-crawler.md#sheet-deadlines)); the rhythm fills in where those
-have nothing and predicts sheets that are not published yet. `/offen` marks deadlines
-that only come from the rhythm as *geschätzt*.
+have nothing and predicts sheets that are not published yet. Deadlines that only come
+from the rhythm have `due_source: rhythm` in the connector.
 
 
 | Key | Default | Description |
@@ -109,8 +109,8 @@ sheets:                      # irregular notebooks (GKI)
     - { release: 2025-11-04, due: "2025-11-25T18:00" }
 ```
 
-The deadline is set on every sheet athena knows (found in ILIAS or marked via
-`/abgabe`) with the same number, and `/offen` lists the next expected sheet.
+The deadline is set on every sheet athena knows with the same number, and the status
+page lists the next expected sheet.
 
 ### Several ILIAS courses
 

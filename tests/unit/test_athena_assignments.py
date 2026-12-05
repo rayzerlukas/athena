@@ -12,7 +12,6 @@ from athena.assignments import (
     next_per_module,
     open_overview,
     open_sheets,
-    semester_status,
     submit_sheet,
 )
 from athena.db.models import Event, Item, ItemKind
@@ -121,19 +120,6 @@ async def test_submit_sheet_creates_updates_and_logs(session, tmp_path):
 
     with pytest.raises(UnknownModule, match="Module: la, os"):
         await submit_sheet(session, "ws25", "xyz", 1)
-
-
-async def test_semester_status(session, tmp_path):
-    await setup(session, tmp_path)
-    await submit_sheet(session, "ws25", "os", 1, Decimal("18"), Decimal("20"))
-    await submit_sheet(session, "ws25", "os", 2, Decimal("7"), Decimal("20"))
-    statuses = {s.module: s for s in await semester_status(session, "ws25")}
-
-    os_status = statuses["os"]
-    assert (os_status.released, os_status.submitted) == (2, 2)
-    assert os_status.percent == pytest.approx(62.5)
-    assert os_status.min_points_percent == 50
-    assert statuses["la"].percent is None
 
 
 async def test_open_sheets_rules(session, tmp_path):

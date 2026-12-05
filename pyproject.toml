@@ -11,7 +11,6 @@ dependencies = [
     "pydantic-settings>=2.16.3",
     "pyotp>=2.12.2",
     "pypdf>=7.2.0",
-    "python-telegram-bot[job-queue]>=22.8",
     "pyyaml>=6.0.4",
     "sqlalchemy[asyncio]>=2.1.9",
     "structlog>=24.4",
@@ -60,7 +59,7 @@ pythonVersion = "3.13"
 venvPath = "."
 venv = ".venv"
 typeCheckingMode = "standard"
-# Strict mode mostly reports untyped third-party code (PFERD, PyYAML, python-telegram-bot);
+# Strict mode mostly reports untyped third-party code (PFERD, PyYAML);
 # these strict rules catch problems in our own code without that noise.
 reportMissingParameterType = "error"
 reportMissingTypeArgument = "error"

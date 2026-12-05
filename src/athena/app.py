@@ -6,7 +6,7 @@ import signal
 import sys
 from zoneinfo import ZoneInfo
 
-from athena import health, notify
+from athena import health
 from athena.common.logging import configure_logging, get_logger
 from athena.common.version import app_version
 from athena.config import Settings
@@ -57,7 +57,6 @@ async def _worker(settings: Settings, stop: asyncio.Event | None = None) -> None
     beating = asyncio.create_task(
         health.heartbeat_loop(create_sessionmaker(engine), "worker", lambda: dict(state), stop)
     )
-    status: str | None = None  # last crawl status, for alerts on changes
     try:
         while not stop.is_set():
             if interval > 0:
@@ -67,19 +66,16 @@ async def _worker(settings: Settings, stop: asyncio.Event | None = None) -> None
                 started_at = dt.datetime.now(dt.UTC)
                 try:
                     result = await crawl_once(settings)
-                    new_status = result.status
+                    status = result.status
                 except Exception as e:
                     log.exception("crawl failed, retrying next cycle")
-                    new_status, error = "error", type(e).__name__
+                    status, error = "error", type(e).__name__
                 try:
                     await record_crawl(settings, started_at, result, error)
                 except Exception:
                     log.exception("could not record the crawl for the status page")
-                if alert := notify.crawl_alert(status, new_status, error):
-                    await notify.send(settings, alert)
-                if new_status == "ok":
+                if status == "ok":
                     await asyncio.to_thread(health.ping, settings.healthcheck_url)
-                status = new_status
                 next_at = dt.datetime.now(dt.UTC) + dt.timedelta(seconds=interval)
                 state.update(state="idle", next_crawl_at=next_at.isoformat())
             with contextlib.suppress(TimeoutError):
@@ -180,8 +176,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("mcp", help="serve the MCP connector for Claude (Streamable HTTP at /mcp)")
     sub.add_parser("status", help="serve the read-only status page (browser, port 8081)")
     health_cmd = sub.add_parser("health", help="exit 0 if the process beat recently (health check)")
-    health_cmd.add_argument("component", choices=["worker", "bot"])
-    sub.add_parser("bot", help="run the Telegram bot (/offen, /abgabe, /semester, daily /offen)")
+    health_cmd.add_argument("component", choices=["worker"])
     return parser
 
 
@@ -209,9 +204,5 @@ def main(argv: list[str] | None = None) -> None:
         _serve_mcp(settings)
     if command == "status":
         _serve_status(settings)
-    if command == "bot":
-        from athena.telegram_bot import run_bot
-
-        run_bot(settings)
     if command == "run":
         asyncio.run(_worker(settings))

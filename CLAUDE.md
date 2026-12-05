@@ -7,7 +7,7 @@ community app store: manifests and compose files only.
 The owner communicates in German; code, comments, commit messages and docs are in English.
 
 ## Structure
-- `src/athena/` – study tracker (ILIAS crawler, deadlines, Telegram, MCP connector, status page).
+- `src/athena/` – study tracker (ILIAS crawler, deadlines, MCP connector, status page).
   Static semester definitions live in `semesters/*.yaml`; dynamic state goes in the database.
   ILIAS access goes through PFERD (pinned exact version, used as a library via
   `src/athena/ilias/`); keep PFERD-specific code inside that package. Tests must never
@@ -33,7 +33,7 @@ and `scripts/check_links.py` enforce settings docs and links.
 Checks and where tests belong: `docs/quality.md`. Every bug found in real use gets a
 regression test in the earliest layer that would have caught it. Run the end-to-end tests
 (`uv run pytest tests/e2e`, needs Docker) for changes to startup, configuration, Compose,
-Dockerfiles or the interaction between worker, connector and bot.
+Dockerfiles or the interaction between worker, connector and status page.
 
 ## Commands
 ```bash

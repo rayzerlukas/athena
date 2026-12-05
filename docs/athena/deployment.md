@@ -38,7 +38,7 @@ cp semesters/_example.yaml semesters/ws26.yaml   # then edit it
 In `.env`:
 - set `COMPOSE_FILE=docker-compose.yml:docker-compose.prod.yml` (uncomment the line), so
   every `docker compose` command uses the release images;
-- fill in the secrets: `ATHENA_ILIAS_*`, `ATHENA_MCP_TOKEN`, `ATHENA_TELEGRAM_BOT_TOKEN`
+- fill in the secrets: `ATHENA_ILIAS_*`, `ATHENA_MCP_TOKEN`
   ([configuration.md](configuration.md));
 - leave `ATHENA_DATABASE_URL`, `ATHENA_SEMESTERS_DIR` and `ATHENA_DATA_DIR` as they are:
   Compose sets them for the containers and its values win over `.env`;
@@ -52,19 +52,16 @@ scripts/deploy.sh 0.1.0
 
 ## First start checklist
 
-1. `docker compose ps`: all services `running`, worker and bot `healthy` after a minute.
+1. `docker compose ps`: all services `running`, the worker `healthy` after a minute.
 2. `docker compose logs -f athena-worker`: login, crawl and `files indexed` without errors.
    The first crawl downloads everything and can take a while.
 3. Status page: `tailscale serve --bg --https=8443 8081`, then open
    `https://<machine>.<tailnet>.ts.net:8443` on a device in your tailnet. Check
    "Prozesse", "Letzter Crawl" and "Backup" ([status-page.md](status-page.md)).
-4. Telegram: if `ATHENA_TELEGRAM_CHAT_ID` is still empty, send `/start` to the bot, put
-   the id into `.env` and run `docker compose up -d` ([telegram.md](telegram.md#setup)).
-   Then `/offen`.
-5. Connector: `tailscale funnel --bg 8080`, check
+4. Connector: `tailscale funnel --bg 8080`, check
    `curl https://<machine>.<tailnet>.ts.net/health`, then add it in Claude
    ([connector.md](connector.md#adding-it-to-claude)).
-6. Compare `/offen` with ILIAS for every module (deadlines from ILIAS were only tested
+5. Ask Claude "Was ist offen?" and compare with ILIAS for every module (deadlines from ILIAS were only tested
    against hand-made pages so far, #46).
 
 Only port 8080 (connector, bearer token) goes behind Funnel. The status page has no
@@ -100,7 +97,7 @@ the older version may not work with it. Then restore the backup taken before the
 ([operations.md](operations.md#backups-and-restore)):
 
 ```bash
-docker compose stop athena-worker athena-bot athena-mcp athena-status
+docker compose stop athena-worker athena-mcp athena-status
 docker compose exec athena-backup sh -c \
   'pg_restore --clean --if-exists --no-owner --dbname=athena /backups/athena-2026-11-11-pre-0.2.0.dump'
 docker compose up -d
@@ -108,7 +105,7 @@ docker compose up -d
 
 ## Operations
 
-- Health, alerts, logs and troubleshooting: [operations.md](operations.md).
+- Health, logs and troubleshooting: [operations.md](operations.md).
 - Backups: [operations.md](operations.md#backups-and-restore). Copy `backups/` off the
   server regularly (Umbrel backup, external disk).
 - Change settings: edit `.env`, then `docker compose up -d` (recreates changed services).

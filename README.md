@@ -3,9 +3,9 @@
 Study tracker for KIT and, above all, **a source for Claude**: athena downloads course
 material from ILIAS, makes it searchable page by page and exposes it to Claude as a
 custom connector (MCP), so you can ask questions about your lectures and exercise sheets
-in any Claude app, on your own subscription. A Telegram bot reports open assignments and
-deadlines. athena runs as Docker containers, locally or on the Umbrel home server; images
-are built by GitHub Actions and published to GHCR.
+in any Claude app, on your own subscription. Claude is the interface: it also tells you
+which exercise sheets are open. athena runs as Docker containers, locally or on the Umbrel
+home server; images are built by GitHub Actions and published to GHCR.
 
 athena is one of the owner's self-hosted apps, collectively called "olymp"; each lives in
 its own repository. Material for apollo and hephaistos waits in
@@ -22,7 +22,6 @@ its own repository. Material for apollo and hephaistos waits in
 | 2. ILIAS crawler (KIT login with TOTP via PFERD), file index, sheet detection | done |
 | 3. Text extraction and full-text search (German + English) | done |
 | 4. MCP connector for Claude (search, read, modules, files, open assignments) | done |
-| 5. Telegram bot: `/offen` every morning, `/abgabe`, `/semester`, problem alerts; sheet rhythm in the semester files | done |
 
 ## Quick start
 
@@ -46,14 +45,13 @@ Then follow the first-start checklist in [docs/athena/operations.md](docs/athena
 | Text extraction and search | [search.md](docs/athena/search.md) |
 | MCP connector and adding it to Claude | [connector.md](docs/athena/connector.md) |
 | Status page in the browser | [status-page.md](docs/athena/status-page.md) |
-| Telegram bot | [telegram.md](docs/athena/telegram.md) |
 | Database tables | [data-model.md](docs/athena/data-model.md) |
 
 ## Code layout
 
 ```
 src/athena/
-├── app.py           CLI (run, migrate, sync-semesters, crawl, extract, search, mcp, bot)
+├── app.py           CLI (run, migrate, sync-semesters, crawl, extract, search, mcp, status)
 ├── config.py        settings (ATHENA_*)
 ├── semester.py      semester YAML schema and schedule expansion
 ├── sync.py          YAML → database
@@ -64,8 +62,6 @@ src/athena/
 ├── search.py        full-text search, page reading
 ├── connector/       MCP server (tools) and HTTP app (auth)
 ├── assignments.py   open/expected sheets, submissions, semester status
-├── telegram_bot.py  Telegram bot; telegram_text.py: German texts
-├── notify.py        problem alerts from the worker
 └── db/              models, sessions, Alembic migrations
 ```
 

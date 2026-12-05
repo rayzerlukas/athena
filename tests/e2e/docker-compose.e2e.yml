@@ -10,9 +10,6 @@ x-e2e-env: &e2e-env
   ATHENA_SEMESTERS_DIR: /config/semesters
   ATHENA_LOG_JSON: "true"
   ATHENA_MCP_TOKEN: e2e-token
-  ATHENA_TELEGRAM_BOT_TOKEN: "123456:E2E-TEST"
-  ATHENA_TELEGRAM_CHAT_ID: "4242"
-  ATHENA_TELEGRAM_API_URL: http://fake-telegram:8081
   ATHENA_CRAWL_INTERVAL_MINUTES: "1"
 
 services:
@@ -46,33 +43,7 @@ services:
     ports: !override
       - "127.0.0.1:18082:8081"
 
-  athena-bot:
-    env_file: !override
-      - tests/e2e/e2e.env
-    environment: *e2e-env
-    volumes: !override
-      - ${E2E_WORKDIR:?set E2E_WORKDIR}/data:/data/files
-      - ${E2E_WORKDIR:?set E2E_WORKDIR}/semesters:/config/semesters:ro
-    depends_on:
-      fake-telegram:
-        condition: service_healthy
-
   athena-backup:
     volumes: !override
       - ./backup:/backup:ro
       - ${E2E_WORKDIR:?set E2E_WORKDIR}/backups:/backups
-
-  fake-telegram:
-    image: ${ATHENA_IMAGE:-athena:local}
-    command: ["python", "/fakes/fake_telegram.py"]
-    volumes:
-      - ./tests/e2e/fakes:/fakes:ro
-    ports:
-      - "127.0.0.1:18081:8081"
-    healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8081/health')"]
-      interval: 3s
-      retries: 20
-    depends_on:
-      postgres:
-        condition: service_healthy  # ensures the image is built before this service starts

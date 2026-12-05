@@ -1,6 +1,6 @@
 """Read-only status page in the browser (`athena status`, port 8081).
 
-Shows what `/offen` shows (all open sheets, expected sheets, deadlines), the last
+Shows all open sheets, expected sheets and deadlines, the last
 crawl of the worker, documents without text or with extraction errors, a search box
 and the version. Server-rendered HTML, no JavaScript.
 
@@ -32,7 +32,7 @@ from athena.db.models import DocumentPage, Event, File, Semester
 from athena.health import Beat, backup_problem, fmt_age, heartbeats, parse_time
 from athena.search import SearchHit, search
 from athena.semester import Semester as SemesterSpec
-from athena.telegram_text import fmt_date, relative_days
+from athena.timefmt import fmt_date, relative_days
 
 log = get_logger("athena.status")
 
@@ -133,8 +133,8 @@ def render_overview(overview: Overview, now: dt.datetime, tz: ZoneInfo) -> str:
 
 
 def render_processes(beats: dict[str, Beat], now: dt.datetime, tz: ZoneInfo) -> str:
-    """Heartbeats of worker and bot, and the worker's next planned crawl."""
-    names = {"worker": "Worker", "bot": "Telegram-Bot"}
+    """Heartbeat of the worker with its next planned crawl, and the backups."""
+    names = {"worker": "Worker"}
     items = []
     for component, name in names.items():
         found = beats.get(component)
@@ -282,7 +282,7 @@ async def render_page(
         overview = await open_overview(
             session, sem.id, semesters, now, tz, max_age_days=max_age_days
         )
-        # all open sheets, not only the next one per module as in /offen
+        # all open sheets, not only the next one per module
         overview.open_sheets = await open_sheets(session, now, sem.id, max_age_days=max_age_days)
         open_html = render_overview(overview, now, tz)
         sem_label = sem.label

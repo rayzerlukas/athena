@@ -542,8 +542,7 @@ def build_server(
 
         A sheet is open if it is not marked as submitted and its deadline is not over; sheets
         without a known deadline count as open for a limited time after they appeared.
-        Modules can opt out of sheet tracking. Same rules as the Telegram command /offen,
-        which additionally shows only the next sheet per module.
+        Modules can opt out of sheet tracking.
 
         Args:
             semester: Optional semester id (e.g. "ws25"); default: all semesters.

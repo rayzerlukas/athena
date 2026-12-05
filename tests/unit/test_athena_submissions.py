@@ -88,7 +88,7 @@ async def test_points_from_the_bot_are_kept(session, tmp_path, pdf):
     await setup(session, tmp_path, pdf)
     await submit_sheet(session, "ws26", "os", 1, Decimal(18), Decimal(20))
     report = await apply_submissions(session)
-    assert report.marked == []  # already submitted via /abgabe
+    assert report.marked == []  # already submitted by hand
     assert (await sheets(session))[1].points == 18
 
 

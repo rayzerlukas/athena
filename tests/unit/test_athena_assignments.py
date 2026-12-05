@@ -15,9 +15,11 @@ from athena.assignments import (
     submit_sheet,
 )
 from athena.db.models import Event, Item, ItemKind
+from athena.deadlines import apply_deadlines
+from athena.ilias.exercises import ExerciseDeadline
 from athena.indexer import index_files
 from athena.semester import Semester
-from athena.sync import apply_sheet_schedules, sync_semesters
+from athena.sync import sync_semesters
 
 TZ = ZoneInfo("Europe/Berlin")
 # Wednesday, 22 Oct 2025, 08:00 local
@@ -36,8 +38,6 @@ def semester() -> Semester:
                     "id": "os",
                     "name": "Betriebssysteme",
                     "ects": 6,
-                    # Tue release, due Wed one week later 23:59
-                    "sheets": {"release_weekday": "tue", "due_weekday": "wed"},
                     "admission": {"min_points_percent": 50},
                     "exam": {"date": "2025-11-01T10:00", "registration_deadline": "2025-10-30"},
                 },
@@ -57,22 +57,13 @@ async def setup(session, tmp_path):
     (tmp_path / "ws25" / "la").mkdir(parents=True)
     (tmp_path / "ws25" / "la" / "Blatt1.pdf").write_bytes(b"la")
     await index_files(session, tmp_path)
-    await apply_sheet_schedules(session, [sem], TZ)
+    # ILIAS gives deadlines for the os sheets only (Wednesdays 23:59)
+    ilias = [
+        ExerciseDeadline("ws25-os", "Blatt 1", dt.datetime(2025, 10, 22, 23, 59, tzinfo=TZ)),
+        ExerciseDeadline("ws25-os", "Blatt 2", dt.datetime(2025, 10, 29, 23, 59, tzinfo=TZ)),
+    ]
+    await apply_deadlines(session, ilias, {"ws25-os": ("ws25", "os")})
     return sem
-
-
-async def test_schedule_sets_release_and_due_on_crawled_sheets(session, tmp_path):
-    await setup(session, tmp_path)
-    sheets = (
-        await session.scalars(
-            select(Item).where(Item.kind == ItemKind.EXERCISE_SHEET).order_by(Item.title)
-        )
-    ).all()
-    by_title = {s.title: s for s in sheets}
-    os1 = by_title["Betriebssysteme sheet 1"]
-    assert os1.starts_at.astimezone(TZ).date() == dt.date(2025, 10, 14)
-    assert os1.due_at == dt.datetime(2025, 10, 22, 23, 59, tzinfo=TZ)
-    assert by_title["Lineare Algebra sheet 1"].due_at is None  # no rhythm
 
 
 async def test_current_semester(session, tmp_path):
@@ -82,8 +73,8 @@ async def test_current_semester(session, tmp_path):
 
 
 async def test_open_overview(session, tmp_path):
-    sem = await setup(session, tmp_path)
-    overview = await open_overview(session, "ws25", [sem], NOW, TZ)
+    await setup(session, tmp_path)
+    overview = await open_overview(session, "ws25", NOW)
 
     # only the next sheet per module; os has one more (sheet 2, due next Wednesday)
     assert [(s.module, s.number, s.more) for s in overview.open_sheets] == [
@@ -91,10 +82,6 @@ async def test_open_overview(session, tmp_path):
         ("la", 1, 0),  # no deadline known -> last
     ]
     assert overview.open_sheets[0].files == 1
-    # sheet 3 is expected on Tue 28.10. (within 7 days)
-    (expected,) = overview.expected
-    assert (expected.module, expected.number) == ("os", 3)
-    assert expected.released_on == dt.date(2025, 10, 28)
     assert [(d.module, d.what, d.date_only) for d in overview.deadlines] == [
         ("os", "exam_registration", False),
         ("os", "exam", False),
@@ -104,7 +91,7 @@ async def test_open_overview(session, tmp_path):
     # submitted sheets and sheets past their deadline disappear
     await submit_sheet(session, "ws25", "os", 2)
     later = dt.datetime(2025, 10, 23, 8, 0, tzinfo=TZ)
-    overview = await open_overview(session, "ws25", [sem], later, TZ)
+    overview = await open_overview(session, "ws25", later)
     assert [(s.module, s.number) for s in overview.open_sheets] == [("la", 1)]
 
 
@@ -156,8 +143,8 @@ async def test_open_sheets_rules(session, tmp_path):
     )
     await sync_semesters(session, [opted_out], TZ)
     assert [s for s in await open_sheets(session, NOW, "ws25") if s.module == "os"] == []
-    overview = await open_overview(session, "ws25", [opted_out], NOW, TZ)
-    assert [e for e in overview.expected if e.module == "os"] == []
+    overview = await open_overview(session, "ws25", NOW)
+    assert [s for s in overview.open_sheets if s.module == "os"] == []
 
 
 def test_next_per_module():

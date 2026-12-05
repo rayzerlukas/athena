@@ -14,20 +14,26 @@ All tools are read-only (`readOnlyHint`).
 | `read_document` | `file_id`, `first_page?` (default 1), `last_page?` | Page texts, at most `ATHENA_MCP_MAX_PAGES` per call, plus a `note` telling Claude how to continue, or why there is no text (not extracted yet, extraction failed, or a file type athena does not extract, such as images, archives or slides in `.pptx`) |
 | `outline` | `file_id` | Chapters with page ranges, from the PDF's bookmarks (see [outline](search.md#outline)); without entries a `note` says why: no bookmarks, not a PDF (outlines exist only for PDFs with bookmarks), or no text (as for `read_document`) |
 | `list_modules` | `semester?` | Modules with ECTS, number of files and open exercise sheets |
-| `list_files` | `module`, `semester?`, `path_contains?` | Documents of a module (newest first) with `file_id`, page count, sheet number |
-| `open_assignments` | `semester?`, `include_overdue?` | [Open exercise sheets](#open-sheets) and upcoming exams; overdue sheets only with `include_overdue`, marked `overdue`. `due_source` says where a deadline comes from: `ilias`, `text` (sheet PDF) or `rhythm` (estimated) An exam's `starts_at` is a plain date (`2027-03-08`) if the semester file gives no time |
+| `list_files` | `module`, `semester?`, `path_contains?` | Documents of a module (newest first) with `file_id`, page count, sheet number, `downloaded_at` |
+| `open_assignments` | `semester?`, `include_overdue?` | [Open exercise sheets](#open-sheets) and upcoming exams; overdue sheets only with `include_overdue`, marked `overdue`. A sheet's `due_at` is its ILIAS deadline, `null` if unknown. An exam's `starts_at` is a plain date (`2027-03-08`) if the semester file gives no time |
 
 An unknown `file_id`, module or semester is an error whose message names the valid ids
 (e.g. `Unknown module 'dt'. … valid module ids: la, os.`), so Claude can correct itself
 instead of reading an empty result as "no material". `search_documents` also accepts part
 of a module name as `module`.
 
+All times (`due_at`, `starts_at`, `downloaded_at`) are in local time (`ATHENA_TIMEZONE`)
+with their UTC offset, e.g. `2026-12-09T12:00:00+01:00`. Found in real use: with UTC times
+(`…T09:00:00Z`) Claude told the user "09:00 (UTC)" for a 10:00 exam.
+
 ### Open sheets
 
 A sheet is **open** if it is not marked as submitted and
-- its deadline is not over, or
-- it has no known deadline and appeared at most `ATHENA_OPEN_SHEET_MAX_AGE_DAYS` (default 14)
-  days ago,
+- it has an [ILIAS deadline](ilias-crawler.md#sheet-deadlines) that is not over (overdue
+  sheets only with `include_overdue`), or
+- it has no deadline ("deadline unknown", `due_at: null`) and appeared at most
+  `ATHENA_OPEN_SHEET_MAX_AGE_DAYS` (default 14) days ago (by the date athena first saw it;
+  nothing is read from the sheet),
 
 and its module doesn't set `track_sheets: false` (e.g. courses that only contain old
 material). The status page uses the same rules. Sheets are marked as submitted from your

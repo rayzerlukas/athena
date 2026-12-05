@@ -1,5 +1,5 @@
 """One crawl cycle: download from ILIAS (PFERD), index files, extract their text, set
-sheet deadlines (ILIAS assignments, sheet text, semester-file rhythm)."""
+sheet deadlines (from ILIAS assignments)."""
 
 import datetime as dt
 from dataclasses import dataclass, field
@@ -17,7 +17,6 @@ from athena.ilias.exercises import read_exercise_deadlines
 from athena.indexer import IndexReport, index_files
 from athena.semester import load_semesters
 from athena.submissions import apply_submissions
-from athena.sync import apply_sheet_schedules
 
 log = get_logger("athena.crawl")
 
@@ -63,9 +62,8 @@ async def crawl_once(
         async with create_sessionmaker(engine)() as session:
             report = await index_files(session, settings.data_dir)
             extracted = await extract_pending(session, settings.data_dir)
-            deadlines = await apply_deadlines(session, exercises, crawler_modules, tz)
+            deadlines = await apply_deadlines(session, exercises, crawler_modules)
             submissions = await apply_submissions(session)
-            await apply_sheet_schedules(session, semesters, tz)
     finally:
         await engine.dispose()
 
@@ -96,7 +94,7 @@ async def crawl_once(
 
 
 def log_deadline_report(report: DeadlineReport) -> None:
-    log.info("deadlines", from_ilias=report.from_ilias, from_text=report.from_text)
+    log.info("deadlines", from_ilias=report.from_ilias)
     for change in report.changed:
         log.info("deadline set", sheet=change)
     for title in report.unmatched:

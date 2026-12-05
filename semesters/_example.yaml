@@ -23,15 +23,6 @@ modules:
       - { weekday: wed, time: "12:00", duration_min: 90, room: "HS 1" }
     exercises:
       - { weekday: thu, time: "14:00", duration_min: 90, room: "SR 2" }
-    sheets:                  # see docs/athena/semester-files.md for every option
-      release_weekday: tue   # a new sheet every Tuesday ...
-      every_weeks: 1         # ... every week (2 = bi-weekly)
-      due_weekday: wed
-      due_time: "23:59"
-      last_release: null     # e.g. 2026-01-27: no sheets after that day
-      move_due_out_of_breaks: false
-      # irregular sheets instead of a rhythm (without release_weekday):
-      # dates: [{ release: 2025-10-14, due: 2025-10-28 }]
     admission:               # requirements for exam admission
       min_points_percent: 50
       min_presentations: 1

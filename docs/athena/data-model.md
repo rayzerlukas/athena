@@ -7,7 +7,7 @@ worker starts. A test fails if models and migrations drift apart.
 |---|---|---|
 | `semesters` | id, label, start/end date | semester sync |
 | `modules` | key (`os`), name, ECTS, `ilias_ref` (the first course if there are several), full YAML definition in `config` | semester sync |
-| `items` | things you attend, hand in or sit: `lecture`, `tutorial`, `exercise_sheet`, `exam`; dates (`starts_at`, `ends_at`, `due_at` with `due_source`: `ilias` / `text` / `rhythm`), room, `cancelled`, and personal state (`attended`, `submitted`, `presented`, `points`, `max_points`, `grade`, `notes`) | sync (schedule, rhythm deadlines), crawl (deadlines from ILIAS and sheet text), indexer (sheets), crawl (submitted, from own ILIAS submissions) |
+| `items` | things you attend, hand in or sit: `lecture`, `tutorial`, `exercise_sheet`, `exam`; dates (`starts_at`, `ends_at`, `due_at` with `due_source`: always `ilias` for sheets), room, `cancelled`, and personal state (`attended`, `submitted`, `presented`, `points`, `max_points`, `grade`, `notes`) | sync (schedule, exams), crawl (sheet deadlines from ILIAS), indexer (sheets), crawl (submitted, from own ILIAS submissions) |
 | `files` | downloaded documents: path relative to the data dir, SHA-256, size, MIME type, link to module and item, extraction status (`text_sha256`, `page_count`, `extraction_error`) | indexer, extractor |
 | `document_pages` | text per page with a generated `search` tsvector (German + English, GIN index) | extractor |
 | `outline_entries` | outline per document from its PDF bookmarks: title, level, page range, position ([outline](search.md#outline)) | extractor |

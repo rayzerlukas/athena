@@ -11,6 +11,7 @@ The stack runs as compose project `athena-e2e` on ports 18080 (connector) and 18
 
 import asyncio
 import datetime as dt
+import json
 import os
 import subprocess
 import time
@@ -35,10 +36,24 @@ STATUS_URL = "http://127.0.0.1:18082"
 MCP_TOKEN = "e2e-token"
 WEEKDAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
 TODAY = dt.date.today()
+SHEET_TEXT_DUE = TODAY + dt.timedelta(days=4)
+"""Deadline announced in the text of sheet 1; athena must not use it (#73)."""
+ILIAS_DUE = TODAY + dt.timedelta(days=5)
+"""Deadline of sheet 1 in the (fake) ILIAS exercise page, 09:00 local."""
+
+ILIAS_EXERCISE_PAGE = """<html><body><div id="ilContentContainer">
+  <div class="il-item">
+    <div class="il-item-title"><a href="x?ass_id=1">Übungsblatt 1</a></div>
+    <div class="il-item-property-name">Abgabetermin</div>
+    <div class="il-item-property-value">{due:%d.%m.%Y}, 09:00</div>
+  </div>
+</div></body></html>
+"""
 
 
 def write_fixtures(workdir: Path) -> None:
-    """Semester relative to today and a few PDFs, as if the crawler had downloaded them."""
+    """Semester relative to today, a few PDFs and an ILIAS exercise page, as if the
+    crawler had downloaded them."""
     released = TODAY - dt.timedelta(days=2)
     semesters = workdir / "semesters"
     semesters.mkdir()
@@ -50,6 +65,8 @@ modules:
   - id: os
     name: Betriebssysteme
     ects: 6
+    ilias_ref: 12345
+    # removed in #73, still accepted (and ignored) so old semester files load
     sheets:
       release_weekday: {WEEKDAYS[released.weekday()]}
       first_release: {released}
@@ -74,11 +91,23 @@ modules:
             ]
         )
     )
-    due = TODAY + dt.timedelta(days=4)
     (os_dir / "Blatt01.pdf").write_bytes(
         make_pdf(
-            [f"Abgabe bis {due:%d.%m.%Y}, 12:00 Uhr\nAufgabe 1: Implementieren Sie einen Scheduler"]
+            [
+                f"Abgabe bis {SHEET_TEXT_DUE:%d.%m.%Y}, 12:00 Uhr\n"
+                "Aufgabe 1: Implementieren Sie einen Scheduler"
+            ]
         )
+    )
+    # no deadline in ILIAS: "deadline unknown"
+    (os_dir / "Blatt02.pdf").write_bytes(make_pdf(["Aufgabe 1: Deadlocks"]))
+    # the page PFERD's dump_pages would have saved for the exercise object
+    run = workdir / "data" / ".pferd-pages" / "e2e-os" / "2026-01-01_00-00-00"
+    run.mkdir(parents=True)
+    (run / "0001.html").write_text(ILIAS_EXERCISE_PAGE.format(due=ILIAS_DUE), encoding="utf-8")
+    url = "https://ilias.invalid/ilias.php?ref_id=12345&ass_id=1"
+    (run / "index.jsonl").write_text(
+        json.dumps({"file": "0001.html", "url": url, "final_url": url}) + "\n"
     )
     (workdir / "data" / "e2e" / "la").mkdir()
     for path in [workdir / "data", *(workdir / "data").rglob("*")]:
@@ -137,7 +166,7 @@ async def _worker_done() -> bool:
         modules = result(await client.call_tool("list_modules", {}))
         hits = result(await client.call_tool("search_documents", {"query": "Scheduler"}))
     os_module = next((m for m in modules if m["id"] == "os"), None)
-    return bool(os_module and os_module["files"] == 2 and hits)
+    return bool(os_module and os_module["files"] == 3 and hits)
 
 
 @pytest.fixture(scope="session")

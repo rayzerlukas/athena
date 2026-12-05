@@ -18,8 +18,8 @@ Secrets are marked 🔒. Never commit them; keep a copy in a password manager.
 | `ATHENA_LOG_LEVEL` | `INFO` | `DEBUG`, `INFO`, `WARNING`, `ERROR` |
 | `ATHENA_LOG_JSON` | `true` | JSON logs (containers); `false` for readable console output |
 | `ATHENA_ENV_FILE` | – | Extra env file to read, e.g. `/data/config/athena.env` |
-| `ATHENA_TIMEZONE` | `Europe/Berlin` | Timezone for times in the semester files |
-| `ATHENA_OPEN_SHEET_MAX_AGE_DAYS` | `14` | Sheets without a known deadline count as open for this many days after they appeared |
+| `ATHENA_TIMEZONE` | `Europe/Berlin` | Local timezone: interprets times in the semester files and ILIAS pages; the connector returns times in it, with their UTC offset |
+| `ATHENA_OPEN_SHEET_MAX_AGE_DAYS` | `14` | Sheets without an ILIAS deadline ("deadline unknown") count as open for this many days after they appeared |
 | `ATHENA_HEALTHCHECK_URL` | – | URL the worker requests (GET) after every successful crawl, e.g. a healthchecks.io ping URL, so an outside service notices when athena stops ([operations.md](operations.md#health-checks)) |
 
 ## Storage

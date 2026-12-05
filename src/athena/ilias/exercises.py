@@ -22,7 +22,7 @@ from zoneinfo import ZoneInfo
 from bs4 import BeautifulSoup, Tag
 from PFERD.crawl.ilias.kit_ilias_html import demangle_date
 
-from athena.deadlines import deadline_from_text
+from athena.ilias.dates import parse_date
 
 DUMP_DIR = ".pferd-pages"
 """Relative to the data directory; hidden, so the indexer ignores it."""
@@ -52,7 +52,7 @@ def _parse_value(value: str, tz: ZoneInfo, today: dt.date) -> dt.datetime | None
     value = _WEEKDAY_PREFIX.sub("", value.strip(" :\t"))
     if parsed := demangle_date(value, fail_silently=True):
         return parsed.replace(tzinfo=tz)
-    return deadline_from_text(f"Deadline: {value}", tz, today)
+    return parse_date(value, tz, today)
 
 
 def _deadline_in(text: str, tz: ZoneInfo, today: dt.date) -> dt.datetime | None:

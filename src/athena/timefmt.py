@@ -1,6 +1,7 @@
-"""German date formatting for the status page."""
+"""Local times: German date formatting for the status page, local datetimes for the connector."""
 
 import datetime as dt
+from typing import overload
 from zoneinfo import ZoneInfo
 
 WEEKDAYS = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"]
@@ -21,3 +22,12 @@ def relative_days(when: dt.datetime, now: dt.datetime, tz: ZoneInfo) -> str:
     if days == 1:
         return "morgen"
     return f"in {days} Tagen"
+
+
+@overload
+def local(value: dt.datetime, tz: ZoneInfo) -> dt.datetime: ...
+@overload
+def local(value: None, tz: ZoneInfo) -> None: ...
+def local(value: dt.datetime | None, tz: ZoneInfo) -> dt.datetime | None:
+    """`value` in local time; serialised with its offset (`2026-12-09T12:00:00+01:00`)."""
+    return value.astimezone(tz) if value is not None else None

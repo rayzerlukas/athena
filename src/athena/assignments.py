@@ -1,4 +1,4 @@
-"""Open exercise sheets, expected sheets and submissions.
+"""Open exercise sheets, upcoming exams and submissions.
 
 Used by the connector and the status page. All times are timezone-aware; "now" is
 passed in so the functions are easy to test.
@@ -7,7 +7,6 @@ passed in so the functions are easy to test.
 import datetime as dt
 from dataclasses import dataclass, field, replace
 from decimal import Decimal
-from zoneinfo import ZoneInfo
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -62,17 +61,6 @@ class OpenSheet:
     overdue: bool = False
     more: int = 0
     """How many further open sheets this module has."""
-    due_source: str | None = None
-    """`ilias`, `text` or `rhythm` (estimated from the semester file)."""
-
-
-@dataclass(frozen=True)
-class ExpectedSheet:
-    module: str
-    module_name: str
-    number: int
-    released_on: dt.date
-    due_at: dt.datetime
 
 
 @dataclass(frozen=True)
@@ -88,7 +76,6 @@ class Deadline:
 @dataclass
 class Overview:
     open_sheets: list[OpenSheet] = field(default_factory=list)
-    expected: list[ExpectedSheet] = field(default_factory=list)
     deadlines: list[Deadline] = field(default_factory=list)
 
 
@@ -103,8 +90,9 @@ async def open_sheets(
 
     A sheet is open if it is not submitted, not cancelled, its module tracks sheets
     (`track_sheets`, default true) and
-    - it has a deadline that is not over (or `include_overdue`; then marked `overdue`), or
-    - it has no known deadline and appeared at most `max_age_days` ago.
+    - it has an ILIAS deadline that is not over (or `include_overdue`; then marked
+      `overdue`), or
+    - it has no deadline ("deadline unknown") and appeared at most `max_age_days` ago.
     Sorted by deadline (unknown last), then module and number.
     """
     files = (
@@ -145,7 +133,6 @@ async def open_sheets(
                 item_id=item.id,
                 semester=module.semester_id,
                 overdue=overdue,
-                due_source=item.due_source,
             )
         )
     return result
@@ -174,52 +161,19 @@ def next_per_module(sheets: list[OpenSheet]) -> list[OpenSheet]:
 async def open_overview(
     session: AsyncSession,
     semester_id: str,
-    semesters: list[spec.Semester],
     now: dt.datetime,
-    tz: ZoneInfo,
-    expected_days: int = 7,
     deadline_days: int = 14,
     max_age_days: int = 14,
 ) -> Overview:
     """The overview of the status page.
 
     - per module the next open sheet (see `open_sheets` / `next_per_module`),
-    - per module the next expected sheet from the rhythm, if it is released within
-      `expected_days` and not known yet,
     - exam registration deadlines and exams within `deadline_days`.
     """
     overview = Overview()
     overview.open_sheets = next_per_module(
         await open_sheets(session, now, semester_id, max_age_days=max_age_days)
     )
-
-    known = {
-        (key, number)
-        for key, number in (
-            await session.execute(
-                select(Module.key, Item.number)
-                .join(Module, Module.id == Item.module_id)
-                .where(Module.semester_id == semester_id, Item.kind == ItemKind.EXERCISE_SHEET)
-            )
-        ).all()
-    }
-    today = now.astimezone(tz).date()
-    sem = next((s for s in semesters if s.id == semester_id), None)
-    if sem is not None:
-        for mod in sem.modules:
-            if not mod.track_sheets:
-                continue
-            upcoming = [
-                p
-                for p in spec.sheet_schedule(sem, mod, tz)
-                if (mod.id, p.number) not in known and p.due_at >= now
-            ]
-            if upcoming and upcoming[0].released_on <= today + dt.timedelta(days=expected_days):
-                p = upcoming[0]
-                overview.expected.append(
-                    ExpectedSheet(mod.id, mod.name, p.number, p.released_on, p.due_at)
-                )
-    overview.expected.sort(key=lambda e: (e.released_on, e.module))
 
     horizon = now + dt.timedelta(days=deadline_days)
     exams = (

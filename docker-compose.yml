@@ -2,8 +2,7 @@
 #   cp .env.example .env    # fill in ILIAS credentials and ATHENA_MCP_TOKEN
 #   docker compose up -d --build
 # Services: postgres, athena-worker (crawl + index + extract), athena-mcp (connector on :8080),
-# athena-bot (Telegram; needs ATHENA_TELEGRAM_* in .env), athena-status (status page on :8081),
-# athena-backup (database backups into ./backups).
+# athena-status (status page on :8081), athena-backup (database backups into ./backups).
 # Data lives in ./data (downloads), the postgres-data volume and ./backups.
 # See docs/athena/operations.md.
 
@@ -85,21 +84,6 @@ services:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8081/health')"]
       interval: 5s
       retries: 20
-    depends_on:
-      postgres:
-        condition: service_healthy
-      athena-worker:
-        condition: service_started
-
-  athena-bot:
-    <<: *athena
-    command: ["python", "-m", "athena", "bot"]
-    healthcheck:
-      test: ["CMD", "python", "-m", "athena", "health", "bot"]
-      interval: 60s
-      timeout: 20s
-      start_period: 5m
-      start_interval: 5s
     depends_on:
       postgres:
         condition: service_healthy

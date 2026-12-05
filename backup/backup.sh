@@ -8,7 +8,7 @@
 # Backups: $BACKUP_DIR/athena-YYYY-MM-DD[-label].dump (pg_dump custom format; a second run
 # on the same day replaces that day's file). Kept: every backup of the last 7 days and the
 # Sunday backups of the last 35 days. Each run records its outcome as the heartbeat
-# `backup` in the database, which the bot (alerts) and the status page read.
+# `backup` in the database, which the status page reads.
 # Connection: the usual libpq variables (PGHOST, PGUSER, PGPASSWORD, PGDATABASE).
 # Restore: see docs/athena/operations.md#backups-and-restore.
 set -u

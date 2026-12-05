@@ -2,7 +2,6 @@ import asyncio
 import datetime as dt
 import http.server
 import threading
-from types import SimpleNamespace
 
 import pytest
 from sqlalchemy import select
@@ -13,7 +12,6 @@ from athena.config import Settings
 from athena.db.models import Event
 from athena.health import Beat, Problem
 from athena.status_page import render_processes
-from athena.telegram_bot import build_application
 
 NOW = dt.datetime(2026, 11, 11, 12, 0, tzinfo=dt.UTC)
 TZ = dt.UTC
@@ -28,7 +26,7 @@ def ago(hours: float) -> dt.datetime:
     return NOW - dt.timedelta(hours=hours)
 
 
-# --- problem / watch_alert ---------------------------------------------------
+# --- problem -----------------------------------------------------------
 
 
 def test_worker_without_heartbeat_is_down():
@@ -68,20 +66,6 @@ NO_CRAWL = Problem("no_crawl", "no crawl")
 
 
 @pytest.mark.parametrize(
-    ("previous", "current", "expected"),
-    [
-        (None, None, None),
-        (None, DOWN, "down 6 min"),  # first check after start reports problems
-        (DOWN, DOWN_LATER, None),  # same problem, only the age changed
-        (DOWN, NO_CRAWL, "no crawl"),
-        (DOWN, None, health.HEALTH_RECOVERED),
-    ],
-)
-def test_watch_alert_only_on_changes(previous, current, expected):
-    assert health.watch_alert(previous, current) == expected
-
-
-@pytest.mark.parametrize(
     ("seconds", "text"),
     [(-3, "0 s"), (42, "42 s"), (90, "1 min"), (7200, "2 h"), (3 * 86400, "3 Tagen")],
 )
@@ -97,11 +81,11 @@ async def test_beat_upserts_and_check(sessions):
         real_now = dt.datetime.now(dt.UTC)  # check() compares with the real clock
         await health.beat(session, "worker", {"state": "idle"}, now=real_now)
         await health.beat(session, "worker", {"state": "crawling"})
-        await health.beat(session, "bot", now=real_now - dt.timedelta(hours=1))
+        await health.beat(session, "backup", now=real_now - dt.timedelta(hours=1))
         beats = await health.heartbeats(session)
     assert beats["worker"].data == {"state": "crawling"}
     assert await health.check(sessions, "worker")
-    assert not await health.check(sessions, "bot")  # an hour old
+    assert not await health.check(sessions, "backup")  # an hour old
     async with sessions() as session:
         assert await health.last_crawl_at(session) is None
         session.add(Event(source="crawler", action="crawl", entity="crawl", data={}))
@@ -146,42 +130,8 @@ async def test_health_command(sessions, migrated_db, capsys):
 async def test_health_command_without_database(capsys):
     url = "postgresql+asyncpg://nobody@127.0.0.1:1/none"
     settings = Settings(_env_file=None, database_url=url)
-    assert await _health(settings, "bot") == 1
-    assert "bot: unknown" in capsys.readouterr().out
-
-
-# --- bot watch job -------------------------------------------------------------
-
-
-async def test_bot_watch_alerts_once_and_on_recovery(sessions, tmp_path):
-    settings = Settings(
-        _env_file=None,
-        telegram_bot_token="123456:TEST",
-        telegram_chat_id=42,
-        semesters_dir=tmp_path,
-        crawl_interval_minutes=180,
-    )
-    app = build_application(settings)
-    watch = next(j for j in app.job_queue.jobs() if j.name == "watch").callback
-    sent: list[str] = []
-
-    async def send_message(chat_id, text, **_):
-        assert chat_id == 42
-        sent.append(text)
-
-    context = SimpleNamespace(
-        application=SimpleNamespace(bot_data={"sessions": sessions}),
-        bot_data={},
-        bot=SimpleNamespace(send_message=send_message),
-    )
-    await watch(context)  # no heartbeat at all
-    await watch(context)
-    assert len(sent) == 1 and "Worker meldet sich" in sent[0]
-
-    async with sessions() as session:
-        await health.beat(session, "worker", {"started_at": dt.datetime.now(dt.UTC).isoformat()})
-    await watch(context)
-    assert sent[1] == health.HEALTH_RECOVERED
+    assert await _health(settings, "worker") == 1
+    assert "worker: unknown" in capsys.readouterr().out
 
 
 # --- ping ----------------------------------------------------------------------
@@ -219,16 +169,17 @@ def test_render_processes():
             NOW - dt.timedelta(seconds=20),
             {"state": "idle", "next_crawl_at": "2026-11-11T15:00:00+00:00"},
         ),
-        "bot": Beat(NOW - dt.timedelta(minutes=30), {}),
     }
     html = render_processes(beats, NOW, TZ)
     assert (
         "Worker: <span class='ok'>läuft</span> (vor 20 s) · nächster Crawl Mi 11.11. 15:00" in html
     )
-    assert "Telegram-Bot: <span class='warn'>meldet sich seit 30 min nicht</span>" in html
+    stale = {"worker": Beat(NOW - dt.timedelta(minutes=30), {})}
+    assert "meldet sich seit 30 min nicht" in render_processes(stale, NOW, TZ)
     crawling = {"worker": Beat(NOW, {"state": "crawling"})}
     html = render_processes(crawling, NOW, TZ)
-    assert "crawlt gerade" in html and "noch kein Lebenszeichen" in html
+    assert "crawlt gerade" in html
+    assert "noch kein Lebenszeichen" in render_processes({}, NOW, TZ)
 
 
 async def test_beat_events_are_not_logged(sessions):
@@ -281,29 +232,26 @@ async def test_worker_cycle_beats_records_and_pings(sessions, worker_settings, m
     assert pinged == ["http://example.invalid/ping"]
 
 
-async def test_worker_alerts_when_the_crawl_raises(sessions, worker_settings, monkeypatch):
-    from athena import app, notify
+async def test_worker_survives_a_crawl_that_raises(sessions, worker_settings, monkeypatch):
+    from athena import app
 
     stop = asyncio.Event()
-    alerts, pinged = [], []
+    recorded, pinged = [], []
 
     async def broken_crawl(settings):
         raise TimeoutError
 
     async def fake_record(settings, started_at, result, error):
+        recorded.append((result, error))
         stop.set()
         raise ConnectionError("database down")  # logged, the worker goes on
 
-    async def fake_send(settings, text):
-        alerts.append(text)
-
     monkeypatch.setattr(app, "crawl_once", broken_crawl)
     monkeypatch.setattr(app, "record_crawl", fake_record)
-    monkeypatch.setattr(notify, "send", fake_send)
     monkeypatch.setattr(health, "ping", pinged.append)
     await asyncio.wait_for(app._worker(worker_settings, stop), 10)
 
-    assert len(alerts) == 1 and "TimeoutError" in alerts[0]
+    assert recorded == [(None, "TimeoutError")]
     assert pinged == []  # only successful cycles ping
 
 
@@ -312,23 +260,9 @@ def test_health_cli_exit_code(sessions, migrated_db, monkeypatch, capsys):
 
     monkeypatch.setenv("ATHENA_DATABASE_URL", migrated_db)
     with pytest.raises(SystemExit) as exit_info:
-        main(["health", "bot"])
+        main(["health", "worker"])
     assert exit_info.value.code == 1
-    assert capsys.readouterr().out.strip() == "bot: no heartbeat"  # no startup log line
-
-
-async def test_bot_heartbeat_job(sessions, tmp_path):
-    settings = Settings(_env_file=None, telegram_bot_token="123456:TEST", semesters_dir=tmp_path)
-    app = build_application(settings)
-    beat_job = next(j for j in app.job_queue.jobs() if j.name == "heartbeat").callback
-    await beat_job(SimpleNamespace(application=SimpleNamespace(bot_data={"sessions": sessions})))
-    assert await health.check(sessions, "bot")
-
-    def broken():
-        raise ConnectionError("database down")
-
-    # a database outage is logged, not raised
-    await beat_job(SimpleNamespace(application=SimpleNamespace(bot_data={"sessions": broken})))
+    assert capsys.readouterr().out.strip() == "worker: no heartbeat"  # no startup log line
 
 
 # --- backups -----------------------------------------------------------------------
@@ -364,37 +298,3 @@ def test_render_backup():
     html = render_processes({"backup": Beat(NOW, {"ok": False, "error": "x"})}, NOW, TZ)
     assert "fehlgeschlagen" in html
     assert "Backup: <span class='muted'>nicht eingerichtet</span>" in render_processes({}, NOW, TZ)
-
-
-async def test_bot_watch_reports_backup_problems_separately(sessions, tmp_path):
-    settings = Settings(
-        _env_file=None,
-        telegram_bot_token="123456:TEST",
-        telegram_chat_id=42,
-        semesters_dir=tmp_path,
-        crawl_interval_minutes=0,
-    )
-    app = build_application(settings)
-    watch = next(j for j in app.job_queue.jobs() if j.name == "watch").callback
-    sent: list[str] = []
-
-    async def send_message(chat_id, text, **_):
-        sent.append(text)
-
-    context = SimpleNamespace(
-        application=SimpleNamespace(bot_data={"sessions": sessions}),
-        bot_data={},
-        bot=SimpleNamespace(send_message=send_message),
-    )
-    real_now = dt.datetime.now(dt.UTC)
-    async with sessions() as session:
-        await health.beat(session, "worker", {"started_at": real_now.isoformat()})
-        await health.beat(session, "backup", {"ok": False, "error": "disk full"})
-    await watch(context)
-    await watch(context)
-    assert len(sent) == 1 and "disk full" in sent[0]  # worker fine, backup reported once
-
-    async with sessions() as session:
-        await health.beat(session, "backup", {"ok": True, "last_success": real_now.isoformat()})
-    await watch(context)
-    assert sent[1] == health.BACKUP_RECOVERED

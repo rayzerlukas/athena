@@ -17,12 +17,23 @@ All tools are read-only (`readOnlyHint`).
 | `outline` | `file_id` | Chapters or slide titles with page ranges (from PDF bookmarks, else slide titles; see [outline](search.md#outline)) |
 | `list_modules` | `semester?` | Modules with ECTS, number of files and open exercise sheets |
 | `list_files` | `module`, `semester?`, `path_contains?` | Documents of a module (newest first) with `file_id`, page count, sheet number |
-| `open_assignments` | `semester?`, `include_overdue?` | Open exercise sheets (same rules as `/offen`, see [telegram.md](telegram.md#commands); all of them, not only the next per module) and upcoming exams; overdue sheets only with `include_overdue`, marked `overdue`. `due_source` says where a deadline comes from: `ilias`, `text` (sheet PDF) or `rhythm` (estimated) An exam's `starts_at` is a plain date (`2027-03-08`) if the semester file gives no time |
+| `open_assignments` | `semester?`, `include_overdue?` | [Open exercise sheets](#open-sheets) and upcoming exams; overdue sheets only with `include_overdue`, marked `overdue`. `due_source` says where a deadline comes from: `ilias`, `text` (sheet PDF) or `rhythm` (estimated) An exam's `starts_at` is a plain date (`2027-03-08`) if the semester file gives no time |
 
 An unknown `file_id`, module or semester is an error whose message names the valid ids
 (e.g. `Unknown module 'dt'. … valid module ids: la, os.`), so Claude can correct itself
 instead of reading an empty result as "no material". `search_documents` also accepts part
 of a module name as `module`.
+
+### Open sheets
+
+A sheet is **open** if it is not marked as submitted and
+- its deadline is not over, or
+- it has no known deadline and appeared at most `ATHENA_OPEN_SHEET_MAX_AGE_DAYS` (default 14)
+  days ago,
+
+and its module doesn't set `track_sheets: false` (e.g. courses that only contain old
+material). The status page uses the same rules. Sheets are marked as submitted from your
+own ILIAS submissions ([own submissions](ilias-crawler.md#own-submissions)).
 
 The server also sends instructions telling Claude to search first, then read the
 relevant pages, and to cite sources as `<path>, p. <page>`.

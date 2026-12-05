@@ -12,7 +12,7 @@ def configure_logging(level: str = "INFO", json: bool = True) -> None:
     log_level = logging.getLevelNamesMapping().get(level.upper(), logging.INFO)
     logging.basicConfig(level=log_level, format="%(message)s")
     # HTTP client libraries log full request URLs at INFO/DEBUG. Some APIs put secrets
-    # into the URL (Telegram: /bot<token>/...), so these loggers stay at WARNING always.
+    # into the URL (e.g. bot tokens), so these loggers stay at WARNING always.
     for name in QUIET_LOGGERS:
         logging.getLogger(name).setLevel(logging.WARNING)
 

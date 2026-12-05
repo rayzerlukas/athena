@@ -27,7 +27,7 @@ Principles:
 - **Fast feedback first:** cheap checks run earlier (locally, then in CI); slow or
   external ones run nightly.
 - **Deterministic:** checks in ① and ② never touch the internet services athena talks to
-  (ILIAS, Telegram, Claude); they use fakes and recorded fixtures. Only ③ live checks do,
+  (ILIAS, Claude); they use fakes and recorded fixtures. Only ③ live checks do,
   read-only and with their own secrets.
 - **Required means required:** every check in ② is a required status check on `main`;
   nothing merges red, including automated changes.
@@ -55,11 +55,11 @@ Principles:
 | unit and database tests | ✅ | logic errors | `<app>/tests/` | `ci.yml` / `lint-test` |
 | models ↔ migrations in sync | ✅ | missing migrations | `tests/unit/test_athena_migrations.py` | `ci.yml` / `lint-test` |
 | image builds | ✅ | broken Dockerfiles | `<app>/Dockerfile` | `<app>-image.yml` |
-| end-to-end with the real images | ✅ | integration bugs: `docker compose up` of postgres, worker, connector, bot and a fake Telegram API; worker and bot health checks healthy; worker indexes and extracts fixture PDFs; connector auth, search, read, open assignments; bot `/start`, `/offen`, `/abgabe`, `/semester`, foreign chats ignored; bot changes visible to the connector; env file with empty values; bot token never in container logs; sheet deadline read from the sheet text; a fresh database backup restores into an empty database with the same data; status page renders fixture data and links search hits to the PDF, is not served by the connector and is published on localhost only | `tests/e2e/` (+ `tests/e2e/fakes/`, `tests/e2e/docker-compose.e2e.yml`) | `e2e.yml` |
+| end-to-end with the real images | ✅ | integration bugs: `docker compose up` of postgres, worker, connector, status page and backup; worker health check healthy; worker indexes and extracts fixture PDFs; connector auth, search, read, open assignments; env file with empty values; sheet deadline read from the sheet text; a fresh database backup restores into an empty database with the same data; status page renders fixture data and links search hits to the PDF, is not served by the connector and is published on localhost only | `tests/e2e/` (+ `tests/e2e/docker-compose.e2e.yml`) | `e2e.yml` |
 | type checking (pyright: standard mode plus missing parameter types, missing type arguments, private usage, unneeded ignores) | ✅ | wrong types, unhandled `None`, wrong arguments | `pyproject.toml` (`[tool.pyright]`) | `ci.yml` / `lint-test` |
 | diff coverage ≥ 90 % of changed lines (diff-cover; unit and DB tests only, E2E does not count) | ✅ | new code without tests | `pyproject.toml` (`[tool.coverage]`) | `ci.yml` / `lint-test` |
-| property-based tests (Hypothesis) | 🔜 | edge cases in parsers and time logic (sheet names, `/abgabe`, schedules, DST) | `<app>/tests/test_<app>_*_properties.py` | `ci.yml` / `lint-test` |
-| golden / contract tests | 🔜 | unnoticed interface changes: recorded anonymised ILIAS pages, MCP tool schemas, bot texts | `<app>/tests/fixtures/`, `<app>/tests/golden/` | `ci.yml` / `lint-test` |
+| property-based tests (Hypothesis) | 🔜 | edge cases in parsers and time logic (sheet names, schedules, DST) | `<app>/tests/test_<app>_*_properties.py` | `ci.yml` / `lint-test` |
+| golden / contract tests | 🔜 | unnoticed interface changes: recorded anonymised ILIAS pages, MCP tool schemas | `<app>/tests/fixtures/`, `<app>/tests/golden/` | `ci.yml` / `lint-test` |
 | upgrade test | 🔜 | broken upgrades: database of the last release → current migrations → checks | `tests/upgrade/` | `ci.yml` / `upgrade` |
 | configuration check | ✅ | `.env.example` must load; every setting documented in `docs/<app>/configuration.md` and present in `.env.example` (commented lines count); no stale variables in either | `scripts/check_settings_docs.py`, `tests/scripts/` | `ci.yml` / `lint-test` |
 | docs links | ✅ | broken relative links and anchors (GitHub heading slugs) in all Markdown files | `scripts/check_links.py`, `tests/scripts/` | `ci.yml` / `lint-test` |
@@ -72,22 +72,21 @@ Principles:
 | Check | Status | Catches | Lives in | Workflow |
 |---|---|---|---|---|
 | mutation testing (mutmut) on core modules | 🔜 | tests that don't actually detect bugs | `pyproject.toml` (`[tool.mutmut]`) | `nightly.yml` |
-| live smoke tests (read-only): one ILIAS course, Telegram `getMe`, connector `/health` + one search | 🔜 | changes on the outside (KIT, PFERD, Telegram) | `tests/live/` (marker `live`, excluded by default) | `nightly.yml` |
+| live smoke tests (read-only): one ILIAS course, connector `/health` + one search | 🔜 | changes on the outside (KIT, PFERD) | `tests/live/` (marker `live`, excluded by default) | `nightly.yml` |
 | full security scan of `main` and published images | 🔜 | newly disclosed vulnerabilities | – | `nightly.yml` |
 
-Failures create a GitHub issue and a Telegram message.
+Failures create a GitHub issue.
 
 ### ④ After deployment
 
 | Check | Status | Lives in |
 |---|---|---|
-| container health checks (`/health`; heartbeats of worker and bot via `athena health`) | ✅ | `docker-compose.yml`, `src/athena/health.py` |
-| alerts when the worker hangs or crawls stop finishing; optional outside ping (`ATHENA_HEALTHCHECK_URL`) | ✅ | `src/athena/health.py`, `telegram_bot.py` |
+| container health checks (`/health`; worker heartbeat via `athena health`) | ✅ | `docker-compose.yml`, `src/athena/health.py` |
+| status page shows a hanging worker and failing backups; optional outside ping (`ATHENA_HEALTHCHECK_URL`) | ✅ | `src/athena/health.py`, `src/athena/status_page.py` |
 | deploy script: backup before the update, release tag, pinned image version, rollback by deploying the previous version | ✅ | `scripts/deploy.sh`, `tests/scripts/test_scripts_deploy.py` |
 | server configuration: release images only, localhost ports, restart policies, health checks, backups | ✅ | `docker-compose.prod.yml`, `tests/scripts/test_scripts_compose.py` |
 | post-deploy smoke tests, automatic rollback on failure | 🔜 | `scripts/deploy.sh` |
-| crawl failure alerts | ✅ | `src/athena/notify.py` |
-| daily database backups with rotation; alert when a backup fails or is overdue | ✅ | `backup/backup.sh`, `src/athena/health.py`, `tests/scripts/test_scripts_backup.py` |
+| daily database backups with rotation; status page warns when a backup fails or is overdue | ✅ | `backup/backup.sh`, `src/athena/health.py`, `tests/scripts/test_scripts_backup.py` |
 
 ## Maintenance
 
@@ -103,10 +102,10 @@ athena/  (repository)
 ├── tests/
 │   ├── unit/                    # unit, DB, property and golden tests
 │   │   ├── fixtures/            # recorded inputs (anonymised ILIAS pages, PDFs)
-│   │   └── golden/              # expected outputs (tool schemas, bot texts)
+│   │   └── golden/              # expected outputs (tool schemas)
 │   ├── e2e/                     # system level: docker compose up + real images + fakes
 │   ├── scripts/                 # tests of the CI/maintenance scripts
-│   │   └── fakes/               # fake Telegram API, fake ILIAS where needed
+│   │   └── fakes/               # fake ILIAS where needed
 │   ├── upgrade/                 # last release → current
 │   └── live/                    # against real services, nightly only
 └── scripts/                     # check scripts used by CI (docs, settings, links)

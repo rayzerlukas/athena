@@ -10,7 +10,7 @@ import pytest
 
 ROOT = Path(__file__).parents[2]
 PROD = ["-f", str(ROOT / "docker-compose.yml"), "-f", str(ROOT / "docker-compose.prod.yml")]
-ATHENA = ["athena-worker", "athena-mcp", "athena-status", "athena-bot"]
+ATHENA = ["athena-worker", "athena-mcp", "athena-status"]
 
 pytestmark = pytest.mark.skipif(shutil.which("docker") is None, reason="needs docker compose")
 

@@ -1,12 +1,12 @@
 """Heartbeats of the long-running processes and the checks built on them.
 
-The worker and the bot write a heartbeat (`heartbeats` table) every `HEARTBEAT_SECONDS`.
-- `athena health <component>` exits non-zero when the heartbeat is older than
-  `STALE_AFTER`; Compose uses it as the container health check. A worker whose event
-  loop hangs stops beating and turns unhealthy, even though its container still runs.
-- The bot checks every few minutes whether the worker still beats and whether a crawl
-  finished within two crawl intervals, and alerts on changes (`watch_problem`). It runs
-  in the bot process, so it still works when the worker hangs.
+The worker writes a heartbeat (`heartbeats` table) every `HEARTBEAT_SECONDS`, the backup
+script after each run.
+- `athena health worker` exits non-zero when the heartbeat is older than `STALE_AFTER`;
+  Compose uses it as the container health check. A worker whose event loop hangs stops
+  beating and turns unhealthy, even though its container still runs.
+- `problem` and `backup_problem` say what is wrong (worker down, no crawl for two
+  intervals, backups failing or missing) for the status page.
 """
 
 import asyncio
@@ -30,21 +30,10 @@ HEARTBEAT_SECONDS = 60
 STALE_AFTER = dt.timedelta(minutes=5)
 """A heartbeat older than this means the process hangs or is gone."""
 
-WORKER_DOWN = (
-    "⚠️ <b>athena</b>: Der Worker meldet sich seit {age} nicht mehr. "
-    "Es wird nicht gecrawlt. Container athena-worker prüfen."
-)
-NO_CRAWL = (
-    "⚠️ <b>athena</b>: Seit {age} kein Crawl abgeschlossen (Intervall {interval}). "
-    "Details in den Logs (athena-worker)."
-)
-HEALTH_RECOVERED = "✅ <b>athena</b>: Worker und Crawl laufen wieder."
-BACKUP_FAILED = (
-    "⚠️ <b>athena</b>: Datenbank-Backup fehlgeschlagen ({error}). "
-    "Details: docker compose logs athena-backup"
-)
-BACKUP_MISSING = "⚠️ <b>athena</b>: Letztes erfolgreiches Datenbank-Backup ist {age} alt."
-BACKUP_RECOVERED = "✅ <b>athena</b>: Datenbank-Backups laufen wieder."
+WORKER_DOWN = "Der Worker meldet sich seit {age} nicht mehr. Es wird nicht gecrawlt."
+NO_CRAWL = "Seit {age} kein Crawl abgeschlossen (Intervall {interval})."
+BACKUP_FAILED = "Datenbank-Backup fehlgeschlagen ({error})."
+BACKUP_MISSING = "Letztes erfolgreiches Datenbank-Backup ist {age} alt."
 
 BACKUP_MAX_AGE = dt.timedelta(hours=26)
 """Backups run daily; older than this means at least one was missed."""
@@ -104,7 +93,7 @@ def fmt_age(age: dt.timedelta) -> str:
 @dataclass(frozen=True)
 class Problem:
     kind: str
-    """`worker_down` or `no_crawl`; alerts compare kinds, since the text holds an age."""
+    """`worker_down`, `no_crawl`, `backup_failed` or `backup_missing`."""
     text: str
 
 
@@ -150,18 +139,6 @@ def backup_problem(now: dt.datetime, backup: Beat | None) -> Problem | None:
     if now - last > BACKUP_MAX_AGE:
         return Problem("backup_missing", BACKUP_MISSING.format(age=fmt_age(now - last)))
     return None
-
-
-def watch_alert(
-    previous: Problem | None, current: Problem | None, recovered: str = HEALTH_RECOVERED
-) -> str | None:
-    """Message for a change of a health problem; like `notify.crawl_alert`, only
-    changes are reported and the first check after start reports problems only."""
-    if (previous and previous.kind) == (current and current.kind):
-        return None
-    if current is not None:
-        return current.text
-    return recovered
 
 
 def parse_time(value: object) -> dt.datetime | None:

@@ -1,12 +1,12 @@
-"""End-to-end test stack: real images via docker compose, fake Telegram, fixture data.
+"""End-to-end test stack: real images via docker compose, fixture data.
 
 Run:  uv run pytest tests/e2e          (needs Docker; builds the images)
 Env:  E2E_NO_BUILD=1   use existing images (ATHENA_IMAGE, default athena:local)
       E2E_KEEP=1       leave the stack running after the tests (inspect, then
                        `docker compose -p athena-e2e down -v`)
 
-The stack runs as compose project `athena-e2e` on ports 18080 (connector), 18081
-(fake Telegram) and 18082 (status page), so it never touches a local athena stack.
+The stack runs as compose project `athena-e2e` on ports 18080 (connector) and 18082
+(status page), so it never touches a local athena stack.
 """
 
 import asyncio
@@ -18,7 +18,6 @@ from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-import httpx
 import pytest
 from pdfgen import make_pdf
 
@@ -32,10 +31,8 @@ COMPOSE = [
     str(ROOT / "tests/e2e/docker-compose.e2e.yml"),
 ]
 MCP_URL = "http://127.0.0.1:18080"
-TELEGRAM_URL = "http://127.0.0.1:18081"
 STATUS_URL = "http://127.0.0.1:18082"
 MCP_TOKEN = "e2e-token"
-OWNER_CHAT = 4242
 WEEKDAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
 TODAY = dt.date.today()
 
@@ -156,35 +153,3 @@ def indexed(stack) -> dict:
         if time.monotonic() > deadline:
             pytest.fail("worker did not index the fixture files in time")
         time.sleep(3)
-
-
-class FakeTelegram:
-    def __init__(self) -> None:
-        self.http = httpx.Client(base_url=TELEGRAM_URL, timeout=10)
-
-    def reset(self) -> None:
-        self.http.delete("/_test")
-
-    def send(self, text: str, chat_id: int = OWNER_CHAT) -> None:
-        self.http.post("/_test/updates", json={"chat_id": chat_id, "text": text})
-
-    def messages(self, chat_id: int | None = None) -> list[dict]:
-        found = self.http.get("/_test/messages").json()
-        return [m for m in found if chat_id is None or m["chat_id"] == chat_id]
-
-    def calls(self) -> list[str]:
-        return self.http.get("/_test/calls").json()
-
-    def wait_for_reply(self, after: int, timeout: float = 30) -> dict:
-        deadline = time.monotonic() + timeout
-        while time.monotonic() < deadline:
-            found = self.messages(OWNER_CHAT)
-            if len(found) > after:
-                return found[after]
-            time.sleep(0.5)
-        raise AssertionError(f"no bot reply within {timeout}s; messages: {self.messages()}")
-
-
-@pytest.fixture(scope="session")
-def telegram(stack) -> FakeTelegram:
-    return FakeTelegram()

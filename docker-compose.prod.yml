@@ -20,7 +20,3 @@ services:
     image: ghcr.io/rayzerlukas/athena:${ATHENA_VERSION:?set ATHENA_VERSION in .env (scripts/deploy.sh does)}
     build: !reset null
     pull_policy: missing
-  athena-bot:
-    image: ghcr.io/rayzerlukas/athena:${ATHENA_VERSION:?set ATHENA_VERSION in .env (scripts/deploy.sh does)}
-    build: !reset null
-    pull_policy: missing

@@ -48,7 +48,14 @@ and one frontend stack for both apps beats two. Choices:
 
 Set up with the first web app (athena, #42).
 
-### Telegram bot with polling and change-only alerts
+### No notifications; Claude is the interface
+athena has no Telegram bot and sends no messages (#64). The owner asks Claude what is
+open and about the material, through the connector; a web app on the Umbrel handles
+administration (#42). A bot was a second interface, a process and a secret for little
+gain. A failing crawl shows on the status page, and the connector will tell Claude about it
+(#76). Supersedes "Telegram bot with polling and change-only alerts".
+
+### Telegram bot with polling and change-only alerts (superseded)
 Long polling needs no public endpoint. The worker alerts only when the crawl status
 changes (failing / working again), so a persisting problem causes one message instead of
 one every cycle. The daily `/offen` message is sent even when nothing is open, as a

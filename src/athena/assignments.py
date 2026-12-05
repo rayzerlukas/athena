@@ -1,7 +1,7 @@
-"""Open exercise sheets, expected sheets, submissions and semester overview.
+"""Open exercise sheets, expected sheets and submissions.
 
-Used by the Telegram bot. All times are timezone-aware; "now" is passed in so the
-functions are easy to test.
+Used by the connector and the status page. All times are timezone-aware; "now" is
+passed in so the functions are easy to test.
 """
 
 import datetime as dt
@@ -61,7 +61,7 @@ class OpenSheet:
     semester: str = ""
     overdue: bool = False
     more: int = 0
-    """In `/offen`: how many further open sheets this module has."""
+    """How many further open sheets this module has."""
     due_source: str | None = None
     """`ilias`, `text` or `rhythm` (estimated from the semester file)."""
 
@@ -181,7 +181,7 @@ async def open_overview(
     deadline_days: int = 14,
     max_age_days: int = 14,
 ) -> Overview:
-    """What `/offen` shows.
+    """The overview of the status page.
 
     - per module the next open sheet (see `open_sheets` / `next_per_module`),
     - per module the next expected sheet from the rhythm, if it is released within
@@ -263,7 +263,7 @@ async def submit_sheet(
     points: Decimal | None = None,
     max_points: Decimal | None = None,
 ) -> tuple[Module, Item]:
-    """Mark a sheet as submitted (creating the item if athena hasn't seen it yet)."""
+    """Mark a sheet as submitted by hand (creating the item if athena hasn't seen it yet)."""
     module = await _module(session, semester_id, module_key)
     item = await session.scalar(
         select(Item).where(
@@ -278,7 +278,7 @@ async def submit_sheet(
             kind=ItemKind.EXERCISE_SHEET,
             number=number,
             title=f"{module.name} sheet {number}",
-            source=Source.BOT,
+            source=Source.MANUAL,
         )
         session.add(item)
     item.submitted = True
@@ -289,7 +289,7 @@ async def submit_sheet(
     await session.flush()
     session.add(
         Event(
-            source=Source.BOT,
+            source=Source.MANUAL,
             action="sheet_submitted",
             entity="item",
             entity_id=str(item.id),
@@ -303,56 +303,3 @@ async def submit_sheet(
     )
     await session.commit()
     return module, item
-
-
-@dataclass(frozen=True)
-class ModuleStatus:
-    module: str
-    name: str
-    ects: Decimal | None
-    released: int
-    submitted: int
-    points: Decimal | None
-    max_points: Decimal | None
-    min_points_percent: float | None
-
-    @property
-    def percent(self) -> float | None:
-        if self.points is None or not self.max_points:
-            return None
-        return float(self.points / self.max_points * 100)
-
-
-async def semester_status(session: AsyncSession, semester_id: str) -> list[ModuleStatus]:
-    """Per module: known sheets, submitted sheets, points so far, admission threshold."""
-    modules = (
-        await session.scalars(
-            select(Module).where(Module.semester_id == semester_id).order_by(Module.key)
-        )
-    ).all()
-    result = []
-    for m in modules:
-        sheets = (
-            await session.scalars(
-                select(Item).where(
-                    Item.module_id == m.id,
-                    Item.kind == ItemKind.EXERCISE_SHEET,
-                    Item.cancelled.is_(False),
-                )
-            )
-        ).all()
-        scored = [(s.points, s.max_points) for s in sheets if s.points is not None and s.max_points]
-        admission = (m.config or {}).get("admission") or {}
-        result.append(
-            ModuleStatus(
-                module=m.key,
-                name=m.name,
-                ects=m.ects,
-                released=len(sheets),
-                submitted=sum(1 for s in sheets if s.submitted),
-                points=sum((p for p, _ in scored), Decimal(0)) if scored else None,
-                max_points=sum((m for _, m in scored), Decimal(0)) if scored else None,
-                min_points_percent=admission.get("min_points_percent"),
-            )
-        )
-    return result

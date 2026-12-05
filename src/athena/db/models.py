@@ -2,7 +2,7 @@
 
 Static data (semesters, modules, planned sessions) is synced from the
 semester YAML files. Dynamic state (attended, submitted, points, ...) is
-written by the crawler, the Telegram bot or by hand and is never overwritten
+written by the crawler or by hand and is never overwritten
 by a re-sync.
 """
 

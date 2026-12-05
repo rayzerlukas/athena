@@ -36,10 +36,11 @@ mkdir -p data backups && sudo chown 1000:1000 data
 In `.env`:
 - set `COMPOSE_FILE=docker-compose.yml:docker-compose.prod.yml` (uncomment the line), so
   every `docker compose` command uses the release images;
-- fill in the secrets: `ATHENA_ILIAS_*` and `ATHENA_MCP_TOKEN` (mandatory: `athena-web` does
-  not start without it; generate it with
-  `python -c "import secrets; print(secrets.token_urlsafe(32))"`)
-  ([configuration.md](configuration.md));
+- fill in the secrets: `ATHENA_ILIAS_*` and `ATHENA_MCP_TOKEN` (generate it with
+  `python -c "import secrets; print(secrets.token_urlsafe(32))"`; without it `/mcp`
+  refuses every request) ([configuration.md](configuration.md)). To enter them in the web
+  app instead, set `ATHENA_ENV_FILE` to a file in a directory writable by uid 1000 and
+  leave them out of `.env` ([configuration.md](configuration.md#live-settings));
 - leave `ATHENA_DATABASE_URL` and `ATHENA_DATA_DIR` as they are:
   Compose sets them for the containers and its values win over `.env`;
 - `ATHENA_LOG_JSON=true`.
@@ -72,7 +73,8 @@ The next crawl (at the latest after `ATHENA_CRAWL_INTERVAL_MINUTES`, or right aw
 3. Tailscale: set up the two entry points as in [Tailscale](#tailscale), then open the
    web app at `https://<machine>.<tailnet>.ts.net:8443` on a device in your tailnet.
    No red banner at the top; check "Letzter Crawl" and "Prozesse" (worker and backup)
-   ([web-app.md](web-app.md#dashboard)).
+   ([web-app.md](web-app.md#dashboard)). If it shows the setup checklist, follow it
+   (ILIAS login with "Login testen", modules, connector token).
 4. Connector: check `curl -i https://<machine>.<tailnet>.ts.net/mcp` (from anywhere:
    `401`) and `curl -i https://<machine>.<tailnet>.ts.net/` (`404`, the web app is not
    public), then add it in Claude ([connector.md](connector.md#adding-it-to-claude)).

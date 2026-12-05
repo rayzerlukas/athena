@@ -44,10 +44,18 @@ LIVE_KEYS = {PREFIX + field.upper(): field for field in LIVE_FIELDS}
 """Environment variable name -> settings field, for the keys the web app may write."""
 TOKEN_KEY = "ATHENA_MCP_TOKEN"
 MIN_TOKEN_LENGTH = 32
-"""`secrets.token_urlsafe(32)` gives 43 characters."""
+"""`secrets.token_urlsafe(32)` gives 43 characters. A shorter token (e.g. set by hand)
+counts as no token: `/mcp` refuses every request (`usable_token`)."""
 LOGGED_VALUES = {"ATHENA_CRAWL_INTERVAL_MINUTES", "ATHENA_CRAWL_VIDEOS"}
 """Keys whose new value goes into the `config_changed` event; of all others (secrets,
 the KIT account) only the name is logged."""
+
+
+def usable_token(value: str | None) -> str | None:
+    """`value` without surrounding whitespace if it is a usable connector token (at least
+    `MIN_TOKEN_LENGTH` characters), else None: no token, or one too short to trust."""
+    token = (value or "").strip()
+    return token if len(token) >= MIN_TOKEN_LENGTH else None
 
 
 class ConfigError(ValueError):
@@ -103,8 +111,8 @@ async def save(
         raise ConfigError(f"set in the Compose environment, can't be changed here: {fixed}")
     for key, value in changes.items():
         if key == TOKEN_KEY and len(value or "") < MIN_TOKEN_LENGTH:
-            # removing or emptying it would lock Claude out (and `athena web` would not
-            # start again); a short one is easy to guess
+            # removing or emptying it would lock Claude out (`/mcp` refuses every
+            # request without a token); a short one is easy to guess
             raise ConfigError(
                 f"{TOKEN_KEY}: needs a new token of at least {MIN_TOKEN_LENGTH} characters"
             )

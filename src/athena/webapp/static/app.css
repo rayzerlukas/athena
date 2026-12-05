@@ -134,6 +134,30 @@ button.danger:hover { filter: brightness(0.92); background: var(--warn); }
 .button.danger-outline:hover { background: var(--warn-bg); }
 .actions { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-top: 12px; }
 
+/* setup checklist (first start) */
+ol.steps { list-style: none; padding: 0; margin: 10px 0 0; display: grid; gap: 10px; }
+ol.steps li { display: flex; gap: 12px; align-items: flex-start; margin: 0; }
+.step-mark {
+  flex: none; width: 26px; height: 26px; border-radius: 50%; display: inline-grid;
+  place-items: center; font-weight: 700; font-size: 14px;
+  border: 2px solid var(--accent); color: var(--accent);
+}
+ol.steps li.done .step-mark { background: var(--ok); border-color: var(--ok); color: var(--card); }
+ol.steps li.done a { color: var(--fg); }
+section.setup { border-left: 5px solid var(--accent); }
+
+/* secrets and the connector token */
+.state { font-weight: 400; font-size: 13px; margin-left: 6px; }
+.token-once { border-color: var(--accent); background: var(--ok-bg); }
+code.token {
+  display: block; padding: 9px 11px; margin: 4px 0; background: var(--bg);
+  border: 1px solid var(--line); border-radius: 8px; word-break: break-all;
+  user-select: all; -webkit-user-select: all;
+}
+code.url { overflow-wrap: anywhere; }
+ol { padding-left: 22px; margin: 0 0 8px; }
+ol > li { margin: 4px 0; }
+
 /* crawl job */
 .job { border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; margin-bottom: 10px; }
 .job p { margin: 0; }
@@ -149,8 +173,7 @@ button.danger:hover { filter: brightness(0.92); background: var(--warn); }
 
 @media (max-width: 520px) {
   .bar { padding: 8px 12px 6px; }
-  nav { width: 100%; flex-wrap: nowrap; overflow-x: auto; margin: 0 -6px; }
-  nav { gap: 2px; }
+  nav { width: 100%; margin: 0 -6px; gap: 2px; }
   nav a { padding: 6px 7px; white-space: nowrap; font-size: 15px; }
   main { padding: 10px 12px 24px; }
   section { padding: 12px; }

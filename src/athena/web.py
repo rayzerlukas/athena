@@ -12,6 +12,10 @@ The token check sits in front of every path starting with `/mcp` (exactly the pa
 such a whitelist opens) and nowhere else; no route of the web app is under `/mcp`. The
 web app has no authentication of its own, so it must never be reachable from the
 internet (docs/athena/deployment.md); its forms are protected against CSRF.
+
+The process starts without a token (first start: the web app generates one, #89). Until
+one of at least `live_config.MIN_TOKEN_LENGTH` characters is set, `/mcp*` answers every
+request with 401, so `/mcp` is never unauthenticated.
 """
 
 from pathlib import Path
@@ -22,13 +26,24 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 
 from athena.connector.app import MCP_PATH, BearerAuth, TokenProvider, create_mcp_app
 from athena.connector.server import DEFAULT_TZ
+from athena.live_config import MIN_TOKEN_LENGTH, usable_token
 from athena.webapp import create_site
 
-TOKEN_REQUIRED = (
-    "ATHENA_MCP_TOKEN is required: athena web does not start without it, also on localhost, "
-    "because a proxy on the same machine (Tailscale Funnel, Umbrel app_proxy) would make /mcp "
-    'public. Generate one with: python -c "import secrets; print(secrets.token_urlsafe(32))"'
+NO_TOKEN = (
+    "no connector token (ATHENA_MCP_TOKEN) is set: /mcp refuses every request until one is "
+    "generated in the web app (page Connector) or set in the configuration"
 )
+TOKEN_TOO_SHORT = (
+    f"the connector token (ATHENA_MCP_TOKEN) is shorter than {MIN_TOKEN_LENGTH} characters: "
+    "/mcp refuses every request until a new one is generated in the web app (page Connector)"
+)
+
+
+def token_warning(token: str | None) -> str | None:
+    """What `athena web` warns about at start: no token, or one too short to be used."""
+    if usable_token(token):
+        return None
+    return TOKEN_TOO_SHORT if (token or "").strip() else NO_TOKEN
 
 
 def is_connector_path(path: str) -> bool:
@@ -65,20 +80,22 @@ class WebApp:
 def create_web_app(
     sessions: async_sessionmaker[AsyncSession],
     data_dir: Path,
-    token: str | TokenProvider | None,
+    token: str | TokenProvider | None = None,
     max_pages: int = 20,
     open_sheet_max_age_days: int = 14,
     tz: ZoneInfo = DEFAULT_TZ,
     crawl_interval_minutes: int = 180,
 ) -> WebApp:
-    """Build the ASGI app. The token is always required, whatever the listen address:
-    a proxy on the same machine (Tailscale Funnel, app_proxy) connects from localhost.
+    """Build the ASGI app. Every `/mcp*` request needs the token, whatever the listen
+    address: a proxy on the same machine (Tailscale Funnel, app_proxy) connects from
+    localhost.
 
     `token` may be a function returning the current token (`live_config.current_token`):
     it is asked on every `/mcp` request, so a rotated token applies without a restart.
+    Without a token (None, empty, or a function returning neither) every `/mcp*` request
+    is refused until one is set.
     """
-    if not token or (callable(token) and not token()):
-        raise ValueError(TOKEN_REQUIRED)
+    provider: TokenProvider = token if callable(token) else (lambda: token or None)
     connector = BearerAuth(
         create_mcp_app(
             sessions,
@@ -87,7 +104,7 @@ def create_web_app(
             tz=tz,
             crawl_interval_minutes=crawl_interval_minutes,
         ),
-        token,
+        provider,
     )
     site = create_site(
         sessions,

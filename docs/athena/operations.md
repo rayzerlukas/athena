@@ -6,7 +6,7 @@ athena runs the same way on a laptop and on the server: two processes from one i
 ## Option A: Docker Compose (recommended)
 
 ```bash
-cp .env.example .env      # fill in ATHENA_ILIAS_* and ATHENA_MCP_TOKEN (mandatory)
+cp .env.example .env      # fill in ATHENA_ILIAS_* and ATHENA_MCP_TOKEN (else /mcp refuses all)
 mkdir -p data             # downloads; must be writable by uid 1000 (the container user)
 docker compose up -d --build
 docker compose exec athena-worker athena modules add os 123456 --name Betriebssysteme
@@ -53,9 +53,9 @@ uv run python -m athena web                      # in a second terminal: web app
 2. Set `ATHENA_ILIAS_USERNAME`, `ATHENA_ILIAS_PASSWORD`, `ATHENA_ILIAS_TOTP_SECRET`.
 3. Test one course: `uv run python -m athena crawl --module <key>`.
 4. Check the result: `uv run python -m athena search "<a word from the slides>"`.
-5. Set `ATHENA_MCP_TOKEN` (mandatory, `athena web` does not start without it), start
-   `athena web` and try the connector with Claude Code
-   ([connector.md](connector.md)).
+5. Set `ATHENA_MCP_TOKEN` (without it `/mcp` refuses every request; the web app's page
+   "Connector" can generate it when `ATHENA_ENV_FILE` is set), start `athena web` and try
+   the connector with Claude Code ([connector.md](connector.md)).
 6. Open the web app at <http://127.0.0.1:8080> and check the last crawl
    ([web-app.md](web-app.md)).
 
@@ -148,8 +148,8 @@ How the worker runs them:
 - while the database is unreachable, the worker logs that once (not on every poll) and
   again when it is back.
 
-The web app queues a `crawl` job with "Jetzt crawlen" ([web-app.md](web-app.md#dashboard));
-by hand:
+The web app queues a `crawl` job with "Jetzt crawlen" ([web-app.md](web-app.md#dashboard))
+and a `test_login` job with "Login testen" ([web-app.md](web-app.md#ilias-login)); by hand:
 `docker compose exec athena-backup psql -c "INSERT INTO jobs (kind, state) VALUES ('crawl', 'queued')"`.
 
 ## Health checks
@@ -221,6 +221,6 @@ PFERD prints its own progress and a summary of added/changed files.
 | `saved pages of an unknown crawler, ignored` | `.pferd-pages/<crawler>/` holds pages of a crawler that belongs to no module (a removed module, or crawler names from before #72 such as `ws25-os`): delete that folder. After the upgrade to #72, delete the whole `<data_dir>/.pferd-pages/`; the next crawl saves the pages again |
 | `no text found (scanned document?)` | PDF contains images only; not searchable until OCR exists |
 | Connector returns 401 | Missing/wrong `Authorization: Bearer` header in the client |
-| `athena web` refuses to start (`ATHENA_MCP_TOKEN is required`) | set `ATHENA_MCP_TOKEN`; it is mandatory, also on localhost |
+| `no connector token (ATHENA_MCP_TOKEN) is set` or `… is shorter than 32 characters` at the start of `athena web`, connector always 401 | generate a token in the web app (page "Connector") or set `ATHENA_MCP_TOKEN` to at least 32 characters; until then `/mcp` refuses every request |
 | Permission denied writing `/data/files` | Host directory not writable by uid 1000: `sudo chown 1000:1000 data` |
 | Open sheets have no deadlines | Deadlines come only from ILIAS ([sheet deadlines](ilias-crawler.md#sheet-deadlines)): the exercise assignment has none, or its title names no sheet number (warning `ILIAS assignment without a sheet number`); `.pferd-pages/` shows what ILIAS delivered |

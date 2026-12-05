@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}Token erneuern · athena{% endblock %}
+{% block content %}
+<h1>Token erneuern?</h1>
+<section>
+  <p>athena erzeugt einen neuen Token und zeigt ihn einmal an. Der bisherige Token (endet auf <code>…{{ token_tail }}</code>) ist <b>sofort ungültig</b>: Claude erreicht athena erst wieder, wenn du den neuen Token in den Connector-Einstellungen von Claude einträgst.</p>
+  <div class="actions">
+    <form method="post" action="/connector/token">
+      <input type="hidden" name="{{ csrf_field }}" value="{{ csrf_token }}">
+      <input type="hidden" name="confirm" value="{{ confirm }}">
+      <button type="submit" class="danger">Neuen Token erzeugen</button>
+    </form>
+    <a class="button secondary" href="/connector">Abbrechen</a>
+  </div>
+</section>
+{% endblock %}

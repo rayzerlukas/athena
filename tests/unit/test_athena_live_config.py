@@ -159,7 +159,8 @@ def test_token_from_dot_env_without_env_file(env, monkeypatch):
 
 
 async def test_bearer_auth_follows_a_rotated_token():
-    current = {"token": "old"}
+    old, new = "o" * 32, "n" * 32
+    current = {"token": old}
     seen: list[str] = []
 
     async def app(scope, receive, send):
@@ -182,20 +183,14 @@ async def test_bearer_auth_follows_a_rotated_token():
         await auth({"type": "http", "path": "/mcp", "headers": headers}, receive, send)
         return sent[0]["status"]
 
-    assert await status("old") == 200
-    current["token"] = "new"
-    assert (await status("old"), await status("new")) == (401, 200)
+    assert await status(old) == 200
+    current["token"] = new
+    assert (await status(old), await status(new)) == (401, 200)
     current["token"] = None  # no token configured any more: everything is refused
-    assert await status("new") == 401
+    assert await status(new) == 401
+    current["token"] = new[:31]  # shorter than MIN_TOKEN_LENGTH: counts as none
+    assert await status(new[:31]) == 401
     assert seen == ["/mcp", "/mcp"]
-
-
-def test_web_app_needs_a_token_now(sessions, tmp_path):
-    from athena.web import create_web_app
-
-    with pytest.raises(ValueError, match="ATHENA_MCP_TOKEN is required"):
-        create_web_app(sessions, tmp_path, token=lambda: None)
-    assert create_web_app(sessions, tmp_path, token=lambda: "tok") is not None
 
 
 async def test_save_refuses_a_missing_or_short_token(env, session):

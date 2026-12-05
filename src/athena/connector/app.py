@@ -17,12 +17,13 @@ from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from athena.connector.server import DEFAULT_TZ, build_server
+from athena.live_config import usable_token
 
 MCP_PATH = "/mcp"
 
 TokenProvider = Callable[[], str | None]
-"""Returns the expected token now (e.g. `live_config.current_token`); None or empty
-rejects every request."""
+"""Returns the expected token now (e.g. `live_config.current_token`); None, empty or
+shorter than `live_config.MIN_TOKEN_LENGTH` rejects every request."""
 
 
 class BearerAuth:
@@ -41,8 +42,9 @@ class BearerAuth:
 
     def authorized(self, header: bytes) -> bool:
         """`Bearer <token>`; the scheme is case-insensitive (RFC 7235)."""
-        expected = self.token()
-        if not expected:
+        # no token (first start) or one shorter than MIN_TOKEN_LENGTH: nothing gets in
+        expected = usable_token(self.token())
+        if expected is None:
             return False
         scheme, _, given = header.strip().partition(b" ")
         if scheme.lower() != b"bearer":

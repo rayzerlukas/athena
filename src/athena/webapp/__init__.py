@@ -1,16 +1,21 @@
-"""The admin web app at `/` (#42, #88), served by `athena web` next to the connector.
+"""The admin web app at `/` (#42, #88, #89), served by `athena web` next to the connector.
 
 Server-rendered (Starlette + Jinja2 templates in `templates/`, plain CSS and one small
 script in `static/`, no build step). German texts.
 
 | Path | Page |
 |---|---|
-| `GET /` | dashboard: problems, last crawl, "Jetzt crawlen", open sheets, documents |
+| `GET /` | dashboard: setup checklist, problems, last crawl, "Jetzt crawlen", sheets, … |
 | `POST /crawl` | queue a `crawl` job (`athena.jobs`) |
 | `GET /jobs/<id>` | the job box alone, polled by the dashboard while a job runs |
 | `GET /modules`, `POST /modules` | list and add modules |
 | `GET/POST /modules/<key>/delete` | confirmation, then delete |
 | `GET /sheets`, `POST /sheets/<id>` | sheets; mark as submitted or not |
+| `GET /ilias`, `POST /ilias` | ILIAS login: username, password, TOTP secret (`live_config.save`) |
+| `POST /ilias/test` | queue a `test_login` job; the page polls it like the dashboard |
+| `GET /connector` | connector token state, URL, how to add it in Claude |
+| `GET /connector/rotate` | confirmation before replacing the token |
+| `POST /connector/token` | generate (or, confirmed, rotate) the token; shown once, in this answer |
 | `GET /settings`, `POST /settings` | crawl interval and videos (`live_config.save`) |
 | `GET /files/<id>` | a document from the index (PDF inline) |
 | `GET /health` | `{"status": "ok"}` |
@@ -34,7 +39,7 @@ from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
 from athena.config import Settings
-from athena.webapp import dashboard, modules, settings, sheets
+from athena.webapp import connector, dashboard, ilias, modules, settings, sheets
 from athena.webapp.csrf import Csrf
 from athena.webapp.site import STATIC, Forbidden, Site
 
@@ -95,6 +100,12 @@ def create_site(
             route("/modules/{key}/delete", modules.delete, ["POST"]),
             route("/sheets", sheets.sheets_page),
             route("/sheets/{item_id:int}", sheets.mark, ["POST"]),
+            route("/ilias", ilias.ilias_page),
+            route("/ilias", ilias.save, ["POST"]),
+            route("/ilias/test", ilias.request_login_test, ["POST"]),
+            route("/connector", connector.connector_page),
+            route("/connector/rotate", connector.confirm_rotate),
+            route("/connector/token", connector.generate, ["POST"]),
             route("/settings", settings.settings_page),
             route("/settings", settings.save, ["POST"]),
             Route("/health", _health),

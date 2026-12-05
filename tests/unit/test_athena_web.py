@@ -12,10 +12,10 @@ from athena.config import Settings
 from athena.connector.app import BearerAuth
 from athena.extract import extract_pending
 from athena.indexer import index_files
-from athena.web import create_web_app, is_connector_path
+from athena.web import NO_TOKEN, TOKEN_TOO_SHORT, create_web_app, is_connector_path
 
 TZ = ZoneInfo("Europe/Berlin")
-TOKEN = "test-token-123"
+TOKEN = "test-token-0123456789abcdefghijklmn"
 ACCEPT = {"Accept": "application/json, text/event-stream"}
 AUTH = {**ACCEPT, "Authorization": f"Bearer {TOKEN}"}
 
@@ -101,11 +101,57 @@ async def test_tools_answer_through_the_web_app(sessions, tmp_path, pdf, add_mod
         assert hits["result"]["structuredContent"]["result"][0]["path"] == "os/VL01.pdf"
 
 
-def test_token_always_required(sessions, tmp_path):
-    """Review of #86: Funnel proxies from localhost, so a local bind is no protection."""
-    for token in (None, ""):
-        with pytest.raises(ValueError, match="ATHENA_MCP_TOKEN is required"):
-            web_app(sessions, tmp_path, token=token)
+NO_TOKEN_HEADERS = [
+    {},
+    {"Authorization": ""},
+    {"Authorization": "Bearer"},
+    {"Authorization": "Bearer "},
+    {"Authorization": "Bearer None"},
+    {"Authorization": "bearer  "},
+    {"Authorization": f"Bearer {TOKEN}"},
+]
+
+
+@pytest.mark.parametrize(
+    "token",
+    [None, "", "   ", "x" * 31, lambda: None, lambda: "", lambda: "  ", lambda: "y" * 31],
+    ids=[
+        "none",
+        "empty",
+        "blank",
+        "short",
+        "provider-none",
+        "provider-empty",
+        "provider-blank",
+        "provider-short",
+    ],
+)
+async def test_without_a_token_every_mcp_request_is_refused(sessions, tmp_path, token):
+    """First start (#89): the web process runs without a token (or with one shorter than
+    MIN_TOKEN_LENGTH, set by hand), but `/mcp*` stays closed: no header, an empty bearer
+    or any token gets 401, also the short token itself."""
+    async with serving(web_app(sessions, tmp_path, token=token)) as http:
+        assert (await http.get("/")).status_code == 200
+        assert (await http.get("/health")).status_code == 200
+        for path in ("/mcp", "/mcp/", "/mcp/x", "/mcpx"):
+            same = [{"Authorization": f"Bearer {token}"}] if isinstance(token, str) else []
+            for headers in [*NO_TOKEN_HEADERS, *same]:
+                response = await http.post(path, json=INITIALIZE, headers={**ACCEPT, **headers})
+                assert response.status_code == 401, (path, headers)
+            assert (await http.get(path)).status_code == 401, path
+
+
+async def test_token_set_later_applies_without_restart(sessions, tmp_path):
+    current: dict[str, str | None] = {"token": None}
+    app = create_web_app(sessions, tmp_path, token=lambda: current["token"], tz=TZ)
+    async with serving(app) as http:
+        assert (await http.post("/mcp", json=INITIALIZE, headers=AUTH)).status_code == 401
+        current["token"] = TOKEN
+        assert (await http.post("/mcp", json=INITIALIZE, headers=AUTH)).status_code == 200
+        assert (await http.post("/mcp", json=INITIALIZE, headers=ACCEPT)).status_code == 401
+
+
+def test_bearer_auth_needs_a_token_or_a_provider(sessions, tmp_path):
     with pytest.raises(ValueError):
         BearerAuth(web_app(sessions, tmp_path), "")
 
@@ -129,19 +175,46 @@ def test_connector_paths():
     assert not any(map(is_connector_path, ["/", "/health", "/files/1", "/x/mcp"]))
 
 
-def test_web_command_refuses_to_start_without_token(monkeypatch, tmp_path, capsys):
+class Recorder:
+    def __init__(self) -> None:
+        self.warnings: list[str] = []
+
+    def warning(self, event: str, **_: object) -> None:
+        self.warnings.append(event)
+
+    def info(self, *_: object, **__: object) -> None:
+        pass
+
+
+def test_web_command_starts_without_token(monkeypatch, tmp_path):
+    """#89 replaces the start error of #71: `athena web` serves without a token (the web
+    app generates one) and warns; `/mcp` refuses every request meanwhile (tests above)."""
     import uvicorn
 
     from athena import app
 
-    monkeypatch.delenv("ATHENA_MCP_TOKEN", raising=False)
-    monkeypatch.setattr(uvicorn, "run", lambda *a, **kw: pytest.fail("must not serve"))
+    for name in ("ATHENA_MCP_TOKEN", "ATHENA_ENV_FILE"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.chdir(tmp_path)  # no .env
+    served = {}
+    monkeypatch.setattr(uvicorn, "run", lambda asgi, **kw: served.update(app=asgi, **kw))
+    recorder = Recorder()
+    monkeypatch.setattr(app, "log", recorder)
     local = Settings(_env_file=None, data_dir=tmp_path)  # pyright: ignore[reportCallIssue]
-    assert local.web_host == "127.0.0.1" and local.mcp_token is None
-    with pytest.raises(SystemExit) as exit_info:
-        app._serve_web(local)  # also on localhost
-    assert exit_info.value.code == 1
-    assert "ATHENA_MCP_TOKEN is required" in capsys.readouterr().err
+    assert local.mcp_token is None
+    app._serve_web(local)
+    assert type(served["app"]).__name__ == "WebApp"
+    assert recorder.warnings == [NO_TOKEN] and "/mcp refuses every request" in NO_TOKEN
+
+    monkeypatch.setenv("ATHENA_MCP_TOKEN", "too-short")
+    recorder.warnings.clear()
+    app._serve_web(local)
+    assert recorder.warnings == [TOKEN_TOO_SHORT] and "shorter than 32" in TOKEN_TOO_SHORT
+
+    monkeypatch.setenv("ATHENA_MCP_TOKEN", TOKEN)
+    recorder.warnings.clear()
+    app._serve_web(local)
+    assert recorder.warnings == []
 
 
 def test_default_bind_address_is_local(monkeypatch):

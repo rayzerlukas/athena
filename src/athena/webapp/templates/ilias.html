@@ -1,0 +1,74 @@
+{% extends "base.html" %}
+{% block title %}ILIAS-Login · athena{% endblock %}
+{% block content %}
+<h1>ILIAS-Login</h1>
+{% if error %}<p class="message warn" role="alert">{{ error }}</p>{% endif %}
+<section aria-labelledby="h-login">
+  <h2 id="h-login">Zugangsdaten</h2>
+  {% if not env_file %}
+  <p class="warn">Es ist keine Einstellungsdatei eingerichtet (<code>ATHENA_ENV_FILE</code>), daher lässt sich hier nichts speichern.</p>
+  {% endif %}
+  <p class="muted">athena meldet sich mit deinem KIT-Konto bei ILIAS an. Gespeicherte Passwörter und Secrets zeigt diese Seite nie wieder an; ein leeres Feld behält den bisherigen Wert.</p>
+  <form method="post" action="/ilias" class="stack" novalidate autocomplete="off">
+    <input type="hidden" name="{{ csrf_field }}" value="{{ csrf_token }}">
+    <label for="username">Benutzername</label>
+    <input id="username" name="username" value="{{ form.username }}" maxlength="64" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="z. B. uxxxx" aria-describedby="username-help{% if form.errors.get("username") %} username-error{% endif %}"{% if form.errors.get("username") %} aria-invalid="true"{% endif %}{% if username_fixed %} disabled{% endif %}>
+    <p id="username-help" class="help">Dein KIT-Benutzerkonto (u-Kürzel).</p>
+    {% if form.errors.get("username") %}<p id="username-error" class="error">{{ form.errors.get("username") }}</p>{% endif %}
+
+    <label for="password">Passwort <span class="state {{ 'ok' if password_set else 'muted' }}">{{ 'gesetzt' if password_set else 'nicht gesetzt' }}</span></label>
+    <input id="password" name="password" type="password" autocomplete="new-password" maxlength="256" placeholder="{{ 'unverändert lassen' if password_set else '' }}"{% if form.errors.get("password") %} aria-invalid="true" aria-describedby="password-error"{% endif %}{% if password_fixed %} disabled{% endif %}>
+    {% if form.errors.get("password") %}<p id="password-error" class="error">{{ form.errors.get("password") }}</p>{% endif %}
+
+    <label for="totp">TOTP-Secret <span class="state {{ 'ok' if totp_set else 'muted' }}">{{ 'gesetzt' if totp_set else 'nicht gesetzt' }}</span></label>
+    <input id="totp" name="totp" type="password" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="256" placeholder="{{ 'unverändert lassen' if totp_set else 'z. B. JBSW Y3DP EHPK 3PXP …' }}" aria-describedby="totp-help{% if form.errors.get("totp") %} totp-error{% endif %}"{% if form.errors.get("totp") %} aria-invalid="true"{% endif %}{% if totp_fixed %} disabled{% endif %}>
+    <p id="totp-help" class="help">Der Base32-Schlüssel des Tokens (A–Z, 2–7, mindestens {{ min_totp }} Zeichen), nicht der 6-stellige Code. Leerzeichen und Kleinbuchstaben sind egal.</p>
+    {% if form.errors.get("totp") %}<p id="totp-error" class="error">{{ form.errors.get("totp") }}</p>{% endif %}
+    {% if totp_set and not totp_fixed %}
+    <label class="check"><input type="checkbox" name="clear_totp"> TOTP-Secret entfernen</label>
+    {% endif %}
+
+    <div><button type="submit"{% if not env_file or all_fixed %} disabled{% endif %}>Speichern</button></div>
+  </form>
+  <p class="muted small">Der Worker liest die Zugangsdaten vor jedem Crawl neu; ein Neustart ist nicht nötig.</p>
+</section>
+
+<section aria-labelledby="h-test">
+  <div class="section-head">
+    <h2 id="h-test">Login testen</h2>
+    <form method="post" action="/ilias/test">
+      <input type="hidden" name="{{ csrf_field }}" value="{{ csrf_token }}">
+      <button type="submit"{% if not configured or (job and job.active) %} disabled{% endif %}>Login testen</button>
+    </form>
+  </div>
+  {% if job %}{% include "_job.html" %}{% endif %}
+  {% if configured %}
+  <p class="muted">Der Worker meldet sich einmal bei ILIAS an, ohne etwas herunterzuladen, und zeigt das Ergebnis hier.</p>
+  {% else %}
+  <p class="muted">Erst Benutzername und Passwort speichern, dann lässt sich der Login testen.</p>
+  {% endif %}
+</section>
+
+<section aria-labelledby="h-token">
+  <h2 id="h-token">Eigener TOTP-Token für athena</h2>
+  <p>Am besten bekommt athena einen eigenen Token statt des Tokens auf deinem Handy:</p>
+  <ol>
+    <li>Im KIT-Benutzerkonto (Self-Service) bei der Zwei-Faktor-Authentifizierung einen <b>neuen TOTP-Token</b> hinzufügen, z. B. mit dem Namen „athena“.</li>
+    <li>Unter dem QR-Code steht das Secret als Text. Dieses <b>Secret kopieren</b>, oben eintragen und speichern.</li>
+    <li>Mit <b>Login testen</b> prüfen, ob die Anmeldung mit dem neuen Token klappt.</li>
+  </ol>
+  <p class="muted small">Der Token ist unabhängig von dem auf deinem Handy: Du kannst ihn jederzeit einzeln widerrufen, ohne dein Handy neu einzurichten. Bewahre das Secret zusätzlich im Passwortmanager auf.</p>
+</section>
+
+{% if fixed %}
+<section aria-labelledby="h-fixed">
+  <h2 id="h-fixed">In Compose festgelegt</h2>
+  <p class="muted">Diese Werte stehen im <code>environment:</code> der Compose-Datei. Sie haben Vorrang vor der Einstellungsdatei und lassen sich deshalb nur dort ändern (danach die Container neu starten).</p>
+  <ul class="rows">
+    {% for f in fixed %}
+    <li><span>{{ f.label }} <code class="small">{{ f.key }}</code></span><span class="muted">{{ f.value }}</span></li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+{% endblock %}

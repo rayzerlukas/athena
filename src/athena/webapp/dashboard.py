@@ -15,7 +15,9 @@ from starlette.responses import FileResponse, Response
 
 from athena import jobs
 from athena.assignments import OpenSheet, open_sheets
-from athena.db.models import DocumentPage, Event, File, Job, JobKind, JobState
+from athena.common.logging import get_logger
+from athena.config import Settings
+from athena.db.models import DocumentPage, Event, File, Job, JobKind, JobState, Module
 from athena.health import (
     Beat,
     CrawlRecord,
@@ -28,8 +30,11 @@ from athena.health import (
     problem,
     worker_interval,
 )
+from athena.live_config import usable_token
 from athena.timefmt import fmt_date, relative_days
 from athena.webapp.site import Site, not_found, path_id, redirect
+
+log = get_logger("athena.webapp")
 
 MAX_LISTED = 20
 """Documents listed per problem (the count is always shown)."""
@@ -41,6 +46,10 @@ STUCK_AFTER = dt.timedelta(minutes=10)
 """A job still queued after this long: the worker doesn't take it (down?); the page
 stops polling and says so."""
 POLL_SECONDS = 2
+STUCK = (
+    "Der Worker nimmt den Auftrag nicht an. Läuft er? Er startet den {what}, sobald er "
+    "wieder läuft."
+)
 
 
 def ago(value: dt.datetime, now: dt.datetime) -> str:
@@ -206,16 +215,11 @@ class JobView:
 
 
 def job_view(job: Job, now: dt.datetime, tz: ZoneInfo) -> JobView:
+    if job.kind == JobKind.TEST_LOGIN:
+        return login_job_view(job, now, tz)
     if job.state == JobState.QUEUED:
         if now - job.requested_at > STUCK_AFTER:
-            return JobView(
-                job.id,
-                True,
-                "warn",
-                "Crawl angefordert",
-                "Der Worker nimmt den Auftrag nicht an. Läuft er? Er startet den Crawl, "
-                "sobald er wieder läuft.",
-            )
+            return JobView(job.id, True, "warn", "Crawl angefordert", STUCK.format(what="Crawl"))
         text = "wartet auf den Worker …"
         return JobView(job.id, True, "muted", "Crawl angefordert", text, poll=True)
     if job.state == JobState.RUNNING:
@@ -233,6 +237,24 @@ def job_view(job: Job, now: dt.datetime, tz: ZoneInfo) -> JobView:
     return JobView(job.id, False, "ok", f"Crawl abgeschlossen ({when})", text, note)
 
 
+def login_job_view(job: Job, now: dt.datetime, tz: ZoneInfo) -> JobView:
+    """A `test_login` job (page ILIAS-Login): waiting, logging in, its result."""
+    if job.state == JobState.QUEUED:
+        if now - job.requested_at > STUCK_AFTER:
+            text = STUCK.format(what="Login-Test")
+            return JobView(job.id, True, "warn", "Login-Test angefordert", text)
+        text = "wartet auf den Worker …"
+        return JobView(job.id, True, "muted", "Login-Test angefordert", text, poll=True)
+    if job.state == JobState.RUNNING:
+        step = jobs.PROGRESS.get(job.progress or "", "startet")
+        return JobView(job.id, True, "muted", "Login-Test läuft", f"{step} …", poll=True)
+    when = fmt_date(job.finished_at, tz) if job.finished_at else ""
+    if job.state == JobState.FAILED:
+        return JobView(job.id, False, "warn", f"Login fehlgeschlagen ({when})", job.error or "")
+    message = str((job.result or {}).get("message") or "")
+    return JobView(job.id, False, "ok", f"Login erfolgreich ({when})", message)
+
+
 def shown_job(job: Job | None, now: dt.datetime) -> bool:
     """Queued and running jobs, and finished ones for `RECENT_JOB`."""
     if job is None:
@@ -240,6 +262,53 @@ def shown_job(job: Job | None, now: dt.datetime) -> bool:
     if job.state in (JobState.QUEUED, JobState.RUNNING):
         return True
     return job.finished_at is not None and now - job.finished_at <= RECENT_JOB
+
+
+@dataclass(frozen=True)
+class Step:
+    """One step of the setup checklist on a first start."""
+
+    href: str
+    title: str
+    text: str
+    done: bool
+
+
+def setup_steps(settings: Settings | None, n_modules: int) -> list[Step]:
+    """The checklist for a first start: ILIAS login, modules, connector. Empty when all
+    three are done (or the settings can't be read: the settings page says why)."""
+    if settings is None:
+        return []
+    steps = [
+        Step(
+            "/ilias",
+            "ILIAS-Login",
+            "Benutzername, Passwort und TOTP-Secret eintragen, dann den Login testen.",
+            settings.ilias_configured,
+        ),
+        Step(
+            "/modules",
+            "Module",
+            "Die Kurse anlegen, die athena aus ILIAS herunterladen soll.",
+            n_modules > 0,
+        ),
+        Step(
+            "/connector",
+            "Connector",
+            "Einen Token erzeugen und athena in Claude als Connector hinzufügen.",
+            settings.mcp_token is not None
+            and usable_token(settings.mcp_token.get_secret_value()) is not None,
+        ),
+    ]
+    return [] if all(step.done for step in steps) else steps
+
+
+def current_settings(site: Site) -> Settings | None:
+    try:
+        return site.load_settings()
+    except Exception as e:  # by name only: a validation message quotes values
+        log.error("could not load the settings", error=type(e).__name__)
+        return None
 
 
 @dataclass(frozen=True)
@@ -291,6 +360,7 @@ async def dashboard(site: Site, request: Request) -> Response:
         empty, n_empty = await documents_without_text(session)
         failed, n_failed = await documents_with_errors(session)
         n_files = await session.scalar(select(func.count(File.id))) or 0
+        n_modules = await session.scalar(select(func.count(Module.key))) or 0
     worker = beats.get("worker")
     interval = worker_interval(worker, site.crawl_interval_minutes)
     job = job_view(latest, now, site.tz) if latest and shown_job(latest, now) else None
@@ -300,6 +370,7 @@ async def dashboard(site: Site, request: Request) -> Response:
         {
             "active": "dashboard",
             "alerts": alerts(now, site.tz, beats, last, success_at, interval),
+            "setup": setup_steps(current_settings(site), n_modules),
             "crawl": crawl_view(event, now, site.tz),
             "job": job,
             "poll_seconds": POLL_SECONDS,

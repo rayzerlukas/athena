@@ -29,6 +29,8 @@ NAV = [
     ("/", "Übersicht", "dashboard"),
     ("/modules", "Module", "modules"),
     ("/sheets", "Blätter", "sheets"),
+    ("/ilias", "ILIAS-Login", "ilias"),
+    ("/connector", "Connector", "connector"),
     ("/settings", "Einstellungen", "settings"),
 ]
 
@@ -57,6 +59,11 @@ MESSAGES = {
         "Gespeichert. Der Worker übernimmt die Einstellungen vor dem nächsten Crawl.",
     ),
     "settings_unchanged": ("muted", "Nichts geändert."),
+    "login_saved": (
+        "ok",
+        "ILIAS-Login gespeichert. Mit „Login testen“ prüfen, ob die Anmeldung klappt.",
+    ),
+    "login_test_requested": ("ok", "Login-Test angefordert."),
 }
 """Messages after a redirect (`?done=<code>&key=<module>`): fixed texts, so a link can't
 put words of its own on the page."""
@@ -110,6 +117,7 @@ class Site:
             "csrf_token": self.csrf.token(nonce),
             "message": message(request),
             "head_refresh": None,
+            "refresh_url": request.url.path,
         } | (context or {})
         html = self.env.get_template(template).render(values)
         response = HTMLResponse(html, status_code=status_code, headers=SECURITY_HEADERS)

@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block title %}Einstellungen · athena{% endblock %}
+{% block content %}
+<h1>Einstellungen</h1>
+{% if error %}<p class="message warn" role="alert">{{ error }}</p>{% endif %}
+<section aria-labelledby="h-crawl">
+  <h2 id="h-crawl">Crawlen</h2>
+  {% if not env_file %}
+  <p class="warn">Es ist keine Einstellungsdatei eingerichtet (<code>ATHENA_ENV_FILE</code>), daher lässt sich hier nichts speichern.</p>
+  {% endif %}
+  <form method="post" action="/settings" class="stack" novalidate>
+    <input type="hidden" name="{{ csrf_field }}" value="{{ csrf_token }}">
+    <label for="interval">Crawl-Intervall in Minuten</label>
+    <input id="interval" name="interval" type="number" inputmode="numeric" min="0" max="{{ max_interval }}" step="1" value="{{ form.interval }}" aria-describedby="interval-help{% if form.errors.get("interval") %} interval-error{% endif %}"{% if form.errors.get("interval") %} aria-invalid="true"{% endif %}{% if interval_fixed %} disabled{% endif %}>
+    <p id="interval-help" class="help">Pause zwischen zwei Crawls. 0 schaltet das automatische Crawlen aus; „Jetzt crawlen“ geht trotzdem.{% if worker_interval is not none %} Der Worker crawlt derzeit {% if worker_interval > 0 %}alle {{ worker_interval }} min{% else %}nicht automatisch{% endif %}.{% endif %}</p>
+    {% if form.errors.get("interval") %}<p id="interval-error" class="error">{{ form.errors.get("interval") }}</p>{% endif %}
+
+    <label class="check"><input type="checkbox" name="videos"{% if form.videos %} checked{% endif %}{% if videos_fixed %} disabled{% endif %}> Vorlesungsvideos herunterladen</label>
+    <p class="help">Videos sind groß und Claude kann sie nicht ansehen; meist bleibt das aus.</p>
+
+    <div><button type="submit"{% if not env_file or (interval_fixed and videos_fixed) %} disabled{% endif %}>Speichern</button></div>
+  </form>
+  <p class="muted small">Der Worker liest die Einstellungen vor jedem Crawl neu; ein Neustart ist nicht nötig.</p>
+</section>
+
+{% if fixed %}
+<section aria-labelledby="h-fixed">
+  <h2 id="h-fixed">In Compose festgelegt</h2>
+  <p class="muted">Diese Werte stehen im <code>environment:</code> der Compose-Datei. Sie haben Vorrang vor der Einstellungsdatei und lassen sich deshalb nur dort ändern (danach die Container neu starten).</p>
+  <ul class="rows">
+    {% for f in fixed %}
+    <li><span>{{ f.label }} <code class="small">{{ f.key }}</code></span><span class="muted">{{ f.value }}</span></li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+{% endblock %}

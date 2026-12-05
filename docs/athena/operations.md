@@ -1,7 +1,7 @@
 # Running athena
 
 athena runs the same way on a laptop and on the server: two processes from one image
-(worker; web: status page and connector) plus Postgres and the backup service.
+(worker; web: web app and connector) plus Postgres and the backup service.
 
 ## Option A: Docker Compose (recommended)
 
@@ -19,7 +19,7 @@ Services (`docker-compose.yml`):
 |---|---|
 | `postgres` | database (volume `postgres-data`) |
 | `athena-worker` | `athena run`: migrate, crawl/index/extract every interval, run [jobs](#jobs) of the web process |
-| `athena-web` | `athena web` on `127.0.0.1:8080` (`ATHENA_WEB_PUBLISH_PORT`): status page at `/` ([status-page.md](status-page.md)), connector at `/mcp` ([connector.md](connector.md)), `/health` |
+| `athena-web` | `athena web` on `127.0.0.1:8080` (`ATHENA_WEB_PUBLISH_PORT`): web app at `/` ([web-app.md](web-app.md)), connector at `/mcp` ([connector.md](connector.md)), `/health` |
 | `athena-backup` | daily database backup into `./backups` ([below](#backups-and-restore)) |
 
 Downloads go to `./data`. `.env` is
@@ -43,7 +43,7 @@ docker compose -f docker-compose.dev.yml up -d   # only Postgres
 cp .env.example .env
 uv run python -m athena modules add os 123456     # see "Modules" below
 uv run python -m athena run                      # worker (Ctrl+C to stop)
-uv run python -m athena web                      # in a second terminal: status page on
+uv run python -m athena web                      # in a second terminal: web app on
                                                  # http://127.0.0.1:8080, connector at /mcp
 ```
 
@@ -56,15 +56,15 @@ uv run python -m athena web                      # in a second terminal: status 
 5. Set `ATHENA_MCP_TOKEN` (mandatory, `athena web` does not start without it), start
    `athena web` and try the connector with Claude Code
    ([connector.md](connector.md)).
-6. Open the status page at <http://127.0.0.1:8080> and check the last crawl
-   ([status-page.md](status-page.md)).
+6. Open the web app at <http://127.0.0.1:8080> and check the last crawl
+   ([web-app.md](web-app.md)).
 
 ## Modules
 
 athena knows **modules only**, no semesters ([decisions.md](../decisions.md#modules-only-managed-in-the-database)).
 A module is a key (`os`), a name and one or more ILIAS course refs (the `ref_id` in the
-course URL, `…ref_id=123456…`). They live in the database and are managed with the CLI
-until the web app exists (#42):
+course URL, `…ref_id=123456…`). They live in the database and are managed in the web app
+([web-app.md](web-app.md#modules), page "Module") or with the CLI, with the same rules:
 
 ```bash
 athena modules list
@@ -77,7 +77,8 @@ athena modules remove os                                 # asks first; --yes ski
   most 64 characters). The key is the module's folder: files land in
   `<data_dir>/<key>/…`; with several courses each gets a subfolder named by its ref
   (`<data_dir>/ti/234567/…`).
-- **Add**: the next crawl downloads the module (restart the worker to crawl right away).
+- **Add**: the next crawl downloads the module ("Jetzt crawlen" on the dashboard to crawl
+  right away).
   A key can't be added twice; remove it first to change its refs.
 - **Remove**: deletes the module's files, pages, outline and sheets from the database and
   its download folder (and PFERD's saved pages of its courses), after a confirmation.
@@ -86,7 +87,7 @@ athena modules remove os                                 # asks first; --yes ski
   use `--yes` there. The folder must be a real folder named after the key; a symlink is
   refused (remove it by hand). A folder that can't be deleted is reported
   (`could not delete …`): delete it by hand.
-- **Remove while the worker is idle** (the status page shows "crawlt gerade" during a
+- **Remove while the worker is idle** (the web app shows "crawlt gerade" during a
   crawl), or restart the worker afterwards (`docker compose restart athena-worker`): a
   crawl that is running may still write the removed module's files.
 - **New semester**: remove the old modules, add the new ones.
@@ -106,7 +107,7 @@ In Docker: `docker compose exec athena-worker athena modules …` (on Umbrel:
 | `athena crawl [--module KEY] [--index-only]` | one crawl → index → extract cycle |
 | `athena extract [--force]` | extract text from new/changed files (or all) |
 | `athena search QUERY [--module M] [--limit N]` | full-text search from the terminal |
-| `athena web` | serve the status page at `/`, the MCP connector at `/mcp` and `/health` |
+| `athena web` | serve the web app at `/`, the MCP connector at `/mcp` and `/health` |
 | `athena health worker` | exit 0 if the worker beat within 5 minutes (container health check) |
 
 Run them as `uv run athena …` (or `uv run python -m athena …`) locally or
@@ -120,7 +121,7 @@ The web process asks the worker to do things through the database (`jobs` table,
 
 | Kind | Does |
 |---|---|
-| `crawl` | crawl now: download, index, extract, like a scheduled crawl. It is recorded as a crawl (status page, crawl health, `ATHENA_HEALTHCHECK_URL`), and the next scheduled crawl follows one interval after it |
+| `crawl` | crawl now: download, index, extract, like a scheduled crawl. It is recorded as a crawl (web app, crawl health, `ATHENA_HEALTHCHECK_URL`), and the next scheduled crawl follows one interval after it |
 | `test_login` | log in to ILIAS once with the current credentials (PFERD's Shibboleth login with the TOTP code, then a check that ILIAS shows a logged-in page); nothing is downloaded. The result says in plain words what failed: wrong password or TOTP code, TOTP secret invalid or missing, ILIAS unreachable |
 
 How the worker runs them:
@@ -147,7 +148,8 @@ How the worker runs them:
 - while the database is unreachable, the worker logs that once (not on every poll) and
   again when it is back.
 
-Until the web app's pages exist (#88, #89), a job can be queued by hand:
+The web app queues a `crawl` job with "Jetzt crawlen" ([web-app.md](web-app.md#dashboard));
+by hand:
 `docker compose exec athena-backup psql -c "INSERT INTO jobs (kind, state) VALUES ('crawl', 'queued')"`.
 
 ## Health checks
@@ -159,8 +161,8 @@ container still runs. `athena-web` answers `/health`; Compose uses it as that co
 health check.
 
 On top of that:
-- the status page shows the heartbeat and the next planned crawl
-  ([status-page.md](status-page.md));
+- the web app shows the heartbeat and the next planned crawl
+  ([web-app.md](web-app.md));
 - with `ATHENA_HEALTHCHECK_URL` set (e.g. a healthchecks.io ping URL), the worker
   requests it after every successful crawl, so an outside service notices when the
   whole server is down.
@@ -176,7 +178,7 @@ The `athena-backup` service (image `postgres:17-alpine`, script
 - files: `./backups/athena-YYYY-MM-DD.dump` (custom format; a second backup on the
   same day replaces that day's file), owned by root;
 - kept: every backup of the last 7 days and the Sunday backups of the last 5 weeks;
-- each run is recorded as the `backup` heartbeat: the status page shows it and warns when
+- each run is recorded as the `backup` heartbeat: the web app shows it and warns when
   a backup failed or the last successful one is older than 26 hours.
 
 Backup by hand: `docker compose exec athena-backup sh /backup/backup.sh once`.

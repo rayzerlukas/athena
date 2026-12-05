@@ -60,7 +60,8 @@ docker compose exec athena-worker athena modules list
 ```
 
 The next crawl (at the latest after `ATHENA_CRAWL_INTERVAL_MINUTES`, or right away with
-`docker compose restart athena-worker`) downloads them. See
+"Jetzt crawlen" in the web app) downloads them. Modules can also be added in the web app
+(page "Module"). See
 [operations.md](operations.md#modules) for removing modules at the end of a semester.
 
 ## First start checklist
@@ -69,28 +70,29 @@ The next crawl (at the latest after `ATHENA_CRAWL_INTERVAL_MINUTES`, or right aw
 2. `docker compose logs -f athena-worker`: login, crawl and `files indexed` without errors.
    The first crawl downloads everything and can take a while.
 3. Tailscale: set up the two entry points as in [Tailscale](#tailscale), then open the
-   status page at `https://<machine>.<tailnet>.ts.net:8443` on a device in your tailnet.
-   Check "Prozesse", "Letzter Crawl" and "Backup" ([status-page.md](status-page.md)).
+   web app at `https://<machine>.<tailnet>.ts.net:8443` on a device in your tailnet.
+   No red banner at the top; check "Letzter Crawl" and "Prozesse" (worker and backup)
+   ([web-app.md](web-app.md#dashboard)).
 4. Connector: check `curl -i https://<machine>.<tailnet>.ts.net/mcp` (from anywhere:
-   `401`) and `curl -i https://<machine>.<tailnet>.ts.net/` (`404`, the status page is not
+   `401`) and `curl -i https://<machine>.<tailnet>.ts.net/` (`404`, the web app is not
    public), then add it in Claude ([connector.md](connector.md#adding-it-to-claude)).
 5. Ask Claude "Was ist offen?" and compare with ILIAS for every module (deadlines from ILIAS were only tested
    against hand-made pages so far, #46).
 
 ## Tailscale
 
-`athena-web` serves everything on one port (`127.0.0.1:8080`): the status page at `/`
+`athena-web` serves everything on one port (`127.0.0.1:8080`): the web app at `/`
 (**no authentication**), the connector at `/mcp` (bearer token) and `/health`. Claude
-needs `/mcp` on the internet; the status page and `/files/…` must stay in your tailnet.
+needs `/mcp` on the internet; the web app and `/files/…` must stay in your tailnet.
 
 Funnel is switched on per HTTPS port, not per path: everything served on a funneled port is
-public. So put **only `/mcp`** on the funneled port 443 and the status page on another port
+public. So put **only `/mcp`** on the funneled port 443 and the web app on another port
 that is served to the tailnet only:
 
 ```bash
 # public (Funnel, port 443): only /mcp
 tailscale funnel --bg --set-path /mcp http://127.0.0.1:8080/mcp
-# tailnet only (serve, port 8443): the whole app, status page at /
+# tailnet only (serve, port 8443): the whole app, web app at /
 tailscale serve --bg --https=8443 http://127.0.0.1:8080
 tailscale funnel status   # 443 "Funnel on" with /mcp only; 8443 "tailnet only"
 ```
@@ -101,12 +103,12 @@ reaches `/mcp/`, which athena answers like `/mcp`). Paths other than `/mcp` on p
 get a 404 from Tailscale and never reach athena.
 
 Never:
-- `tailscale funnel 8080` (or `--set-path /` on a funneled port): it publishes the status
-  page and every downloaded file;
+- `tailscale funnel 8080` (or `--set-path /` on a funneled port): it publishes the web
+  app and every downloaded file;
 - add a `tailscale serve` path to port 443 while Funnel is on there: it becomes public too.
 
 Check from a device **outside** your tailnet (e.g. a phone on mobile data):
-`https://<machine>.<tailnet>.ts.net/` must not show the status page.
+`https://<machine>.<tailnet>.ts.net/` must not show the web app.
 
 Compose publishes the port on `127.0.0.1` only; Postgres is not published at all. If another
 app on the server already uses 8080, set `ATHENA_WEB_PUBLISH_PORT` in `.env`

@@ -18,7 +18,7 @@
 | [athena/ilias-crawler.md](athena/ilias-crawler.md) | KIT login, crawling, file index, exercise-sheet detection |
 | [athena/search.md](athena/search.md) | Text extraction and full-text search |
 | [athena/connector.md](athena/connector.md) | MCP connector: tools, security, adding it to Claude |
-| [athena/status-page.md](athena/status-page.md) | Status page in the browser: open sheets, last crawl, search |
+| [athena/web-app.md](athena/web-app.md) | Admin web app in the browser: dashboard (problems, last crawl, crawl now, open sheets), modules, sheets, settings; CSRF protection |
 | [athena/data-model.md](athena/data-model.md) | Database tables and what writes them |
 
 Keep these documents in sync with the code: a change in behaviour, configuration or

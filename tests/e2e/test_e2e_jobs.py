@@ -87,7 +87,8 @@ def test_test_login_against_fake_ilias(indexed):
     assert "ATHENA_ILIAS_PASSWORD" in events  # the key is logged, never the value
     for secret in (ILIAS_PASSWORD, "wrong-e2e-password", ILIAS_TOTP_SECRET):
         assert secret not in events
-    assert sql("SELECT count(*) FROM events WHERE action = 'job_requested'", env) == "2"
+    requested = "SELECT count(*) FROM events WHERE action = 'job_requested' AND data->>'kind' = "
+    assert sql(requested + "'test_login'", env) == "2"
 
 
 def mcp_status(token: str) -> int:

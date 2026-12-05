@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>{% block title %}athena{% endblock %}</title>
+<link rel="stylesheet" href="/static/app.css?v={{ version }}">
+{% if head_refresh %}
+<noscript><meta http-equiv="refresh" content="{{ head_refresh }}; url=/"></noscript>
+{% endif %}
+</head>
+<body>
+<header class="top">
+  <div class="bar">
+    <a class="brand" href="/">athena</a>
+    <nav aria-label="Hauptnavigation">
+      {% for href, label, key in nav %}
+      <a href="{{ href }}"{% if key == active %} aria-current="page"{% endif %}>{{ label }}</a>
+      {% endfor %}
+    </nav>
+  </div>
+</header>
+<main>
+{% if message %}
+<p class="message {{ message[0] }}" role="status">{{ message[1] }}</p>
+{% endif %}
+{% block content %}{% endblock %}
+</main>
+<footer>athena · Version {{ version }}</footer>
+<script src="/static/app.js?v={{ version }}" defer></script>
+</body>
+</html>

@@ -2,10 +2,22 @@
 
 Short records of choices that shape the project. Newest first.
 
+### Server-rendered web app for athena
+athena's web app (#42, #88) is server-rendered HTML: Starlette routes and Jinja2
+templates in the web process, plain CSS for light, dark and phones, and one small script
+that refreshes a running crawl job; no build step, no Node, no CDN. The app is for
+administration only (status, modules, sheet marks, settings, the ILIAS login): a few
+lists and forms, which server-rendered pages handle well, while a single-page app would
+add a second toolchain, a JSON API, generated types and an npm supply chain to keep up
+to date. Writes are POST forms with CSRF protection (same-origin check plus an HMAC-signed
+double-submit cookie), since the app has no login of its own and relies on the Umbrel
+login. Supersedes "TypeScript frontends on a Python JSON API" for athena; apollo, which
+needs charts and live views, can keep that choice.
+
 ### Modules only, managed in the database
 athena knows modules, not semesters (#72). A module is a key (`os`), a name and one or
 more ILIAS course refs, stored in the database and managed with `athena modules
-list|add|remove` until the web app (#42) takes over. At the start of a semester the owner
+list|add|remove` or in the web app (#88). At the start of a semester the owner
 removes the old modules (with their files and downloads; events stay) and adds the new
 ones. The hand-written semester YAML went away with everything that only it fed: lecture
 and tutorial schedules, exam dates, admission rules, ECTS, `track_sheets`, and personal
@@ -36,7 +48,7 @@ meet the minimum bar: tests, lint and types in CI and required on `main`, secret
 backups for state that can't be recreated, money integrations read-only. A new app
 starts as a copy of athena's scaffolding. Supersedes "Monorepo with a uv workspace".
 
-### TypeScript frontends on a Python JSON API
+### TypeScript frontends on a Python JSON API (superseded for athena)
 The web apps (athena's web app, later apollo's dashboards with charts and live data) are
 TypeScript single-page apps; the backends stay Python. Server-rendered HTML (the first
 status page) is enough for lists and forms but not for the interactive views apollo needs,
@@ -58,14 +70,15 @@ and one frontend stack for both apps beats two. Choices:
   across repositories.
 - **Access**: the web apps stay in the tailnet (`tailscale serve`), never behind Funnel.
 
-Set up with the first web app (athena, #42).
+Planned for the first web app (athena, #42); athena went with server-rendered pages
+instead (see "Server-rendered web app for athena"). Still the plan for apollo.
 
 ### No notifications; Claude is the interface
 athena has no Telegram bot and sends no messages (#64). The owner asks Claude what is
 open and about the material, through the connector; a web app on the Umbrel handles
 administration (#42). A bot was a second interface, a process and a secret for little
-gain. A failing crawl shows on the status page, and the connector will tell Claude about it
-(#76). Supersedes "Telegram bot with polling and change-only alerts".
+gain. A failing crawl shows at the top of the web app's dashboard, and the connector
+tells Claude about it (#76). Supersedes "Telegram bot with polling and change-only alerts".
 
 ### Telegram bot with polling and change-only alerts (superseded)
 Long polling needs no public endpoint. The worker alerts only when the crawl status

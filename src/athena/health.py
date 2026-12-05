@@ -6,7 +6,7 @@ script after each run.
   Compose uses it as the container health check. A worker whose event loop hangs stops
   beating and turns unhealthy, even though its container still runs.
 - `problem` and `backup_problem` say what is wrong (worker down, no crawl for two
-  intervals, backups failing or missing) for the status page.
+  intervals, backups failing or missing) for the web app.
 - `crawl_health` tells the connector how fresh the crawled data is, from the `crawl`
   events and the worker heartbeat.
 """

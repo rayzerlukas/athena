@@ -84,9 +84,14 @@ async def get_summary(session: AsyncSession, key: str) -> ModuleSummary:
 
 
 async def add_module(
-    session: AsyncSession, key: str, ilias_refs: list[int], name: str | None = None
+    session: AsyncSession,
+    key: str,
+    ilias_refs: list[int],
+    name: str | None = None,
+    source: Source = Source.MANUAL,
 ) -> Module:
-    """Add a module and commit. `name` defaults to the key."""
+    """Add a module and commit. `name` defaults to the key. `source` goes into the
+    `module_added` event (`manual` for the CLI, `web` for the web app)."""
     validate_key(key)
     if not ilias_refs:
         raise ModuleError("give at least one ILIAS ref")
@@ -100,7 +105,7 @@ async def add_module(
     await session.flush()
     session.add(
         Event(
-            source=Source.MANUAL,
+            source=source,
             action="module_added",
             entity="module",
             entity_id=key,
@@ -118,9 +123,12 @@ class Removal:
     """Folders that could not be deleted (permissions, a crawl writing into them)."""
 
 
-async def remove_module(session: AsyncSession, key: str, data_dir: Path) -> Removal:
+async def remove_module(
+    session: AsyncSession, key: str, data_dir: Path, source: Source = Source.MANUAL
+) -> Removal:
     """Delete the module with its files, pages, outline and sheets, commit, then delete
-    its download directory (and PFERD's saved pages of its courses)."""
+    its download directory (and PFERD's saved pages of its courses). `source` goes into
+    the `module_removed` event."""
     folder = module_dir(data_dir, key)
     summary = await get_summary(session, key)
     module_id = select(Module.id).where(Module.key == key).scalar_subquery()
@@ -132,7 +140,7 @@ async def remove_module(session: AsyncSession, key: str, data_dir: Path) -> Remo
     await session.execute(delete(Module).where(Module.key == key), execution_options=no_sync)
     session.add(
         Event(
-            source=Source.MANUAL,
+            source=source,
             action="module_removed",
             entity="module",
             entity_id=key,

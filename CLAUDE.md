@@ -7,7 +7,7 @@ community app store: manifests and compose files only.
 The owner communicates in German; code, comments, commit messages and docs are in English.
 
 ## Structure
-- `src/athena/` – study tracker (ILIAS crawler, deadlines, MCP connector, status page).
+- `src/athena/` – study tracker (ILIAS crawler, deadlines, MCP connector, admin web app).
   Everything lives in the database: modules (key, name, ILIAS refs; no semesters) are managed
   with `athena modules list|add|remove`, the rest is written by the crawler.
   ILIAS access goes through PFERD (pinned exact version, used as a library via
@@ -15,8 +15,11 @@ The owner communicates in German; code, comments, commit messages and docs are i
   hit the real ILIAS. The MCP connector (`src/athena/connector/`, mcp SDK 2.x `MCPServer`)
   is read-only and protected by a bearer token; Claude is used via the owner's
   subscription, never via the API. One process, `athena web` (`src/athena/web.py`), serves
-  the status page at `/`, the connector at `/mcp` (token checked for `/mcp*` only) and
-  `/health`; the status page has no auth and must never be public.
+  the web app at `/` (`src/athena/webapp/`: server-rendered Starlette + Jinja2, German
+  texts, POST forms with CSRF protection, every change logged in `events` with source
+  `web`), the connector at `/mcp` (token checked for `/mcp*` only) and `/health`; the web
+  app has no auth of its own (Umbrel login) and must never be public. It writes settings
+  only through `live_config.save` and never contacts ILIAS (jobs for the worker).
   The web process never contacts ILIAS: it queues jobs in Postgres (`jobs.py`), the worker
   (`worker.py`) runs them. Live settings and secrets go into `ATHENA_ENV_FILE`
   (`env_file.py`, `live_config.py`), never into the database.
@@ -39,7 +42,7 @@ and `scripts/check_links.py` enforce settings docs and links.
 Checks and where tests belong: `docs/quality.md`. Every bug found in real use gets a
 regression test in the earliest layer that would have caught it. Run the end-to-end tests
 (`uv run pytest tests/e2e`, needs Docker) for changes to startup, configuration, Compose,
-Dockerfiles or the interaction between worker and the web process (connector, status page).
+Dockerfiles or the interaction between worker and the web process (connector, web app).
 
 ## Commands
 ```bash

@@ -1,9 +1,8 @@
-"""End-to-end: worker and web process (status page, connector) from the real images."""
+"""End-to-end: worker and web process (web app, connector) from the real images."""
 
 import datetime as dt
 import http.client
 import json
-import re
 import subprocess
 import time
 from zoneinfo import ZoneInfo
@@ -19,6 +18,7 @@ from conftest import (
     compose,
     mcp_client,
     result,
+    sql,
 )
 
 
@@ -75,7 +75,7 @@ def test_raw_paths_cannot_bypass_the_token(stack):
     """Review of #86: percent-encoded and doubled slashes must not dodge the /mcp check."""
     assert raw_request("POST", "/%6dcp") == 401  # uvicorn decodes it to /mcp
     assert raw_request("POST", "/%6Dcp/") == 401
-    # //mcp is not /mcp: the status page answers 404, MCP is never reached
+    # //mcp is not /mcp: the web app answers 404, MCP is never reached
     assert raw_request("POST", "//mcp") == 404
     assert raw_request("POST", "//mcp", token=MCP_TOKEN) == 404
     assert raw_request("POST", "/mcp", token=MCP_TOKEN) == 200
@@ -144,22 +144,22 @@ async def test_modules_cli(indexed):
     assert "tmp-e2e" not in athena_cli("modules", "list", env=env).stdout
 
 
-def test_status_page(indexed):
-    """Status page renders the fixture data and links search hits to the PDF page."""
+def test_dashboard(indexed):
+    """The dashboard renders the fixture data; `/files/<id>` serves an indexed PDF."""
+    env = indexed["env"]
     deadline = time.monotonic() + 90
     while "Noch kein Crawl" in (page := httpx.get(WEB_URL + "/").text):
         assert time.monotonic() < deadline, "worker did not record its crawl"
         time.sleep(2)
-    assert "<b>Betriebssysteme</b> Blatt 1: Abgabe" in page
-    assert '<b>Betriebssysteme</b> Blatt 2: <span class="muted">Abgabe unbekannt</span>' in page
-    assert ">ok<" in page and "ohne ILIAS-Download" in page
+    assert "<b>Betriebssysteme</b> Blatt 1" in page and "Abgabe " in page
+    assert "<b>Betriebssysteme</b> Blatt 2" in page and "Abgabe unbekannt" in page
+    assert '<span class="ok">ok</span>' in page and "ohne ILIAS-Download" in page
     assert "Version " in page
 
-    page = httpx.get(WEB_URL + "/", params={"q": "Seitentabelle"}).text
-    match = re.search(r'href="(/files/\d+)#page=2"', page)
-    assert match, page
-    pdf = httpx.get(WEB_URL + match.group(1))
+    file_id = sql("SELECT id FROM files WHERE path = 'os/VL01_Speicher.pdf'", env)
+    pdf = httpx.get(f"{WEB_URL}/files/{file_id}")
     assert pdf.status_code == 200 and pdf.content.startswith(b"%PDF")
+    assert httpx.get(WEB_URL + "/static/app.css").status_code == 200  # in the image
 
 
 def test_mcp_with_trailing_slash(stack):
@@ -174,7 +174,7 @@ def test_mcp_with_trailing_slash(stack):
         assert response.status_code == 200, (path, response.text)
 
 
-def test_status_page_only_published_locally(stack):
+def test_web_app_only_published_locally(stack):
     """docker-compose.yml publishes the web process (unauthenticated `/`) on localhost only."""
     config = subprocess.run(
         ["docker", "compose", "-f", str(ROOT / "docker-compose.yml"), "config", "--format", "json"],
@@ -187,9 +187,9 @@ def test_status_page_only_published_locally(stack):
     assert ports and all(p["host_ip"] == "127.0.0.1" for p in ports), ports
 
 
-def test_status_page_shows_processes(indexed):
+def test_dashboard_shows_processes(indexed):
     page = httpx.get(WEB_URL + "/").text
-    assert "Worker: <span class='ok'>läuft</span>" in page
+    assert 'Worker</span><span><span class="ok">läuft</span>' in page
     assert "Telegram" not in page
 
 
@@ -213,4 +213,4 @@ def test_backup_and_restore(indexed):
     assert restored.strip() == original
 
     page = httpx.get(WEB_URL + "/").text
-    assert "Backup: <span class='ok'>ok</span>" in page
+    assert 'Backup</span><span><span class="ok">ok</span>' in page

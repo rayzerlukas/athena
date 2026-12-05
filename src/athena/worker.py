@@ -11,7 +11,7 @@ One loop, one thing at a time:
 
 So a job never runs in parallel with a crawl, a new job starts within `POLL_SECONDS`, and
 a changed interval applies to the next crawl. A `crawl` job counts as a crawl: it records
-the usual `crawl` event (status page, crawl health, health check ping) and the next
+the usual `crawl` event (web app, crawl health, health check ping) and the next
 scheduled crawl follows one interval after it.
 """
 
@@ -82,7 +82,7 @@ async def crawl(
     try:
         data = await record_crawl(settings, started_at, result, error, job_id=job_id)
     except Exception:
-        log.exception("could not record the crawl for the status page")
+        log.exception("could not record the crawl")
         data = crawl_event_data(started_at, result, error, job_id)
     if status == "ok":
         await asyncio.to_thread(health.ping, settings.healthcheck_url)
@@ -206,7 +206,7 @@ async def run(
                 loop.add_signal_handler(sig, stop.set)
 
     started_at = _now()
-    # what the heartbeat reports (status page, health checks)
+    # what the heartbeat reports (web app, health checks)
     state: dict[str, str | int | None] = {
         "started_at": started_at.isoformat(),
         "state": "idle",
@@ -219,7 +219,7 @@ async def run(
 
     def set_state(**values: str | int | None) -> None:
         state.update(values)
-        changed.set()  # beat now: the status page shows crawls and jobs at once
+        changed.set()  # beat now: the web app shows crawls and jobs at once
 
     engine = create_engine(settings.database_url)
     sessions = create_sessionmaker(engine)

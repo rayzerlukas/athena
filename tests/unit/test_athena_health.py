@@ -11,7 +11,7 @@ from athena.app import _health
 from athena.config import Settings
 from athena.db.models import Event
 from athena.health import Beat, Problem
-from athena.status_page import render_processes
+from athena.webapp.dashboard import Line, backup_line, worker_line
 
 NOW = dt.datetime(2026, 11, 11, 12, 0, tzinfo=dt.UTC)
 TZ = dt.UTC
@@ -239,26 +239,24 @@ def test_ping():
     health.ping("http://127.0.0.1:1/unreachable")  # failures are only logged
 
 
-# --- status page -----------------------------------------------------------------
+# --- dashboard -------------------------------------------------------------------
 
 
-def test_render_processes():
-    beats = {
-        "worker": Beat(
-            NOW - dt.timedelta(seconds=20),
-            {"state": "idle", "next_crawl_at": "2026-11-11T15:00:00+00:00"},
-        ),
-    }
-    html = render_processes(beats, NOW, TZ)
-    assert (
-        "Worker: <span class='ok'>läuft</span> (vor 20 s) · nächster Crawl Mi 11.11. 15:00" in html
+def test_worker_line():
+    beat = Beat(
+        NOW - dt.timedelta(seconds=20),
+        {"state": "idle", "next_crawl_at": "2026-11-11T15:00:00+00:00"},
     )
-    stale = {"worker": Beat(NOW - dt.timedelta(minutes=30), {})}
-    assert "meldet sich seit 30 min nicht" in render_processes(stale, NOW, TZ)
-    crawling = {"worker": Beat(NOW, {"state": "crawling"})}
-    html = render_processes(crawling, NOW, TZ)
-    assert "crawlt gerade" in html
-    assert "noch kein Lebenszeichen" in render_processes({}, NOW, TZ)
+    assert worker_line(beat, 180, NOW, TZ) == Line(
+        "Worker", "ok", "läuft", "vor 20 s · nächster Crawl Mi 11.11. 15:00"
+    )
+    stale = Beat(NOW - dt.timedelta(minutes=30), {})
+    assert worker_line(stale, 180, NOW, TZ).text == "meldet sich seit 30 min nicht"
+    assert "crawlt gerade" in worker_line(Beat(NOW, {"state": "crawling"}), 180, NOW, TZ).detail
+    off = worker_line(Beat(NOW, {"next_crawl_at": "x"}), 0, NOW, TZ)
+    assert "automatisches Crawlen ist aus" in off.detail
+    assert worker_line(Beat(NOW, {"next_crawl_at": "kaputt"}), 180, NOW, TZ).detail == "vor 0 s"
+    assert worker_line(None, 180, NOW, TZ).text == "noch kein Lebenszeichen"
 
 
 async def test_beat_events_are_not_logged(sessions):
@@ -370,16 +368,14 @@ def test_backup_problem():
     assert never and never.kind == "backup_failed"
 
 
-def test_render_backup():
-    html = render_processes({"backup": backup()}, NOW, TZ)
-    assert (
-        "Backup: <span class='ok'>ok</span> (letztes Mi 11.11. 10:00, athena-2026-11-11.dump)"
-        in html
+def test_backup_line():
+    assert backup_line(backup(), NOW, TZ) == Line(
+        "Backup", "ok", "ok", "letztes Mi 11.11. 10:00, athena-2026-11-11.dump"
     )
-    html = render_processes({"backup": backup(ok=False, error="<boom>")}, NOW, TZ)
-    assert "Backup: <span class='warn'>fehlgeschlagen</span> (&lt;boom&gt;)" in html
-    html = render_processes({"backup": backup(hours_since_success=50)}, NOW, TZ)
-    assert "Backup: <span class='warn'>überfällig</span> (letztes Mo 09.11. 10:00)" in html
-    html = render_processes({"backup": Beat(NOW, {"ok": False, "error": "x"})}, NOW, TZ)
-    assert "fehlgeschlagen" in html
-    assert "Backup: <span class='muted'>nicht eingerichtet</span>" in render_processes({}, NOW, TZ)
+    assert backup_line(backup(file=None), NOW, TZ).detail == "letztes Mi 11.11. 10:00"
+    failed = backup_line(backup(ok=False, error="<boom>"), NOW, TZ)
+    assert (failed.state, failed.text, failed.detail) == ("warn", "fehlgeschlagen", "<boom>")
+    late = backup_line(backup(hours_since_success=50), NOW, TZ)
+    assert (late.text, late.detail) == ("überfällig", "letztes Mo 09.11. 10:00")
+    assert backup_line(Beat(NOW, {"ok": False, "error": "x"}), NOW, TZ).text == "fehlgeschlagen"
+    assert backup_line(None, NOW, TZ).text == "nicht eingerichtet"

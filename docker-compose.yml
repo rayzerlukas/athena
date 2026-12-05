@@ -1,7 +1,7 @@
 # Run athena locally as containers (same images as on the server):
 #   cp .env.example .env    # fill in ILIAS credentials and ATHENA_MCP_TOKEN (required)
 #   docker compose up -d --build
-# Services: postgres, athena-worker (crawl + index + extract), athena-web (status page at /,
+# Services: postgres, athena-worker (crawl + index + extract), athena-web (web app at /,
 # connector at /mcp, on 127.0.0.1:8080), athena-backup (database backups into ./backups).
 # Data lives in ./data (downloads), the postgres-data volume and ./backups.
 # Add modules: docker compose exec athena-worker athena modules add <key> <ilias_ref>
@@ -51,7 +51,7 @@ services:
       start_period: 5m
       start_interval: 5s
 
-  athena-web:  # status page at / (no auth), connector at /mcp (bearer token), /health
+  athena-web:  # web app at / (no auth), connector at /mcp (bearer token), /health
     <<: *athena
     command: ["python", "-m", "athena", "web"]
     environment:

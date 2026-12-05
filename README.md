@@ -22,6 +22,7 @@ its own repository. Material for apollo and hephaistos waits in
 | 2. ILIAS crawler (KIT login with TOTP via PFERD), file index, sheet detection | done |
 | 3. Text extraction and full-text search (German + English) | done |
 | 4. MCP connector for Claude (search, read, modules, files, open assignments) | done |
+| 5. Admin web app: dashboard, modules, sheets, settings (#88); ILIAS login, token, first start (#89) | in progress |
 
 ## Quick start
 
@@ -32,7 +33,8 @@ docker compose up -d --build
 docker compose exec athena-worker athena modules add os 123456 --name Betriebssysteme
 ```
 
-The status page is then at <http://127.0.0.1:8080>, the connector at
+The web app is then at <http://127.0.0.1:8080> (dashboard, modules, sheets, settings;
+modules can also be added there), the connector at
 `http://127.0.0.1:8080/mcp` (both served by `athena-web`).
 
 Then follow the first-start checklist in [docs/athena/operations.md](docs/athena/operations.md).
@@ -47,7 +49,7 @@ Then follow the first-start checklist in [docs/athena/operations.md](docs/athena
 | ILIAS crawler and sheet detection | [ilias-crawler.md](docs/athena/ilias-crawler.md) |
 | Text extraction and search | [search.md](docs/athena/search.md) |
 | MCP connector and adding it to Claude | [connector.md](docs/athena/connector.md) |
-| Status page in the browser | [status-page.md](docs/athena/status-page.md) |
+| Web app: dashboard, modules, sheets, settings | [web-app.md](docs/athena/web-app.md) |
 | Database tables | [data-model.md](docs/athena/data-model.md) |
 
 ## Code layout
@@ -62,8 +64,8 @@ src/athena/
 ├── indexer.py       files on disk → files table, sheet detection
 ├── extract.py       text per page → document_pages
 ├── search.py        full-text search, page reading
-├── web.py           web process: status page at /, connector at /mcp, /health
-├── status_page.py   read-only status page
+├── web.py           web process: web app at /, connector at /mcp, /health
+├── webapp/          admin web app: dashboard, modules, sheets, settings (templates, CSS)
 ├── connector/       MCP server (tools) and HTTP app (auth)
 ├── assignments.py   open sheets
 └── db/              models, sessions, Alembic migrations

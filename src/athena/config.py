@@ -38,7 +38,7 @@ class Settings(BaseAppSettings):
     def ilias_configured(self) -> bool:
         return bool(self.ilias_username and self.ilias_password)
 
-    # --- web process: status page at /, connector at /mcp (docs/athena/connector.md) ---
+    # --- web process: web app at /, connector at /mcp (docs/athena/connector.md) ---
     web_host: str = "127.0.0.1"
     """Listen address of `athena web`."""
     web_port: int = 8080

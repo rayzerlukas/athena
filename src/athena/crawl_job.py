@@ -186,7 +186,7 @@ async def record_crawl(
     error: str | None = None,
     job_id: int | None = None,
 ) -> dict[str, Any]:
-    """Store the outcome of a worker crawl as an `Event` (action `crawl`) for the status page
+    """Store the outcome of a worker crawl as an `Event` (action `crawl`) for the web app
     and return its data.
 
     `result` is None when the crawl raised; `error` then names the exception. `job_id`:

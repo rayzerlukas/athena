@@ -10,7 +10,7 @@ import pytest
 
 ROOT = Path(__file__).parents[2]
 PROD = ["-f", str(ROOT / "docker-compose.yml"), "-f", str(ROOT / "docker-compose.prod.yml")]
-ATHENA = ["athena-worker", "athena-mcp", "athena-status"]
+ATHENA = ["athena-worker", "athena-web"]
 
 pytestmark = pytest.mark.skipif(shutil.which("docker") is None, reason="needs docker compose")
 
@@ -59,25 +59,30 @@ def test_prod_requires_a_version():
     assert "ATHENA_VERSION" in result.stderr
 
 
-def test_published_ports_are_configurable_and_stay_local():
-    result = config(
-        ATHENA_VERSION="1.2.3", ATHENA_MCP_PUBLISH_PORT="18471", ATHENA_STATUS_PUBLISH_PORT="18472"
-    )
-    assert result.returncode == 0, result.stderr
-    services = json.loads(result.stdout)["services"]
-    published = {
-        name: [(p["host_ip"], p["published"], p["target"]) for p in services[name]["ports"]]
-        for name in ("athena-mcp", "athena-status")
-    }
-    assert published == {
-        "athena-mcp": [("127.0.0.1", "18471", 8080)],
-        "athena-status": [("127.0.0.1", "18472", 8081)],
-    }
-
-
-def test_published_ports_default_to_8080_and_8081():
+def test_services():
     result = config(ATHENA_VERSION="1.2.3")
     assert result.returncode == 0, result.stderr
     services = json.loads(result.stdout)["services"]
-    assert [p["published"] for p in services["athena-mcp"]["ports"]] == ["8080"]
-    assert [p["published"] for p in services["athena-status"]["ports"]] == ["8081"]
+    assert set(services) == {"postgres", "athena-worker", "athena-web", "athena-backup"}
+    web = services["athena-web"]
+    assert web["command"] == ["python", "-m", "athena", "web"]
+    assert "/health" in " ".join(web["healthcheck"]["test"])
+
+
+def test_published_port_is_configurable_and_stays_local():
+    result = config(ATHENA_VERSION="1.2.3", ATHENA_WEB_PUBLISH_PORT="18471")
+    assert result.returncode == 0, result.stderr
+    services = json.loads(result.stdout)["services"]
+    published = {
+        name: [(p["host_ip"], p["published"], p["target"]) for p in service["ports"]]
+        for name, service in services.items()
+        if service.get("ports")
+    }
+    assert published == {"athena-web": [("127.0.0.1", "18471", 8080)]}
+
+
+def test_published_port_defaults_to_8080():
+    result = config(ATHENA_VERSION="1.2.3")
+    assert result.returncode == 0, result.stderr
+    services = json.loads(result.stdout)["services"]
+    assert [p["published"] for p in services["athena-web"]["ports"]] == ["8080"]

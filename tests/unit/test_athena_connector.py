@@ -1,19 +1,15 @@
 import datetime as dt
 from zoneinfo import ZoneInfo
 
-import pytest
 from mcp import Client
 from sqlalchemy import select
-from starlette.testclient import TestClient
 
-from athena.connector.app import create_app
 from athena.connector.server import build_server
 from athena.db.models import Item, ItemKind
 from athena.extract import extract_pending
 from athena.indexer import index_files
 
 TZ = ZoneInfo("Europe/Berlin")
-TOKEN = "test-token-123"
 
 
 async def populate(sessions, tmp_path, pdf, add_modules):
@@ -157,32 +153,3 @@ async def test_modules_files_and_assignments(sessions, tmp_path, pdf, add_module
     async with Client(build_server(sessions, tz=ZoneInfo("UTC"))) as client:
         open_items = structured(await client.call_tool("open_assignments", {}))
         assert open_items[0]["due_at"] == "2099-01-01T22:59:00Z"
-
-
-def test_http_requires_bearer_token(sessions):
-    app = create_app(sessions, token=TOKEN)
-    body = {
-        "jsonrpc": "2.0",
-        "id": 1,
-        "method": "initialize",
-        "params": {
-            "protocolVersion": "2025-06-18",
-            "capabilities": {},
-            "clientInfo": {"name": "test", "version": "0"},
-        },
-    }
-    headers = {"Accept": "application/json, text/event-stream"}
-    with TestClient(app) as http:
-        assert http.get("/health").json() == {"status": "ok"}
-        assert http.post("/mcp", json=body, headers=headers).status_code == 401
-        wrong = {**headers, "Authorization": "Bearer nope"}
-        assert http.post("/mcp", json=body, headers=wrong).status_code == 401
-        ok = http.post("/mcp", json=body, headers={**headers, "Authorization": f"Bearer {TOKEN}"})
-        assert ok.status_code == 200, ok.text
-        assert ok.json()["result"]["serverInfo"]["name"] == "athena"
-
-
-def test_token_required_for_public_binding(sessions):
-    with pytest.raises(ValueError, match="ATHENA_MCP_TOKEN"):
-        create_app(sessions, token=None, host="0.0.0.0")
-    create_app(sessions, token=None, host="127.0.0.1")  # local development is fine

@@ -39,21 +39,20 @@ Secrets are marked 🔒. Never commit them; keep a copy in a password manager.
 | `ATHENA_CRAWL_INTERVAL_MINUTES` | `180` | Worker crawl interval; `0` disables crawling |
 | `ATHENA_CRAWL_VIDEOS` | `false` | Also download lecture videos (large) |
 
-## MCP connector
+## Web process
+
+`athena web` serves the status page at `/`, the MCP connector at `/mcp` and `/health` on
+one port ([status-page.md](status-page.md), [connector.md](connector.md)).
 
 | Variable | Default | Description |
 |---|---|---|
-| `ATHENA_MCP_TOKEN` 🔒 | – | Bearer token Claude must send. Required unless `ATHENA_MCP_HOST` is a localhost address. Generate with `python -c "import secrets; print(secrets.token_urlsafe(32))"` |
-| `ATHENA_MCP_HOST` | `0.0.0.0` | Listen address |
-| `ATHENA_MCP_PORT` | `8080` | Listen port |
+| `ATHENA_WEB_HOST` | `127.0.0.1` | Listen address. A non-local address requires `ATHENA_MCP_TOKEN`. The status page at `/` has no authentication: never expose it publicly ([deployment.md](deployment.md#tailscale)) |
+| `ATHENA_WEB_PORT` | `8080` | Listen port |
+| `ATHENA_MCP_TOKEN` 🔒 | – | Bearer token Claude must send for `/mcp`. Required unless `ATHENA_WEB_HOST` is a localhost address. Generate with `python -c "import secrets; print(secrets.token_urlsafe(32))"` |
 | `ATHENA_MCP_MAX_PAGES` | `20` | Maximum pages per `read_document` call |
 
-## Status page
-
-| Variable | Default | Description |
-|---|---|---|
-| `ATHENA_STATUS_HOST` | `127.0.0.1` | Listen address of the status page. It has no authentication: never expose it publicly ([status-page.md](status-page.md#access)) |
-| `ATHENA_STATUS_PORT` | `8081` | Listen port |
+Renamed in 0.2.0 (old names are ignored): `ATHENA_WEB_HOST` and `ATHENA_WEB_PORT` replace
+ATHENA_MCP_HOST/ATHENA_MCP_PORT and ATHENA_STATUS_HOST/ATHENA_STATUS_PORT.
 
 ## Docker Compose
 
@@ -64,8 +63,7 @@ Read by Compose (from `.env` next to the compose files), not by athena itself.
 | `COMPOSE_FILE` | `docker-compose.yml` | On the server: `docker-compose.yml:docker-compose.prod.yml` ([deployment.md](deployment.md)) |
 | `ATHENA_VERSION` | – | Server: released image version (`X.Y.Z`); set by `scripts/deploy.sh` |
 | `ATHENA_IMAGE` | `athena:local` | Local stack and E2E tests: image to run instead of building |
-| `ATHENA_MCP_PUBLISH_PORT` | `8080` | Host port of the connector (`athena-mcp`), bound to `127.0.0.1`; change it when another app on the machine uses 8080 |
-| `ATHENA_STATUS_PUBLISH_PORT` | `8081` | Host port of the status page (`athena-status`), bound to `127.0.0.1` |
+| `ATHENA_WEB_PUBLISH_PORT` | `8080` | Host port of `athena-web` (status page and connector), bound to `127.0.0.1`; change it when another app on the machine uses 8080. Replaces ATHENA_MCP_PUBLISH_PORT and ATHENA_STATUS_PUBLISH_PORT (0.2.0) |
 
 ## Tests only
 

@@ -39,8 +39,7 @@ APPS = [
                 "TEST_DATABASE_URL",
                 "IMAGE",
                 "VERSION",
-                "MCP_PUBLISH_PORT",
-                "STATUS_PUBLISH_PORT",
+                "WEB_PUBLISH_PORT",
             }
         ),
     ),

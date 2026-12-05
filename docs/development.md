@@ -30,7 +30,7 @@ tests are skipped; pytest lists every skipped test with its reason at the end of
 (`-rs` in the pytest options), so check that summary if the test count looks low.
 
 End-to-end tests build the images and start the whole stack with Docker Compose
-(project `athena-e2e`, ports 18080/18081, separate volumes):
+(project `athena-e2e`, port 18080, separate volumes):
 
 ```bash
 uv run pytest tests/e2e

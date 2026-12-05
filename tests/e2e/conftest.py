@@ -5,8 +5,8 @@ Env:  E2E_NO_BUILD=1   use existing images (ATHENA_IMAGE, default athena:local)
       E2E_KEEP=1       leave the stack running after the tests (inspect, then
                        `docker compose -p athena-e2e down -v`)
 
-The stack runs as compose project `athena-e2e` on ports 18080 (connector) and 18082
-(status page), so it never touches a local athena stack.
+The stack runs as compose project `athena-e2e` on port 18080 (`athena-web`: status page
+at /, connector at /mcp), so it never touches a local athena stack.
 """
 
 import asyncio
@@ -31,8 +31,7 @@ COMPOSE = [
     "-f",
     str(ROOT / "tests/e2e/docker-compose.e2e.yml"),
 ]
-MCP_URL = "http://127.0.0.1:18080"
-STATUS_URL = "http://127.0.0.1:18082"
+WEB_URL = "http://127.0.0.1:18080"
 MCP_TOKEN = "e2e-token"
 TODAY = dt.date.today()
 SHEET_TEXT_DUE = TODAY + dt.timedelta(days=4)
@@ -141,7 +140,7 @@ async def mcp_client() -> AsyncIterator:
     headers = {"Authorization": f"Bearer {MCP_TOKEN}"}
     async with (
         httpx2.AsyncClient(headers=headers, timeout=30) as http,
-        Client(streamable_http_client(f"{MCP_URL}/mcp", http_client=http)) as client,
+        Client(streamable_http_client(f"{WEB_URL}/mcp", http_client=http)) as client,
     ):
         yield client
 

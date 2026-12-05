@@ -14,7 +14,9 @@ The owner communicates in German; code, comments, commit messages and docs are i
   `src/athena/ilias/`); keep PFERD-specific code inside that package. Tests must never
   hit the real ILIAS. The MCP connector (`src/athena/connector/`, mcp SDK 2.x `MCPServer`)
   is read-only and protected by a bearer token; Claude is used via the owner's
-  subscription, never via the API.
+  subscription, never via the API. One process, `athena web` (`src/athena/web.py`), serves
+  the status page at `/`, the connector at `/mcp` (token checked for `/mcp*` only) and
+  `/health`; the status page has no auth and must never be public.
 - `athena.common` – settings base class (`BaseAppSettings`, env prefix `ATHENA_`), logging,
   version. Formerly the shared library of the monorepo.
 - `_migrate/` – apollo and hephaistos material waiting to move to their own repositories
@@ -34,7 +36,7 @@ and `scripts/check_links.py` enforce settings docs and links.
 Checks and where tests belong: `docs/quality.md`. Every bug found in real use gets a
 regression test in the earliest layer that would have caught it. Run the end-to-end tests
 (`uv run pytest tests/e2e`, needs Docker) for changes to startup, configuration, Compose,
-Dockerfiles or the interaction between worker, connector and status page.
+Dockerfiles or the interaction between worker and the web process (connector, status page).
 
 ## Commands
 ```bash

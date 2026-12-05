@@ -1,7 +1,7 @@
 # Running athena
 
-athena runs the same way on a laptop and on the server: four processes from one image
-(worker, connector, status page) plus Postgres and the backup service.
+athena runs the same way on a laptop and on the server: two processes from one image
+(worker; web: status page and connector) plus Postgres and the backup service.
 
 ## Option A: Docker Compose (recommended)
 
@@ -19,8 +19,7 @@ Services (`docker-compose.yml`):
 |---|---|
 | `postgres` | database (volume `postgres-data`) |
 | `athena-worker` | `athena run`: migrate, crawl/index/extract every interval |
-| `athena-mcp` | `athena mcp`: connector on `127.0.0.1:8080` (`ATHENA_MCP_PUBLISH_PORT`) |
-| `athena-status` | `athena status`: status page on `127.0.0.1:8081` (`ATHENA_STATUS_PUBLISH_PORT`, [status-page.md](status-page.md)) |
+| `athena-web` | `athena web` on `127.0.0.1:8080` (`ATHENA_WEB_PUBLISH_PORT`): status page at `/` ([status-page.md](status-page.md)), connector at `/mcp` ([connector.md](connector.md)), `/health` |
 | `athena-backup` | daily database backup into `./backups` ([below](#backups-and-restore)) |
 
 Downloads go to `./data`. `.env` is
@@ -44,8 +43,8 @@ docker compose -f docker-compose.dev.yml up -d   # only Postgres
 cp .env.example .env
 uv run python -m athena modules add os 123456     # see "Modules" below
 uv run python -m athena run                      # worker (Ctrl+C to stop)
-uv run python -m athena mcp                      # connector, in a second terminal
-uv run python -m athena status                   # status page on http://127.0.0.1:8081
+uv run python -m athena web                      # in a second terminal: status page on
+                                                 # http://127.0.0.1:8080, connector at /mcp
 ```
 
 ## First start checklist
@@ -54,9 +53,9 @@ uv run python -m athena status                   # status page on http://127.0.0
 2. Set `ATHENA_ILIAS_USERNAME`, `ATHENA_ILIAS_PASSWORD`, `ATHENA_ILIAS_TOTP_SECRET`.
 3. Test one course: `uv run python -m athena crawl --module <key>`.
 4. Check the result: `uv run python -m athena search "<a word from the slides>"`.
-5. Set `ATHENA_MCP_TOKEN`, start the connector and try it with Claude Code
+5. Start `athena web` and try the connector with Claude Code
    ([connector.md](connector.md)).
-6. Open the status page at <http://127.0.0.1:8081> and check the last crawl
+6. Open the status page at <http://127.0.0.1:8080> and check the last crawl
    ([status-page.md](status-page.md)).
 
 ## Modules
@@ -106,9 +105,8 @@ In Docker: `docker compose exec athena-worker athena modules …` (on Umbrel:
 | `athena crawl [--module KEY] [--index-only]` | one crawl → index → extract cycle |
 | `athena extract [--force]` | extract text from new/changed files (or all) |
 | `athena search QUERY [--module M] [--limit N]` | full-text search from the terminal |
-| `athena mcp` | serve the MCP connector |
+| `athena web` | serve the status page at `/`, the MCP connector at `/mcp` and `/health` |
 | `athena health worker` | exit 0 if the worker beat within 5 minutes (container health check) |
-| `athena status` | serve the read-only status page ([status-page.md](status-page.md)) |
 
 Run them as `uv run athena …` (or `uv run python -m athena …`) locally or
 `docker compose exec athena-worker athena …` in Docker.
@@ -118,7 +116,8 @@ Run them as `uv run athena …` (or `uv run python -m athena …`) locally or
 The worker writes a heartbeat into the database every minute (`heartbeats` table,
 [data-model.md](data-model.md)). `athena health worker` exits 0 if the heartbeat is
 younger than 5 minutes; Compose uses it as the container health check, so `docker compose ps` shows a hanging worker as `unhealthy` even though its
-container still runs. The connector and the status page answer `/health`.
+container still runs. `athena-web` answers `/health`; Compose uses it as that container's
+health check.
 
 On top of that:
 - the status page shows the heartbeat and the next planned crawl
@@ -149,10 +148,10 @@ backup on the same disk doesn't survive a broken disk.
 ### Restore
 
 ```bash
-docker compose stop athena-worker athena-mcp athena-status
+docker compose stop athena-worker athena-web
 docker compose exec athena-backup sh -c \
   'pg_restore --clean --if-exists --no-owner --dbname=athena /backups/athena-2026-11-10.dump'
-docker compose start athena-worker athena-mcp athena-status
+docker compose start athena-worker athena-web
 ```
 
 `--clean` replaces the current contents. To look at a backup without touching the live

@@ -19,25 +19,16 @@ services:
     volumes: !override
       - ${E2E_WORKDIR:?set E2E_WORKDIR}/data:/data/files
 
-  athena-mcp:
-    env_file: !override
-      - tests/e2e/e2e.env
-    environment: *e2e-env
-    volumes: !override
-      - ${E2E_WORKDIR:?set E2E_WORKDIR}/data:/data/files
-    ports: !override
-      - "127.0.0.1:18080:8080"
-
-  athena-status:
+  athena-web:
     env_file: !override
       - tests/e2e/e2e.env
     environment:
       <<: *e2e-env
-      ATHENA_STATUS_HOST: 0.0.0.0
+      ATHENA_WEB_HOST: 0.0.0.0
     volumes: !override
       - ${E2E_WORKDIR:?set E2E_WORKDIR}/data:/data/files
     ports: !override
-      - "127.0.0.1:18082:8081"
+      - "127.0.0.1:18080:8080"
 
   athena-backup:
     volumes: !override

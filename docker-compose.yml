@@ -1,8 +1,8 @@
 # Run athena locally as containers (same images as on the server):
 #   cp .env.example .env    # fill in ILIAS credentials and ATHENA_MCP_TOKEN
 #   docker compose up -d --build
-# Services: postgres, athena-worker (crawl + index + extract), athena-mcp (connector on :8080),
-# athena-status (status page on :8081), athena-backup (database backups into ./backups).
+# Services: postgres, athena-worker (crawl + index + extract), athena-web (status page at /,
+# connector at /mcp, on 127.0.0.1:8080), athena-backup (database backups into ./backups).
 # Data lives in ./data (downloads), the postgres-data volume and ./backups.
 # Add modules: docker compose exec athena-worker athena modules add <key> <ilias_ref>
 # See docs/athena/operations.md.
@@ -51,36 +51,18 @@ services:
       start_period: 5m
       start_interval: 5s
 
-  athena-mcp:
+  athena-web:  # status page at / (no auth), connector at /mcp (bearer token), /health
     <<: *athena
-    command: ["python", "-m", "athena", "mcp"]
+    command: ["python", "-m", "athena", "web"]
     environment:
       <<: *athena-env
-      ATHENA_MCP_HOST: 0.0.0.0
-      ATHENA_MCP_PORT: "8080"
+      ATHENA_WEB_HOST: 0.0.0.0  # inside the container; requires ATHENA_MCP_TOKEN
+      ATHENA_WEB_PORT: "8080"
     ports:
-      - "127.0.0.1:${ATHENA_MCP_PUBLISH_PORT:-8080}:8080"  # local only; expose publicly via Tailscale Funnel
+      # local only; never expose / publicly: see docs/athena/deployment.md#tailscale
+      - "127.0.0.1:${ATHENA_WEB_PUBLISH_PORT:-8080}:8080"
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health')"]
-      interval: 5s
-      retries: 20
-    depends_on:
-      postgres:
-        condition: service_healthy
-      athena-worker:
-        condition: service_started
-
-  athena-status:
-    <<: *athena
-    command: ["python", "-m", "athena", "status"]
-    environment:
-      <<: *athena-env
-      ATHENA_STATUS_HOST: 0.0.0.0
-      ATHENA_STATUS_PORT: "8081"
-    ports:
-      - "127.0.0.1:${ATHENA_STATUS_PUBLISH_PORT:-8081}:8081"  # no authentication: local / tailnet only, never via Funnel
-    healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8081/health')"]
       interval: 5s
       retries: 20
     depends_on:

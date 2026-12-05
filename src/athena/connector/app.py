@@ -1,9 +1,9 @@
 """HTTP app for the MCP connector: Streamable HTTP at /mcp, bearer-token auth.
 
-Claude connects from Anthropic's cloud, so the server must be reachable from
+Claude connects from Anthropic's cloud, so the connector must be reachable from
 the internet (e.g. via Tailscale Funnel) and protected: every request to /mcp
-needs `Authorization: Bearer <ATHENA_MCP_TOKEN>`. `/health` is open and only
-returns {"status": "ok"}.
+needs `Authorization: Bearer <ATHENA_MCP_TOKEN>`. The app is mounted at /mcp in
+the web process (`athena.web`), which puts `BearerAuth` in front of it.
 """
 
 import hmac
@@ -11,20 +11,19 @@ from zoneinfo import ZoneInfo
 
 from mcp.server.transport_security import TransportSecuritySettings
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
-from starlette.requests import Request
-from starlette.responses import JSONResponse, Response
+from starlette.applications import Starlette
+from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from athena.connector.server import DEFAULT_TZ, build_server
 
-LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1"}
-PUBLIC_PATHS = {"/health"}
+MCP_PATH = "/mcp"
 
 
 class BearerAuth:
-    """ASGI middleware: reject requests without the expected bearer token.
+    """ASGI middleware: reject HTTP requests without the expected bearer token.
 
-    Paths in PUBLIC_PATHS stay open. Lifespan events pass through untouched.
+    Lifespan events pass through untouched.
     """
 
     def __init__(self, app: ASGIApp, token: str) -> None:
@@ -32,7 +31,7 @@ class BearerAuth:
         self.expected = f"Bearer {token}".encode()
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] == "http" and scope["path"] not in PUBLIC_PATHS:
+        if scope["type"] == "http":
             given = dict(scope["headers"]).get(b"authorization", b"")
             if not hmac.compare_digest(given, self.expected):
                 response = JSONResponse(
@@ -45,35 +44,26 @@ class BearerAuth:
         await self.app(scope, receive, send)
 
 
-def create_app(
+def create_mcp_app(
     sessions: async_sessionmaker[AsyncSession],
-    token: str | None,
-    host: str = "0.0.0.0",
     max_pages: int = 20,
     open_sheet_max_age_days: int = 14,
     tz: ZoneInfo = DEFAULT_TZ,
-) -> ASGIApp:
-    """Build the ASGI app. Without a token, only localhost binding is allowed."""
-    if not token and host not in LOCAL_HOSTS:
-        raise ValueError(
-            "ATHENA_MCP_TOKEN is required when the connector listens on a non-local address"
-        )
+) -> Starlette:
+    """The MCP endpoint at `MCP_PATH`, without authentication.
+
+    Its lifespan runs the MCP session manager: whoever mounts it must forward
+    lifespan events to it.
+    """
     server = build_server(
         sessions, max_pages=max_pages, open_sheet_max_age_days=open_sheet_max_age_days, tz=tz
     )
-
-    @server.custom_route("/health", methods=["GET"])
-    async def health(_: Request) -> Response:
-        return JSONResponse({"status": "ok"})
-
-    app = server.streamable_http_app(
-        streamable_http_path="/mcp",
+    return server.streamable_http_app(
+        streamable_http_path=MCP_PATH,
         stateless_http=True,  # no server-side sessions: robust behind proxies and restarts
         json_response=True,
         # Host-header checks protect unauthenticated local servers against DNS rebinding.
         # Here the bearer token protects the endpoint, and the public hostname (Funnel)
         # is not known in advance, so the check is disabled.
         transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False),
-        host=host,
     )
-    return BearerAuth(app, token) if token else app

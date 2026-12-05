@@ -2,6 +2,17 @@
 
 Short records of choices that shape the project. Newest first.
 
+### Public images, private repository
+The GHCR package `athena` is public; the repository stays private. umbrelOS pulls an app's
+images through the Docker Engine API without registry credentials, even when the device
+is logged in to GHCR (reproduced with Docker 29.9.3 and umbrelOS' daemon settings, #70).
+A private image would need a manual `docker pull` over SSH before every install and
+update, or a pull-through registry as an extra app on the device. A public image keeps
+installs and updates in the umbrelOS UI and puts no GitHub token on the device. The price
+is readable Python code for anyone who pulls the image; it contains no secrets, which
+live only in the environment on the device. Nothing secret may ever be baked into the
+image (`.dockerignore`, review of the `Dockerfile`).
+
 ### One private repository per app, no monorepo
 athena, apollo and hephaistos each get their own private repository; "olymp" is the
 name for the whole (GitHub topic) and for the one public repository, `rayzerlukas/olymp`:

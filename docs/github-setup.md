@@ -20,6 +20,10 @@ repositories on the free plan.
       (*Profile → Packages → package → Package settings → Manage Actions access*): add
       repository `athena` with role **Admin**. Then run *Actions → Cleanup images* once by
       hand (dry run) and check the list.
+- [ ] **Public image**: package `athena` (*Profile → Packages → package → Package
+      settings → Danger Zone → Change visibility*): **Public**
+      ([decisions.md](decisions.md#public-images-private-repository)). Check that it works
+      without a login: `docker logout ghcr.io; docker pull ghcr.io/rayzerlukas/athena:main`.
 - [ ] **Dependabot alerts** on (*Settings → Code security*).
 - [ ] **Local**: `uv run pre-commit install` once per clone.
 

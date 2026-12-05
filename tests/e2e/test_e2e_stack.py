@@ -47,8 +47,8 @@ async def test_worker_indexed_and_connector_searches(indexed):
 
 async def test_sheet_deadline_only_from_ilias(indexed):
     async with mcp_client() as client:
-        items = result(await client.call_tool("open_assignments", {}))
-    sheets = [a for a in items if a["kind"] == "exercise_sheet"]
+        found = result(await client.call_tool("open_assignments", {}))
+    sheets = [a for a in found["assignments"] if a["kind"] == "exercise_sheet"]
     assert [(s["module"], s["number"]) for s in sheets] == [("os", 1), ("os", 2)]
     # the ILIAS exercise page gives the deadline, not "Abgabe bis ..." in the sheet text;
     # returned in local time with its offset, not in UTC
@@ -56,6 +56,13 @@ async def test_sheet_deadline_only_from_ilias(indexed):
     expected = dt.datetime.combine(ILIAS_DUE, dt.time(9, 0), tzinfo=ZoneInfo("Europe/Berlin"))
     assert due == expected and due.utcoffset() == expected.utcoffset()
     assert sheets[1]["due_at"] is None  # no deadline in ILIAS: deadline unknown
+    # crawl health (#76): the worker's fixture crawl succeeded (no ILIAS download) and the
+    # connector reads it from the shared database. `stale` is not asserted: with the 1-minute
+    # E2E interval it depends on timing.
+    crawl = found["crawl"]
+    assert crawl["enabled"] is True and crawl["last_error"] is None, crawl
+    assert crawl["last_success_at"] is not None, crawl
+    assert crawl["last_success_at"][-6:] in ("+01:00", "+02:00")  # local time
 
 
 async def test_modules_cli(indexed):
@@ -72,7 +79,7 @@ async def test_modules_cli(indexed):
     assert "tmp-e2e\ttmp-e2e\tILIAS 1, 2" in athena_cli("modules", "list", env=env).stdout
     assert athena_cli("modules", "add", "Bad/Key", "1", env=env).returncode == 1
     async with mcp_client() as client:
-        modules = result(await client.call_tool("list_modules", {}))
+        modules = result(await client.call_tool("list_modules", {}))["modules"]
     assert [m["id"] for m in modules] == ["la", "os", "tmp-e2e"]
 
     folder.mkdir()

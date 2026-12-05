@@ -60,6 +60,58 @@ def test_broken_start_time_is_ignored():
     assert health.problem(NOW, beat, None, 180) is None
 
 
+# --- crawl_health (connector, #76) -------------------------------------------
+
+
+def crawled(hours: float, status: str = "ok", error: str | None = None) -> health.CrawlRecord:
+    return health.CrawlRecord(ago(hours), status, error)
+
+
+def test_crawl_health_fresh():
+    found = health.crawl_health(NOW, worker(0.5), crawled(1), ago(1), 180)
+    assert found == health.CrawlHealth(True, ago(1), None, stale=False)
+
+
+def test_crawl_health_stale_without_recent_success():
+    found = health.crawl_health(NOW, worker(0.5), crawled(6.5), ago(6.5), 180)
+    assert found.stale and found.last_error is None
+    # never succeeded
+    assert health.crawl_health(NOW, worker(0.5), None, None, 180).stale
+
+
+def test_crawl_health_long_crawl_in_progress():
+    """The interval is the wait after a crawl: a long crawl must not turn the data stale."""
+    busy = worker(0.5, state="crawling")
+    assert not health.crawl_health(NOW, busy, crawled(7), ago(7), 180).stale
+    assert health.crawl_health(NOW, worker(0.5, state="idle"), crawled(7), ago(7), 180).stale
+    # but not forever: a crawl that hangs makes it stale after three intervals
+    assert health.crawl_health(NOW, busy, crawled(9.5), ago(9.5), 180).stale
+
+
+def test_crawl_health_last_crawl_failed():
+    found = health.crawl_health(NOW, worker(0.5), crawled(0.5, "failed"), ago(1), 180)
+    assert found.stale and found.last_error == health.DOWNLOAD_FAILED
+    error = crawled(0.5, "error", "X" * 500)
+    found = health.crawl_health(NOW, worker(0.5), error, ago(1), 180)
+    assert found.stale and found.last_error and "XXX" in found.last_error
+    assert len(found.last_error) < 150  # kept short
+    found = health.crawl_health(NOW, worker(0.5), crawled(0.5, "error"), ago(1), 180)
+    assert found.last_error and "unknown" in found.last_error
+
+
+def test_crawl_health_worker_down():
+    found = health.crawl_health(NOW, worker(10), crawled(1), ago(1), 180)
+    assert found.stale and found.last_error == health.WORKER_NOT_RUNNING
+    # worker down wins over a failed crawl: it says why nothing changes any more
+    found = health.crawl_health(NOW, None, crawled(1, "failed"), ago(2), 180)
+    assert found.last_error == health.WORKER_NOT_RUNNING
+
+
+def test_crawl_health_disabled():
+    found = health.crawl_health(NOW, None, crawled(100, "failed"), ago(200), 0)
+    assert found == health.CrawlHealth(False, ago(200), None, stale=False)
+
+
 DOWN = Problem("worker_down", "down 6 min")
 DOWN_LATER = Problem("worker_down", "down 11 min")
 NO_CRAWL = Problem("no_crawl", "no crawl")
@@ -91,6 +143,16 @@ async def test_beat_upserts_and_check(sessions):
         session.add(Event(source="crawler", action="crawl", entity="crawl", data={}))
         await session.commit()
         assert await health.last_crawl_at(session) is not None
+        last, success_at = await health.last_crawls(session)
+        assert last is not None and last.status == "?" and success_at is None
+        data = {"status": "ok"}
+        session.add(Event(source="crawler", action="crawl", entity="crawl", data=data))
+        data = {"status": "error", "error": "OSError"}
+        session.add(Event(source="crawler", action="crawl", entity="crawl", data=data))
+        await session.commit()
+        last, success_at = await health.last_crawls(session)
+        assert last is not None and (last.status, last.error) == ("error", "OSError")
+        assert success_at is not None
 
 
 async def test_heartbeat_loop_beats_until_stopped(sessions):

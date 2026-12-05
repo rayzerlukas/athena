@@ -20,6 +20,7 @@ from athena.db.models import (
     OutlineEntry,
 )
 from athena.extract import PDF_SUFFIXES, is_extractable
+from athena.health import load_crawl_health
 from athena.search import read_pages, search
 from athena.timefmt import local
 
@@ -44,6 +45,10 @@ How to use it:
   names like "Klausur", "Altklausur", "Exam") or search_documents, read them with
   read_document, and relate them to the lecture via outline and search.
 - Times are local (the user's timezone) with their UTC offset; state them as they are.
+- open_assignments and list_modules include crawl: how fresh athena's data is. When
+  crawl.stale is true, tell the user, since new sheets, deadlines and files may be
+  missing: "athena's data is from <last_success_at>" (or, if it is null, "no crawl has
+  succeeded yet"), followed by the reason in last_error if it is set.
 - When you use the material, cite it as <file path>, p. <page> (and the chapter if known).
 - Pages can be empty when a PDF has no extractable text (e.g. scanned slides).
 """
@@ -147,6 +152,34 @@ class Assignment(BaseModel):
     file_ids: list[int] = []
 
 
+class CrawlStatus(BaseModel):
+    last_success_at: dt.datetime | None = Field(
+        description="End of the last successful ILIAS crawl, local time with UTC offset. "
+        "Null: no crawl has succeeded yet"
+    )
+    last_error: str | None = Field(
+        description="Why athena's data is not being refreshed (last crawl failed, worker "
+        "not running); null if nothing is wrong"
+    )
+    stale: bool = Field(
+        description="True: athena's data may be outdated (last success older than two "
+        "crawl intervals, the last crawl failed, or the worker is not running). Tell the user"
+    )
+    enabled: bool = Field(
+        description="False: automatic crawling is switched off, data is never refreshed"
+    )
+
+
+class ModuleList(BaseModel):
+    modules: list[ModuleInfo]
+    crawl: CrawlStatus
+
+
+class OpenAssignments(BaseModel):
+    assignments: list[Assignment]
+    crawl: CrawlStatus
+
+
 async def _check_module(session: AsyncSession, module: str, by_name: bool = False) -> None:
     """Raise a ToolError naming the valid ids if a module filter matches nothing.
 
@@ -171,13 +204,26 @@ def build_server(
     max_pages: int = 20,
     open_sheet_max_age_days: int = 14,
     tz: ZoneInfo = DEFAULT_TZ,
+    crawl_interval_minutes: int = 180,
 ) -> MCPServer:
-    """The MCP server; times in results are converted to `tz`."""
+    """The MCP server; times in results are converted to `tz`.
+
+    `crawl_interval_minutes` is the worker's interval, to judge whether data is stale.
+    """
     server = MCPServer(
         "athena",
         title="athena: course material",
         instructions=INSTRUCTIONS,
     )
+
+    async def crawl_status(session: AsyncSession, now: dt.datetime) -> CrawlStatus:
+        found = await load_crawl_health(session, now, crawl_interval_minutes)
+        return CrawlStatus(
+            last_success_at=local(found.last_success_at, tz),
+            last_error=found.last_error,
+            stale=found.stale,
+            enabled=found.enabled,
+        )
 
     @server.tool(annotations=READ_ONLY)
     async def search_documents(
@@ -314,8 +360,11 @@ def build_server(
         )
 
     @server.tool(annotations=READ_ONLY)
-    async def list_modules() -> list[ModuleInfo]:
-        """List the courses (modules) with file counts and number of open exercise sheets."""
+    async def list_modules() -> ModuleList:
+        """List the courses (modules) with file counts and number of open exercise sheets.
+
+        crawl says how fresh athena's data is; mention it to the user if crawl.stale.
+        """
         files = select(func.count(File.id)).where(File.module_id == Module.id).scalar_subquery()
         open_sheets = (
             select(func.count(Item.id))
@@ -329,7 +378,8 @@ def build_server(
         stmt = select(Module, files, open_sheets).order_by(Module.key)
         async with sessions() as session:
             rows = (await session.execute(stmt)).all()
-        return [
+            crawl = await crawl_status(session, dt.datetime.now(dt.UTC))
+        modules = [
             ModuleInfo(
                 id=m.key,
                 name=m.name,
@@ -339,6 +389,7 @@ def build_server(
             )
             for m, n_files, n_open in rows
         ]
+        return ModuleList(modules=modules, crawl=crawl)
 
     @server.tool(annotations=READ_ONLY)
     async def list_files(module: str, path_contains: str | None = None) -> list[FileInfo]:
@@ -373,12 +424,13 @@ def build_server(
         ]
 
     @server.tool(annotations=READ_ONLY)
-    async def open_assignments(include_overdue: bool = False) -> list[Assignment]:
+    async def open_assignments(include_overdue: bool = False) -> OpenAssignments:
         """Exercise sheets that still need work.
 
         A sheet is open if it is not marked as submitted and its ILIAS deadline is not over;
         sheets without a deadline in ILIAS (due_at null: deadline unknown) count as open for
         a limited time after they appeared. Times are local with their UTC offset.
+        crawl says how fresh athena's data is; mention it to the user if crawl.stale.
 
         Args:
             include_overdue: Also list sheets whose deadline has passed (marked overdue).
@@ -407,8 +459,9 @@ def build_server(
             ).all():
                 if item_id is not None:  # filtered by the query; narrows the type
                     file_ids.setdefault(item_id, []).append(fid)
+            crawl = await crawl_status(session, now)
 
-        return [
+        assignments = [
             Assignment(
                 module=s.module,
                 module_name=s.module_name,
@@ -421,5 +474,6 @@ def build_server(
             )
             for s in sheets
         ]
+        return OpenAssignments(assignments=assignments, crawl=crawl)
 
     return server

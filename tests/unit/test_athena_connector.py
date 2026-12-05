@@ -6,9 +6,10 @@ from mcp import Client
 from sqlalchemy import select
 from starlette.testclient import TestClient
 
+from athena import health
 from athena.connector.app import create_app
 from athena.connector.server import build_server
-from athena.db.models import Item, ItemKind
+from athena.db.models import Event, Item, ItemKind
 from athena.extract import extract_pending
 from athena.indexer import index_files
 
@@ -119,7 +120,7 @@ async def test_unknown_filters_name_the_valid_ids(sessions, tmp_path, pdf, add_m
 async def test_modules_files_and_assignments(sessions, tmp_path, pdf, add_modules):
     await populate(sessions, tmp_path, pdf, add_modules)
     async with Client(build_server(sessions)) as client:
-        modules = structured(await client.call_tool("list_modules", {}))
+        modules = structured(await client.call_tool("list_modules", {}))["modules"]
         by_id = {m["id"]: m for m in modules}
         assert by_id["os"]["files"] == 4
         assert by_id["os"]["open_sheets"] == 2
@@ -140,7 +141,7 @@ async def test_modules_files_and_assignments(sessions, tmp_path, pdf, add_module
         assert len(blatt) == 3
         assert all(f["downloaded_at"][-6:] in ("+01:00", "+02:00") for f in files)
 
-        open_items = structured(await client.call_tool("open_assignments", {}))
+        open_items = structured(await client.call_tool("open_assignments", {}))["assignments"]
         assert all(not a["overdue"] for a in open_items)
         assert [(a["module"], a["kind"], a["number"]) for a in open_items] == [
             ("os", "exercise_sheet", 2),  # sheet 1 is submitted
@@ -155,8 +156,72 @@ async def test_modules_files_and_assignments(sessions, tmp_path, pdf, add_module
 
     # times follow the configured timezone
     async with Client(build_server(sessions, tz=ZoneInfo("UTC"))) as client:
-        open_items = structured(await client.call_tool("open_assignments", {}))
+        open_items = structured(await client.call_tool("open_assignments", {}))["assignments"]
         assert open_items[0]["due_at"] == "2099-01-01T22:59:00Z"
+
+
+async def add_crawl(sessions, status: str, minutes_ago: float, error: str | None = None):
+    at = dt.datetime.now(dt.UTC) - dt.timedelta(minutes=minutes_ago)
+    async with sessions() as session:
+        data = {"status": status, "error": error}
+        session.add(
+            Event(source="crawler", action="crawl", entity="crawl", data=data, created_at=at)
+        )
+        await session.commit()
+
+
+async def crawl_of(client, tool: str) -> dict:
+    return structured(await client.call_tool(tool, {}))["crawl"]
+
+
+async def test_crawl_health_in_open_assignments_and_modules(sessions):
+    """#76: Claude must notice stale data; there are no notifications."""
+    async with sessions() as session:
+        await health.beat(session, "worker", {"started_at": "2026-01-01T00:00:00+00:00"})
+    server = build_server(sessions, crawl_interval_minutes=60)
+    async with Client(server) as client:
+        # no crawl yet
+        crawl = await crawl_of(client, "open_assignments")
+        assert crawl == {
+            "last_success_at": None,
+            "last_error": None,
+            "stale": True,
+            "enabled": True,
+        }
+
+        # fresh: a successful crawl within two intervals, in local time
+        await add_crawl(sessions, "ok", 90)
+        for tool in ("open_assignments", "list_modules"):
+            crawl = await crawl_of(client, tool)
+            assert crawl["stale"] is False and crawl["last_error"] is None, tool
+            assert crawl["last_success_at"][-6:] in ("+01:00", "+02:00")
+
+        # the last crawl failed: stale, even though the last success is recent
+        await add_crawl(sessions, "failed", 30)
+        crawl = await crawl_of(client, "list_modules")
+        assert crawl["stale"] is True
+        assert "ILIAS download failed" in crawl["last_error"]
+        await add_crawl(sessions, "error", 20, error="ConnectTimeout")
+        crawl = await crawl_of(client, "open_assignments")
+        assert crawl["stale"] is True and "ConnectTimeout" in crawl["last_error"]
+
+        # recovered, then the last success is older than two intervals
+        await add_crawl(sessions, "ok", 121)
+        crawl = await crawl_of(client, "open_assignments")
+        assert crawl["stale"] is True and crawl["last_error"] is None
+
+    # crawling disabled: never stale
+    async with Client(build_server(sessions, crawl_interval_minutes=0)) as client:
+        crawl = await crawl_of(client, "open_assignments")
+        assert crawl["enabled"] is False and crawl["stale"] is False
+        assert crawl["last_success_at"] is not None
+
+
+async def test_crawl_health_worker_down(sessions):
+    await add_crawl(sessions, "ok", 5)
+    async with Client(build_server(sessions, crawl_interval_minutes=60)) as client:
+        crawl = await crawl_of(client, "open_assignments")  # no heartbeat at all
+    assert crawl["stale"] is True and crawl["last_error"].startswith("worker not running")
 
 
 def test_http_requires_bearer_token(sessions):

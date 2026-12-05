@@ -7,6 +7,8 @@ script after each run.
   beating and turns unhealthy, even though its container still runs.
 - `problem` and `backup_problem` say what is wrong (worker down, no crawl for two
   intervals, backups failing or missing) for the status page.
+- `crawl_health` tells the connector how fresh the crawled data is, from the `crawl`
+  events and the worker heartbeat.
 """
 
 import asyncio
@@ -77,6 +79,95 @@ async def last_crawl_at(session: AsyncSession) -> dt.datetime | None:
     return await session.scalar(
         select(Event.created_at).where(Event.action == "crawl").order_by(Event.id.desc()).limit(1)
     )
+
+
+@dataclass(frozen=True)
+class CrawlRecord:
+    """A finished worker crawl (its `crawl` event, see `crawl_job.record_crawl`)."""
+
+    at: dt.datetime
+    status: str
+    """`ok`, `failed` (ILIAS download failed) or `error` (the crawl raised)."""
+    error: str | None = None
+    """For `error`: the exception's class name, never its message."""
+
+
+async def last_crawls(session: AsyncSession) -> tuple[CrawlRecord | None, dt.datetime | None]:
+    """The last finished crawl, whatever its result, and when the last successful one ended."""
+    last = await session.scalar(
+        select(Event).where(Event.action == "crawl").order_by(Event.id.desc()).limit(1)
+    )
+    success_at = await session.scalar(
+        select(Event.created_at)
+        .where(Event.action == "crawl", Event.data["status"].as_string() == "ok")
+        .order_by(Event.id.desc())
+        .limit(1)
+    )
+    record = None
+    if last is not None:
+        data = last.data or {}
+        error = data.get("error")
+        record = CrawlRecord(
+            last.created_at, str(data.get("status") or "?"), str(error) if error else None
+        )
+    return record, success_at
+
+
+WORKER_NOT_RUNNING = "worker not running, nothing is being crawled"
+DOWNLOAD_FAILED = "ILIAS download failed (e.g. login failed or ILIAS unreachable)"
+CRAWL_ERROR = "crawl failed with an internal error ({error})"
+MAX_ERROR_CHARS = 80
+"""`error` is an exception class name; the cap keeps `last_error` short whatever it holds."""
+
+
+@dataclass(frozen=True)
+class CrawlHealth:
+    """How fresh the crawled data is, for the connector (in English, Claude reads it)."""
+
+    enabled: bool
+    """False with `crawl_interval_minutes` 0: nothing is crawled, so nothing is stale."""
+    last_success_at: dt.datetime | None
+    last_error: str | None
+    stale: bool
+
+
+def crawl_health(
+    now: dt.datetime,
+    worker: Beat | None,
+    last: CrawlRecord | None,
+    last_success_at: dt.datetime | None,
+    crawl_interval_minutes: int,
+) -> CrawlHealth:
+    """Stale when crawling is enabled and the worker is down (see `problem`), the last
+    crawl failed, or no crawl succeeded within two intervals (or ever).
+
+    The interval is the wait after a crawl finishes, so a long, healthy crawl pushes the
+    next success past two intervals: while the worker is crawling, a success within three
+    intervals still counts as fresh. With crawling disabled the data is deliberately not
+    refreshed; it is never stale.
+    """
+    if crawl_interval_minutes <= 0:
+        return CrawlHealth(False, last_success_at, None, stale=False)
+    error = None
+    found = problem(now, worker, last.at if last else None, crawl_interval_minutes)
+    if found is not None and found.kind == "worker_down":
+        error = WORKER_NOT_RUNNING
+    elif last is not None and last.status == "failed":
+        error = DOWNLOAD_FAILED
+    elif last is not None and last.status != "ok":
+        error = CRAWL_ERROR.format(error=(last.error or "unknown")[:MAX_ERROR_CHARS])
+    crawling = worker is not None and worker.data.get("state") == "crawling"
+    max_age = dt.timedelta(minutes=(3 if crawling else 2) * crawl_interval_minutes)
+    too_old = last_success_at is None or now - last_success_at > max_age
+    return CrawlHealth(True, last_success_at, error, stale=error is not None or too_old)
+
+
+async def load_crawl_health(
+    session: AsyncSession, now: dt.datetime, crawl_interval_minutes: int
+) -> CrawlHealth:
+    worker = (await heartbeats(session)).get("worker")
+    last, success_at = await last_crawls(session)
+    return crawl_health(now, worker, last, success_at, crawl_interval_minutes)
 
 
 def fmt_age(age: dt.timedelta) -> str:

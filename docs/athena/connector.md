@@ -13,9 +13,9 @@ All tools are read-only (`readOnlyHint`).
 | `search_documents` | `query`, `module?`, `limit?` (1-50, default 10), `include_submissions?` (own uploads, default no) | Ranked page hits: `file_id`, `path`, `page`, `page_count`, `module`, `snippet`, `other_pages` (further matching pages of the same file), `chapter` (outline entry of the page; empty without PDF bookmarks); see [ranking](search.md#ranking) |
 | `read_document` | `file_id`, `first_page?` (default 1), `last_page?` | Page texts, at most `ATHENA_MCP_MAX_PAGES` per call, plus a `note` telling Claude how to continue, or why there is no text (not extracted yet, extraction failed, or a file type athena does not extract, such as images, archives or slides in `.pptx`) |
 | `outline` | `file_id` | Chapters with page ranges, from the PDF's bookmarks (see [outline](search.md#outline)); without entries a `note` says why: no bookmarks, not a PDF (outlines exist only for PDFs with bookmarks), or no text (as for `read_document`) |
-| `list_modules` | – | Modules with their ILIAS course refs, number of files and open exercise sheets |
+| `list_modules` | – | `modules`: modules with their ILIAS course refs, number of files and open exercise sheets; `crawl`: [crawl health](#crawl-health) |
 | `list_files` | `module`, `path_contains?` | Documents of a module (newest first) with `file_id`, page count, sheet number, `downloaded_at` |
-| `open_assignments` | `include_overdue?` | [Open exercise sheets](#open-sheets); overdue sheets only with `include_overdue`, marked `overdue`. A sheet's `due_at` is its ILIAS deadline, `null` if unknown |
+| `open_assignments` | `include_overdue?` | `assignments`: [open exercise sheets](#open-sheets); overdue sheets only with `include_overdue`, marked `overdue`. A sheet's `due_at` is its ILIAS deadline, `null` if unknown. `crawl`: [crawl health](#crawl-health) |
 
 An unknown `file_id` or module is an error whose message names the valid ids
 (e.g. `Unknown module 'dt'. … valid module ids: la, os.`), so Claude can correct itself
@@ -26,7 +26,7 @@ athena knows no semesters, exam dates or lecture schedules ([decisions.md](../de
 the modules are the current ones, managed with `athena modules`
 ([operations.md](operations.md#modules)).
 
-All times (`due_at`, `downloaded_at`) are in local time (`ATHENA_TIMEZONE`)
+All times (`due_at`, `downloaded_at`, `last_success_at`) are in local time (`ATHENA_TIMEZONE`)
 with their UTC offset, e.g. `2026-12-09T12:00:00+01:00`. Found in real use: with UTC times
 (`…T09:00:00Z`) Claude told the user "09:00 (UTC)" for a 10:00 exam.
 
@@ -42,8 +42,34 @@ A sheet is **open** if it is not marked as submitted and
 The status page uses the same rules. Sheets are marked as submitted from your
 own ILIAS submissions ([own submissions](ilias-crawler.md#own-submissions)).
 
+### Crawl health
+
+athena sends no notifications; Claude is the only interface, so Claude has to notice when
+athena's data is outdated. `open_assignments` and `list_modules` therefore return a
+`crawl` object next to their results:
+
+| Field | Meaning |
+|---|---|
+| `last_success_at` | End of the last successful crawl (local time), `null` if none succeeded yet |
+| `last_error` | Why the data is not refreshed, `null` if nothing is wrong: `worker not running, nothing is being crawled`, `ILIAS download failed (…)` (e.g. login failed), or `crawl failed with an internal error (<exception class>)` |
+| `stale` | `true` if the last successful crawl is older than 2 × `ATHENA_CRAWL_INTERVAL_MINUTES` (3 × while a crawl is running) or there is none, the last crawl failed, or the worker is not running |
+| `enabled` | `false` if crawling is disabled (`ATHENA_CRAWL_INTERVAL_MINUTES=0`) |
+
+The server's instructions tell Claude to mention it when `stale` is true ("athena's data
+is from …, the last crawl failed: …"). The source is the worker's `crawl` events and its
+heartbeat, the same as for the [status page](status-page.md); nothing extra is stored.
+The worker counts as not running when its heartbeat is older than 5 minutes; this
+takes precedence over the result of the last crawl, since it explains why nothing changes.
+The interval is the wait after a crawl finishes, so a long crawl delays the next success:
+while the worker is crawling, a last success within 3 × the interval still counts as fresh.
+Without ILIAS credentials or modules, crawls only index the local files and count as
+successful, so the data never turns stale.
+With crawling disabled the data is deliberately not refreshed, so it is never `stale`
+and `last_error` stays `null`. `last_error` holds at most the exception's class name,
+never its message, so it cannot leak credentials or URLs.
+
 The server also sends instructions telling Claude to search first, then read the
-relevant pages, and to cite sources as `<path>, p. <page>`.
+relevant pages, to cite sources as `<path>, p. <page>`, and to mention stale data.
 
 Example questions:
 

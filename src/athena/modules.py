@@ -14,8 +14,12 @@ from pathlib import Path
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from athena.common.logging import get_logger
 from athena.db.models import Event, File, Item, Module, Source
+from athena.ilias.crawl import crawler_names
 from athena.ilias.exercises import DUMP_DIR
+
+log = get_logger("athena.modules")
 
 KEY_PATTERN = r"[a-z0-9][a-z0-9_-]{0,63}"
 _KEY_RE = re.compile(rf"^{KEY_PATTERN}$")
@@ -37,11 +41,19 @@ def validate_key(key: str) -> str:
 
 
 def module_dir(data_dir: Path, key: str) -> Path:
-    """The module's download directory; never outside `data_dir`."""
+    """The module's download directory `<data_dir>/<key>`; never anything else.
+
+    A symlink is refused, also one to another module's folder inside the data dir:
+    removing the module would delete that folder's downloads."""
     root = data_dir.resolve()
-    path = (root / validate_key(key)).resolve()
-    if path.parent != root:  # e.g. a symlink pointing elsewhere
-        raise ModuleError(f"the folder of module {key!r} is not inside {root}")
+    folder = root / validate_key(key)
+    if folder.is_symlink():
+        raise ModuleError(
+            f"the folder of module {key!r} is a symlink ({folder}); remove it by hand"
+        )
+    path = folder.resolve()
+    if path.parent != root or path.name != key:
+        raise ModuleError(f"the folder of module {key!r} is not {root / key}")
     return path
 
 
@@ -99,7 +111,14 @@ async def add_module(
     return module
 
 
-async def remove_module(session: AsyncSession, key: str, data_dir: Path) -> ModuleSummary:
+@dataclass(frozen=True)
+class Removal:
+    module: ModuleSummary
+    left_over: list[Path]
+    """Folders that could not be deleted (permissions, a crawl writing into them)."""
+
+
+async def remove_module(session: AsyncSession, key: str, data_dir: Path) -> Removal:
     """Delete the module with its files, pages, outline and sheets, commit, then delete
     its download directory (and PFERD's saved pages of its courses)."""
     folder = module_dir(data_dir, key)
@@ -128,8 +147,12 @@ async def remove_module(session: AsyncSession, key: str, data_dir: Path) -> Modu
     )
     await session.commit()
 
-    shutil.rmtree(folder, ignore_errors=True)
     dumps = data_dir.resolve() / DUMP_DIR
-    for crawler in (key, *(f"{key}-{ref}" for ref in summary.ilias_refs)):
-        shutil.rmtree(dumps / crawler, ignore_errors=True)
-    return summary
+    folders = [folder, *(dumps / name for name in crawler_names(key, summary.ilias_refs).values())]
+    left_over = []
+    for path in folders:
+        shutil.rmtree(path, ignore_errors=True)
+        if path.exists() or path.is_symlink():
+            log.warning("could not delete the folder of a removed module", path=str(path))
+            left_over.append(path)
+    return Removal(summary, left_over)

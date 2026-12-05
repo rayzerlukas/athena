@@ -55,7 +55,9 @@ def test_migration_keeps_modules_without_semesters(migrated_db):
                 "(1, 6, 'ss25/os/Blatt01.pdf', 'a', 1), "
                 "(2, 1, 'ws25/os/Blatt01.pdf', 'b', 1), "
                 "(2, NULL, 'ws25/os/Vorlesung/VL01.pdf', 'c', 1), "
-                "(3, NULL, 'ws25/ti/DT/x.pdf', 'd', 1)",
+                "(3, NULL, 'ws25/ti/DT/x.pdf', 'd', 1), "
+                "(3, NULL, 'ws25/ti/2/y.pdf', 'e', 1), "
+                "(3, NULL, 'ws25/ti/Info.pdf', 'f', 1)",
                 "INSERT INTO document_pages (file_id, page, text) VALUES "
                 "(1, 1, 'alt'), (3, 1, 'Prozesse')",
                 "INSERT INTO events (source, action, data) VALUES "
@@ -88,7 +90,9 @@ def test_migration_keeps_modules_without_semesters(migrated_db):
         assert files == [
             (2, 1, "os/Blatt01.pdf"),
             (2, None, "os/Vorlesung/VL01.pdf"),
-            (3, None, "ti/DT/x.pdf"),
+            (3, None, "ti/1/x.pdf"),  # course folders are named by their ref
+            (3, None, "ti/2/y.pdf"),
+            (3, None, "ti/Info.pdf"),
         ]
         assert pages == [(3, "Prozesse")]
         assert events == [("semesters_synced",)]  # the log stays
@@ -103,7 +107,7 @@ def test_migration_keeps_modules_without_semesters(migrated_db):
                 "(SELECT count(*) FROM semesters), (SELECT count(*) FROM files)",
             )
         )
-        assert counts == [(0, 0, 0, 3)]
+        assert counts == [(0, 0, 0, 5)]
     finally:
         migrate.upgrade(url)
         asyncio.run(_execute(url, "TRUNCATE modules, files, events RESTART IDENTITY CASCADE"))

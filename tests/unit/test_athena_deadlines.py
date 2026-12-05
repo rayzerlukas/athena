@@ -195,10 +195,12 @@ async def test_deadlines_only_from_ilias(session, tmp_path, pdf, add_modules):
         ExerciseDeadline("os", "Übungsblatt 5", at(2026, 11, 23, 9, 0)),  # not crawled yet
         ExerciseDeadline("os", "Bonus", at(2026, 12, 1, 9, 0)),
         ExerciseDeadline("xx", "Blatt 1", at(2026, 12, 1, 9, 0)),  # unknown crawler
+        ExerciseDeadline("xx", "Blatt 2", at(2026, 12, 8, 9, 0)),
     ]
     report = await apply_deadlines(session, ilias, {"os": "os"})
 
-    assert report.unmatched == ["os: Bonus", "xx: Blatt 1"]
+    assert report.unmatched == ["os: Bonus"]
+    assert report.unknown_crawlers == ["xx"]  # reported once, not per assignment
     assert report.from_ilias == 2
     sheets = {
         s.number: s

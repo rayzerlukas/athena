@@ -22,9 +22,20 @@ CREDENTIALS_TYPE = "athena-credentials"
 TOTP_TYPE = "athena-totp"
 
 
+def crawler_names(key: str, refs: Iterable[int]) -> dict[int, str]:
+    """PFERD crawler name per course ref of a module: the key for a single course,
+    `<key>.<ref>` for several. Module keys never contain a dot, so names of different
+    modules can't collide (`la` with refs 1, 2 vs. a module `la-1`). The names are also
+    the folders of the saved pages (`.pferd-pages/<crawler>/`)."""
+    refs = list(refs)
+    if len(refs) == 1:
+        return {refs[0]: key}
+    return {ref: f"{key}.{ref}" for ref in refs}
+
+
 @dataclass(frozen=True)
 class CrawlTarget:
-    name: str  # "<module>" or "<module>-<ref>"
+    name: str  # see crawler_names
     module_key: str
     ilias_ref: int
     output_dir: Path
@@ -46,11 +57,11 @@ def crawl_targets(
     for mod in sorted(modules, key=lambda m: m.key):
         if keys is not None and mod.key not in keys:
             continue
-        refs = list(mod.ilias_refs)
-        for ref in refs:
-            name, output_dir = mod.key, data_dir / mod.key
-            if len(refs) > 1:
-                name, output_dir = f"{name}-{ref}", output_dir / str(ref)
+        names = crawler_names(mod.key, mod.ilias_refs)
+        for ref, name in names.items():
+            output_dir = data_dir / mod.key
+            if len(names) > 1:
+                output_dir = output_dir / str(ref)
             targets.append(
                 CrawlTarget(name=name, module_key=mod.key, ilias_ref=ref, output_dir=output_dir)
             )

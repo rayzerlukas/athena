@@ -39,11 +39,12 @@ async def test_crawl_downloads_modules_from_the_database(session, settings, pdf,
     (data / "os").mkdir(parents=True)
     (data / "os" / "Blatt01.pdf").write_bytes(pdf(["Übungsblatt 1"]))
     (data / "unknown").mkdir()
-    run = data / DUMP_DIR / "os" / "2099-01-01_00-00-00"
-    run.mkdir(parents=True)
-    (run / "0001.html").write_text(PAGE, encoding="utf-8")
     url = "https://ilias.invalid/ilias.php?ass_id=1"
-    (run / "index.jsonl").write_text(json.dumps({"file": "0001.html", "url": url}) + "\n")
+    for crawler in ("os", "gone"):  # `gone`: pages of a removed module, ignored
+        run = data / DUMP_DIR / crawler / "2099-01-01_00-00-00"
+        run.mkdir(parents=True, exist_ok=True)
+        (run / "0001.html").write_text(PAGE, encoding="utf-8")
+        (run / "index.jsonl").write_text(json.dumps({"file": "0001.html", "url": url}) + "\n")
 
     crawled = []
 
@@ -63,7 +64,7 @@ async def test_crawl_downloads_modules_from_the_database(session, settings, pdf,
 
     crawled.clear()
     await crawl_job.crawl_once(settings)
-    assert [name for name, _, _ in crawled] == ["os", "ti-1", "ti-2"]
+    assert [name for name, _, _ in crawled] == ["os", "ti.1", "ti.2"]
 
 
 async def test_crawl_without_modules_or_credentials(sessions, settings, monkeypatch):

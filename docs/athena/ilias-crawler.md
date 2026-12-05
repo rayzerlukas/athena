@@ -56,7 +56,9 @@ submitted are then deleted (`sheets_removed`).
 A sheet's deadline comes **only from ILIAS** (`items.due_source = ilias`). ILIAS
 exercise assignments carry a deadline. PFERD ignores it, but saves every crawled page
 (`dump_pages`) to `<data_dir>/.pferd-pages/<crawler>/<run>/` (crawler = module key, or
-`<key>-<ref>` for a module with several courses). Every crawl, athena reads the
+`<key>.<ref>` for a module with several courses; keys contain no dot, so names of
+different modules never collide). Pages of crawlers that belong to no module are ignored
+with one warning per crawler. Every crawl, athena reads the
 assignment pages (`ass_id=` in the URL) of the newest run, finds the title and a labelled
 deadline ("Abgabetermin", "Ende der Bearbeitungszeit", "Deadline", "Edit Until", …; ILIAS
 formats like `16. Nov 2026, 09:00` or `Heute, 23:59`, other spellings such as

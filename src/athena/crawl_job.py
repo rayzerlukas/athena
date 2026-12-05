@@ -15,7 +15,7 @@ from athena.db.session import create_engine, create_sessionmaker
 from athena.deadlines import DeadlineReport, apply_deadlines
 from athena.extract import ExtractReport, extract_pending
 from athena.ilias.crawl import crawl_targets, run_pferd
-from athena.ilias.exercises import read_exercise_deadlines
+from athena.ilias.exercises import DUMP_DIR, read_exercise_deadlines
 from athena.indexer import IndexReport, index_files
 from athena.submissions import apply_submissions
 
@@ -102,6 +102,11 @@ def log_deadline_report(report: DeadlineReport) -> None:
         log.info("deadline set", sheet=change)
     for title in report.unmatched:
         log.warning("ILIAS assignment without a sheet number", assignment=title)
+    for crawler in report.unknown_crawlers:
+        log.warning(
+            "saved pages of an unknown crawler, ignored (delete the folder)",
+            folder=f"{DUMP_DIR}/{crawler}",
+        )
 
 
 def log_extract_report(report: ExtractReport) -> None:

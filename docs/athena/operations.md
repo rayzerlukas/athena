@@ -81,8 +81,14 @@ athena modules remove os                                 # asks first; --yes ski
   A key can't be added twice; remove it first to change its refs.
 - **Remove**: deletes the module's files, pages, outline and sheets from the database and
   its download folder (and PFERD's saved pages of its courses), after a confirmation.
-  Events stay as a log. Without a terminal (e.g. `docker compose exec -T`) the question
-  counts as "no": use `--yes`.
+  Events stay as a log. Without a terminal (e.g. `docker compose exec -T`, or
+  `docker exec` without `-it`) athena doesn't wait for an answer and counts it as "no":
+  use `--yes` there. The folder must be a real folder named after the key; a symlink is
+  refused (remove it by hand). A folder that can't be deleted is reported
+  (`could not delete …`): delete it by hand.
+- **Remove while the worker is idle** (the status page shows "crawlt gerade" during a
+  crawl), or restart the worker afterwards (`docker compose restart athena-worker`): a
+  crawl that is running may still write the removed module's files.
 - **New semester**: remove the old modules, add the new ones.
 
 In Docker: `docker compose exec athena-worker athena modules …` (on Umbrel:
@@ -171,6 +177,7 @@ PFERD prints its own progress and a summary of added/changed files.
 | `athena-worker` is `unhealthy` | No heartbeat for 5 minutes: `docker compose logs athena-worker`; a hanging worker is restarted with `docker compose restart athena-worker` |
 | `ILIAS credentials not set, skipping download` | Credentials missing; the worker still indexes local files |
 | `directory does not belong to a module` | A folder in the data dir has no module with that key (`athena modules list`); delete it, or add the module. After the upgrade to modules without semesters (#72) the old `<data_dir>/<semester>/` folders show up here: delete them, the next crawl downloads into `<data_dir>/<module>/` |
+| `saved pages of an unknown crawler, ignored` | `.pferd-pages/<crawler>/` holds pages of a crawler that belongs to no module (a removed module, or crawler names from before #72 such as `ws25-os`): delete that folder. After the upgrade to #72, delete the whole `<data_dir>/.pferd-pages/`; the next crawl saves the pages again |
 | `no text found (scanned document?)` | PDF contains images only; not searchable until OCR exists |
 | Connector returns 401 | Missing/wrong `Authorization: Bearer` header in the client |
 | Connector refuses to start | `ATHENA_MCP_TOKEN` missing while listening on a non-local address |

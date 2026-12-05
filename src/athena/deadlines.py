@@ -28,6 +28,8 @@ class DeadlineReport:
     changed: list[str] = field(default_factory=list)
     unmatched: list[str] = field(default_factory=list)
     """ILIAS assignments whose title names no sheet number."""
+    unknown_crawlers: list[str] = field(default_factory=list)
+    """Saved pages of crawlers that belong to no module (e.g. a removed one): ignored."""
 
 
 async def _update(
@@ -91,8 +93,12 @@ async def apply_deadlines(
     for d in exercise_deadlines:
         key = crawler_modules.get(d.crawler)
         module = modules.get(key) if key else None
+        if module is None:
+            if d.crawler not in report.unknown_crawlers:
+                report.unknown_crawlers.append(d.crawler)
+            continue
         number = sheet_number(d.title)
-        if module is None or number is None:
+        if number is None:
             report.unmatched.append(f"{d.crawler}: {d.title}")
             continue
         item = await _sheet(session, module, number, d.title)

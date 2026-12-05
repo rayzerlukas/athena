@@ -12,6 +12,7 @@ from athena.ilias.crawl import (
     TOTP_TYPE,
     build_config,
     crawl_targets,
+    crawler_names,
     register_authenticators,
 )
 
@@ -66,12 +67,35 @@ def test_crawl_targets_for_a_module_with_several_courses(tmp_path):
     ti = Module(key="ti", name="TI", ilias_refs=[1, 2])
     targets = crawl_targets([ti], tmp_path)
     assert [(t.name, t.ilias_ref, t.output_dir) for t in targets] == [
-        ("ti-1", 1, tmp_path / "ti" / "1"),
-        ("ti-2", 2, tmp_path / "ti" / "2"),
+        ("ti.1", 1, tmp_path / "ti" / "1"),
+        ("ti.2", 2, tmp_path / "ti" / "2"),
     ]
     parser = build_config(make_settings(tmp_path), targets)
-    assert parser["crawl:ti-1"]["target"] == "1"
-    assert parser["crawl:ti-2"]["output_dir"] == str(tmp_path / "ti" / "2")
+    assert parser["crawl:ti.1"]["target"] == "1"
+    assert parser["crawl:ti.2"]["output_dir"] == str(tmp_path / "ti" / "2")
+
+
+async def test_crawler_names_never_collide(tmp_path):
+    """Found in review: `la` with refs 1, 2 and a module `la-1` both crawled as `la-1`,
+    so their saved pages (and deadlines) mixed."""
+    mods = [
+        Module(key="la", name="LA", ilias_refs=[1, 2]),
+        Module(key="la-1", name="X", ilias_refs=[3]),
+    ]
+    targets = crawl_targets(mods, tmp_path)
+    names = [t.name for t in targets]
+    assert names == ["la.1", "la.2", "la-1"] and len(set(names)) == len(names)
+    assert crawler_names("la", [1, 2]) == {1: "la.1", 2: "la.2"}
+    assert crawler_names("la-1", [3]) == {3: "la-1"}
+
+    # PFERD accepts the names and keeps them as the folders of the saved pages
+    settings = make_settings(tmp_path)
+    register_authenticators(settings)
+    pferd = Pferd(Config(build_config(settings, targets)), None, None)
+    pferd._load_authenticators()
+    pferd._load_crawlers()
+    dump_dirs = {c._dump_dir.parent.name for c in pferd._crawlers.values()}
+    assert dump_dirs == {"la.1", "la.2", "la-1"}
 
 
 def test_build_config_is_headless_and_polite(tmp_path):

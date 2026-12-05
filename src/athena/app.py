@@ -27,9 +27,13 @@ log = get_logger("athena")
 
 
 def _confirm(question: str) -> bool:
+    """Ask on the terminal; without one (e.g. `docker exec` without -it) the answer is no."""
+    if not sys.stdin.isatty():
+        print(f"{question}\nno terminal to confirm on: answering no")
+        return False
     try:
         return input(f"{question} [y/N] ").strip().lower() in ("y", "yes", "j", "ja")
-    except EOFError:  # no terminal, e.g. `docker exec` without -it
+    except EOFError:
         return False
 
 
@@ -58,8 +62,11 @@ async def _modules(settings: Settings, args: argparse.Namespace) -> int:
                 if not args.yes and not _confirm(question):
                     print("aborted, nothing removed (use --yes to skip the question)")
                     return 1
-                await remove_module(session, args.key, settings.data_dir)
-                print(f"removed {summary.key} and {folder}")
+                removal = await remove_module(session, args.key, settings.data_dir)
+                deleted = "" if folder in removal.left_over else f" and deleted {folder}"
+                print(f"removed {summary.key}{deleted}")
+                for path in removal.left_over:
+                    print(f"warning: could not delete {path}; delete it by hand", file=sys.stderr)
     except ModuleError as e:
         print(f"error: {e}", file=sys.stderr)
         return 1

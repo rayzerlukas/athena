@@ -6,7 +6,7 @@ import pytest
 from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import create_async_engine
 
-from athena.app import main
+from athena.app import _confirm, main
 from athena.db.models import Base, DocumentPage, Event, File, Item, Module, OutlineEntry
 from athena.extract import extract_pending
 from athena.ilias.exercises import DUMP_DIR
@@ -42,8 +42,23 @@ def test_module_dir_stays_inside_the_data_dir(tmp_path):
     assert module_dir(data, "os") == data.resolve() / "os"
     (tmp_path / "elsewhere").mkdir()
     (data / "evil").symlink_to(tmp_path / "elsewhere")
-    with pytest.raises(ModuleError, match="not inside"):
+    with pytest.raises(ModuleError, match="symlink"):
         module_dir(data, "evil")
+
+
+async def test_remove_refuses_a_symlink_to_another_module(session, tmp_path):
+    """Found in review: `data/os` -> `data/ti` passed the parent check, and removing os
+    deleted ti's downloads."""
+    data = tmp_path / "data"
+    (data / "ti").mkdir(parents=True)
+    (data / "ti" / "VL01.pdf").write_bytes(b"ti")
+    (data / "os").symlink_to(data / "ti")
+    await add_module(session, "os", [1])
+    await add_module(session, "ti", [2])
+    with pytest.raises(ModuleError, match="symlink"):
+        await remove_module(session, "os", data)
+    assert (data / "ti" / "VL01.pdf").is_file()
+    assert [m.key for m in await list_modules(session)] == ["os", "ti"]
 
 
 async def test_add_and_list(session):
@@ -76,7 +91,7 @@ async def test_remove_deletes_rows_and_downloads(session, tmp_path, pdf):
         (data / key / "Übungsblätter").mkdir(parents=True)
         (data / key / "Übungsblätter" / "Blatt01.pdf").write_bytes(pdf([f"{key} Blatt 1"]))
         (data / key / "VL01.pdf").write_bytes(pdf([f"{key} Vorlesung"]))
-    for crawler in ("os", "la-3", "la-4"):
+    for crawler in ("os", "la.3", "la.4", "la-3"):
         (data / DUMP_DIR / crawler / "run").mkdir(parents=True)
     await index_files(session, data)
     await extract_pending(session, data)
@@ -87,7 +102,9 @@ async def test_remove_deletes_rows_and_downloads(session, tmp_path, pdf):
     )
     await session.commit()
 
-    summary = await remove_module(session, "la", data)
+    removal = await remove_module(session, "la", data)
+    summary = removal.module
+    assert removal.left_over == []
 
     assert (summary.key, summary.files, summary.sheets) == ("la", 2, 1)
     assert [m.key for m in await list_modules(session)] == ["os"]
@@ -99,7 +116,8 @@ async def test_remove_deletes_rows_and_downloads(session, tmp_path, pdf):
     assert await session.scalar(select(func.count(Item.id))) == 1
     assert await session.scalar(select(func.count(OutlineEntry.id))) == 1
     assert not (data / "la").exists() and (data / "os").is_dir()
-    assert sorted(p.name for p in (data / DUMP_DIR).iterdir()) == ["os"]
+    # only the saved pages of la's crawlers go; `la-3` would be a module of its own
+    assert sorted(p.name for p in (data / DUMP_DIR).iterdir()) == ["la-3", "os"]
     removed = await session.scalar(select(Event).where(Event.action == "module_removed"))
     assert removed.data["files"] == 2
     # events stay as a log
@@ -150,18 +168,50 @@ def test_cli_add_list_remove(cli, capsys, tmp_path, monkeypatch):
     folder.mkdir(parents=True)
     (folder / "VL01.pdf").write_bytes(b"x")
     answers = iter(["n", "ja"])
+    monkeypatch.setattr("sys.stdin", Terminal(True))
     monkeypatch.setattr("builtins.input", lambda _prompt: next(answers))
     code, out, _ = cli(capsys, "modules", "remove", "os")
     assert code == 1 and "aborted" in out and folder.is_dir()
     code, out, _ = cli(capsys, "modules", "remove", "os")
-    assert code == 0 and "removed os" in out and not folder.exists()
+    assert code == 0 and f"removed os and deleted {folder}" in out and not folder.exists()
 
-    def no_terminal(_prompt):
-        raise EOFError
+    def no_input(_prompt):
+        raise AssertionError("must not wait for input without a terminal")
 
     cli(capsys, "modules", "add", "la", "3")
-    monkeypatch.setattr("builtins.input", no_terminal)
-    assert cli(capsys, "modules", "remove", "la")[0] == 1
+    monkeypatch.setattr("sys.stdin", Terminal(False))
+    monkeypatch.setattr("builtins.input", no_input)
+    code, out, _ = cli(capsys, "modules", "remove", "la")
+    assert code == 1 and "no terminal" in out
     assert cli(capsys, "modules", "remove", "la", "--yes")[0] == 0
     code, _, err = cli(capsys, "modules", "remove", "la", "--yes")
     assert code == 1 and "no module 'la'" in err
+
+    # a folder that can't be deleted is reported
+    cli(capsys, "modules", "add", "dt", "4")
+    stuck = tmp_path / "data" / "dt"
+    stuck.mkdir()
+    monkeypatch.setattr("athena.modules.shutil.rmtree", lambda *_a, **_k: None)
+    code, out, err = cli(capsys, "modules", "remove", "dt", "--yes")
+    assert code == 0 and "removed dt\n" in out
+    assert f"could not delete {stuck}" in err
+
+
+def test_confirm_reads_the_answer_and_eof_is_no(monkeypatch):
+    monkeypatch.setattr("sys.stdin", Terminal(True))
+    monkeypatch.setattr("builtins.input", lambda _prompt: " Y ")
+    assert _confirm("go?")
+
+    def eof(_prompt):
+        raise EOFError
+
+    monkeypatch.setattr("builtins.input", eof)
+    assert not _confirm("go?")
+
+
+class Terminal:
+    def __init__(self, tty: bool) -> None:
+        self.tty = tty
+
+    def isatty(self) -> bool:
+        return self.tty

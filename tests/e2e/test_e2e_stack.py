@@ -1,6 +1,7 @@
 """End-to-end: worker and web process (status page, connector) from the real images."""
 
 import datetime as dt
+import http.client
 import json
 import re
 import subprocess
@@ -8,7 +9,17 @@ import time
 from zoneinfo import ZoneInfo
 
 import httpx
-from conftest import ILIAS_DUE, ROOT, WEB_URL, athena_cli, compose, mcp_client, result
+from conftest import (
+    ILIAS_DUE,
+    MCP_TOKEN,
+    ROOT,
+    WEB_PORT,
+    WEB_URL,
+    athena_cli,
+    compose,
+    mcp_client,
+    result,
+)
 
 
 def test_services_are_running(stack):
@@ -35,6 +46,41 @@ def test_connector_requires_token(stack):
         assert response.status_code == 401, path
 
 
+INITIALIZE = {
+    "jsonrpc": "2.0",
+    "id": 1,
+    "method": "initialize",
+    "params": {
+        "protocolVersion": "2025-06-18",
+        "capabilities": {},
+        "clientInfo": {"name": "e2e", "version": "0"},
+    },
+}
+
+
+def raw_request(method: str, path: str, token: str | None = None) -> int:
+    """Send `path` byte for byte (httpx and TestClient normalise paths); return the status."""
+    conn = http.client.HTTPConnection("127.0.0.1", WEB_PORT, timeout=30)
+    headers = {"Accept": "application/json, text/event-stream", "Content-Type": "application/json"}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    try:
+        conn.request(method, path, body=json.dumps(INITIALIZE), headers=headers)
+        return conn.getresponse().status
+    finally:
+        conn.close()
+
+
+def test_raw_paths_cannot_bypass_the_token(stack):
+    """Review of #86: percent-encoded and doubled slashes must not dodge the /mcp check."""
+    assert raw_request("POST", "/%6dcp") == 401  # uvicorn decodes it to /mcp
+    assert raw_request("POST", "/%6Dcp/") == 401
+    # //mcp is not /mcp: the status page answers 404, MCP is never reached
+    assert raw_request("POST", "//mcp") == 404
+    assert raw_request("POST", "//mcp", token=MCP_TOKEN) == 404
+    assert raw_request("POST", "/mcp", token=MCP_TOKEN) == 200
+
+
 async def test_worker_indexed_and_connector_searches(indexed):
     async with mcp_client() as client:
         tools = {t.name for t in (await client.list_tools()).tools}
@@ -51,8 +97,8 @@ async def test_worker_indexed_and_connector_searches(indexed):
 
 async def test_sheet_deadline_only_from_ilias(indexed):
     async with mcp_client() as client:
-        items = result(await client.call_tool("open_assignments", {}))
-    sheets = [a for a in items if a["kind"] == "exercise_sheet"]
+        found = result(await client.call_tool("open_assignments", {}))
+    sheets = [a for a in found["assignments"] if a["kind"] == "exercise_sheet"]
     assert [(s["module"], s["number"]) for s in sheets] == [("os", 1), ("os", 2)]
     # the ILIAS exercise page gives the deadline, not "Abgabe bis ..." in the sheet text;
     # returned in local time with its offset, not in UTC
@@ -60,6 +106,13 @@ async def test_sheet_deadline_only_from_ilias(indexed):
     expected = dt.datetime.combine(ILIAS_DUE, dt.time(9, 0), tzinfo=ZoneInfo("Europe/Berlin"))
     assert due == expected and due.utcoffset() == expected.utcoffset()
     assert sheets[1]["due_at"] is None  # no deadline in ILIAS: deadline unknown
+    # crawl health (#76): the worker's fixture crawl succeeded (no ILIAS download) and the
+    # connector reads it from the shared database. `stale` is not asserted: with the 1-minute
+    # E2E interval it depends on timing.
+    crawl = found["crawl"]
+    assert crawl["enabled"] is True and crawl["last_error"] is None, crawl
+    assert crawl["last_success_at"] is not None, crawl
+    assert crawl["last_success_at"][-6:] in ("+01:00", "+02:00")  # local time
 
 
 async def test_modules_cli(indexed):
@@ -76,7 +129,7 @@ async def test_modules_cli(indexed):
     assert "tmp-e2e\ttmp-e2e\tILIAS 1, 2" in athena_cli("modules", "list", env=env).stdout
     assert athena_cli("modules", "add", "Bad/Key", "1", env=env).returncode == 1
     async with mcp_client() as client:
-        modules = result(await client.call_tool("list_modules", {}))
+        modules = result(await client.call_tool("list_modules", {}))["modules"]
     assert [m["id"] for m in modules] == ["la", "os", "tmp-e2e"]
 
     folder.mkdir()
@@ -111,16 +164,7 @@ def test_status_page(indexed):
 
 def test_mcp_with_trailing_slash(stack):
     """`/mcp/` answers like `/mcp` instead of redirecting (a redirect can drop the token)."""
-    body = {
-        "jsonrpc": "2.0",
-        "id": 1,
-        "method": "initialize",
-        "params": {
-            "protocolVersion": "2025-06-18",
-            "capabilities": {},
-            "clientInfo": {"name": "e2e", "version": "0"},
-        },
-    }
+    body = INITIALIZE
     headers = {"Accept": "application/json, text/event-stream", "Authorization": "Bearer e2e-token"}
     for path in ("/mcp", "/mcp/"):
         response = httpx.post(WEB_URL + path, json=body, headers=headers)

@@ -9,6 +9,7 @@ import httpx
 import pytest
 
 from athena.config import Settings
+from athena.connector.app import BearerAuth
 from athena.extract import extract_pending
 from athena.indexer import index_files
 from athena.web import create_web_app, is_connector_path
@@ -52,8 +53,8 @@ async def serving(app) -> AsyncIterator[httpx.AsyncClient]:
         await task
 
 
-def web_app(sessions, tmp_path, token: str | None = TOKEN, host: str = "0.0.0.0"):
-    return create_web_app(sessions, tmp_path, token=token, host=host, tz=TZ)
+def web_app(sessions, tmp_path, token: str | None = TOKEN):
+    return create_web_app(sessions, tmp_path, token=token, tz=TZ)
 
 
 async def test_token_guards_the_connector_only(sessions, tmp_path):
@@ -102,21 +103,47 @@ async def test_tools_answer_through_the_web_app(sessions, tmp_path, pdf, add_mod
         assert "os/VL01.pdf" in page.text
 
 
-def test_token_required_for_public_binding(sessions, tmp_path):
-    with pytest.raises(ValueError, match="ATHENA_MCP_TOKEN"):
-        web_app(sessions, tmp_path, token=None, host="0.0.0.0")
-    web_app(sessions, tmp_path, token=None, host="127.0.0.1")  # local development is fine
+def test_token_always_required(sessions, tmp_path):
+    """Review of #86: Funnel proxies from localhost, so a local bind is no protection."""
+    for token in (None, ""):
+        with pytest.raises(ValueError, match="ATHENA_MCP_TOKEN is required"):
+            web_app(sessions, tmp_path, token=token)
+    with pytest.raises(ValueError):
+        BearerAuth(web_app(sessions, tmp_path), "")
 
 
-async def test_local_without_token_serves_the_connector(sessions, tmp_path):
-    async with serving(web_app(sessions, tmp_path, token=None, host="127.0.0.1")) as http:
-        assert (await http.post("/mcp", json=INITIALIZE, headers=ACCEPT)).status_code == 200
+async def test_bearer_scheme_is_case_insensitive(sessions, tmp_path):
+    """RFC 7235: the auth scheme is case-insensitive; the token itself is not."""
+    async with serving(web_app(sessions, tmp_path)) as http:
+        for scheme in ("bearer", "BEARER", "Bearer", "bEaReR"):
+            headers = {**ACCEPT, "Authorization": f"{scheme} {TOKEN}"}
+            response = await http.post("/mcp", json=INITIALIZE, headers=headers)
+            assert response.status_code == 200, scheme
+        for value in (TOKEN, f"Basic {TOKEN}", f"Bearer {TOKEN.upper()}", "Bearer", "Bearer "):
+            headers = {**ACCEPT, "Authorization": value}
+            response = await http.post("/mcp", json=INITIALIZE, headers=headers)
+            assert response.status_code == 401, value
 
 
 def test_connector_paths():
     """Exactly the paths an `app_proxy` whitelist `/mcp*` opens need the token."""
     assert all(map(is_connector_path, ["/mcp", "/mcp/", "/mcp/x", "/mcpx"]))
     assert not any(map(is_connector_path, ["/", "/health", "/files/1", "/x/mcp"]))
+
+
+def test_web_command_refuses_to_start_without_token(monkeypatch, tmp_path, capsys):
+    import uvicorn
+
+    from athena import app
+
+    monkeypatch.delenv("ATHENA_MCP_TOKEN", raising=False)
+    monkeypatch.setattr(uvicorn, "run", lambda *a, **kw: pytest.fail("must not serve"))
+    local = Settings(_env_file=None, data_dir=tmp_path)  # pyright: ignore[reportCallIssue]
+    assert local.web_host == "127.0.0.1" and local.mcp_token is None
+    with pytest.raises(SystemExit) as exit_info:
+        app._serve_web(local)  # also on localhost
+    assert exit_info.value.code == 1
+    assert "ATHENA_MCP_TOKEN is required" in capsys.readouterr().err
 
 
 def test_default_bind_address_is_local(monkeypatch):
@@ -140,10 +167,8 @@ def test_web_command_serves_the_app(monkeypatch, tmp_path):
     assert (served["host"], served["port"]) == ("0.0.0.0", 18471)
     assert type(served["app"]).__name__ == "WebApp"
 
-    local = Settings(_env_file=None, data_dir=tmp_path)  # pyright: ignore[reportCallIssue]
-    app._serve_web(local)  # no token: allowed on localhost, with a warning
-    assert served["host"] == "127.0.0.1"
     monkeypatch.setenv("ATHENA_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("ATHENA_MCP_TOKEN", TOKEN)
     monkeypatch.setenv("ATHENA_WEB_PORT", "18472")
     app.main(["web"])  # no migration: the worker migrates
     assert served["port"] == 18472

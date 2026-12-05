@@ -27,20 +27,28 @@ class BearerAuth:
     """
 
     def __init__(self, app: ASGIApp, token: str) -> None:
+        if not token:
+            raise ValueError("BearerAuth needs a non-empty token")
         self.app = app
-        self.expected = f"Bearer {token}".encode()
+        self.expected = token.encode()
+
+    def authorized(self, header: bytes) -> bool:
+        """`Bearer <token>`; the scheme is case-insensitive (RFC 7235)."""
+        scheme, _, given = header.strip().partition(b" ")
+        if scheme.lower() != b"bearer":
+            return False
+        return hmac.compare_digest(given.strip(), self.expected)
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] == "http":
-            given = dict(scope["headers"]).get(b"authorization", b"")
-            if not hmac.compare_digest(given, self.expected):
-                response = JSONResponse(
-                    {"error": "unauthorized"},
-                    status_code=401,
-                    headers={"WWW-Authenticate": "Bearer"},
-                )
-                await response(scope, receive, send)
-                return
+        header = dict(scope.get("headers", [])).get(b"authorization", b"")
+        if scope["type"] == "http" and not self.authorized(header):
+            response = JSONResponse(
+                {"error": "unauthorized"},
+                status_code=401,
+                headers={"WWW-Authenticate": "Bearer"},
+            )
+            await response(scope, receive, send)
+            return
         await self.app(scope, receive, send)
 
 
@@ -49,6 +57,7 @@ def create_mcp_app(
     max_pages: int = 20,
     open_sheet_max_age_days: int = 14,
     tz: ZoneInfo = DEFAULT_TZ,
+    crawl_interval_minutes: int = 180,
 ) -> Starlette:
     """The MCP endpoint at `MCP_PATH`, without authentication.
 
@@ -56,7 +65,11 @@ def create_mcp_app(
     lifespan events to it.
     """
     server = build_server(
-        sessions, max_pages=max_pages, open_sheet_max_age_days=open_sheet_max_age_days, tz=tz
+        sessions,
+        max_pages=max_pages,
+        open_sheet_max_age_days=open_sheet_max_age_days,
+        tz=tz,
+        crawl_interval_minutes=crawl_interval_minutes,
     )
     return server.streamable_http_app(
         streamable_http_path=MCP_PATH,

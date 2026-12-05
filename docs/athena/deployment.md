@@ -36,7 +36,9 @@ mkdir -p data backups && sudo chown 1000:1000 data
 In `.env`:
 - set `COMPOSE_FILE=docker-compose.yml:docker-compose.prod.yml` (uncomment the line), so
   every `docker compose` command uses the release images;
-- fill in the secrets: `ATHENA_ILIAS_*`, `ATHENA_MCP_TOKEN`
+- fill in the secrets: `ATHENA_ILIAS_*` and `ATHENA_MCP_TOKEN` (mandatory: `athena-web` does
+  not start without it; generate it with
+  `python -c "import secrets; print(secrets.token_urlsafe(32))"`)
   ([configuration.md](configuration.md));
 - leave `ATHENA_DATABASE_URL` and `ATHENA_DATA_DIR` as they are:
   Compose sets them for the containers and its values win over `.env`;

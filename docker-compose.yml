@@ -1,5 +1,5 @@
 # Run athena locally as containers (same images as on the server):
-#   cp .env.example .env    # fill in ILIAS credentials and ATHENA_MCP_TOKEN
+#   cp .env.example .env    # fill in ILIAS credentials and ATHENA_MCP_TOKEN (required)
 #   docker compose up -d --build
 # Services: postgres, athena-worker (crawl + index + extract), athena-web (status page at /,
 # connector at /mcp, on 127.0.0.1:8080), athena-backup (database backups into ./backups).
@@ -56,7 +56,7 @@ services:
     command: ["python", "-m", "athena", "web"]
     environment:
       <<: *athena-env
-      ATHENA_WEB_HOST: 0.0.0.0  # inside the container; requires ATHENA_MCP_TOKEN
+      ATHENA_WEB_HOST: 0.0.0.0  # inside the container; ATHENA_MCP_TOKEN is required
       ATHENA_WEB_PORT: "8080"
     ports:
       # local only; never expose / publicly: see docs/athena/deployment.md#tailscale

@@ -36,7 +36,7 @@ Secrets are marked 🔒. Never commit them; keep a copy in a password manager.
 | `ATHENA_ILIAS_USERNAME` | – | KIT account (`uxxxx`). Without it the worker only indexes local files |
 | `ATHENA_ILIAS_PASSWORD` 🔒 | – | KIT password |
 | `ATHENA_ILIAS_TOTP_SECRET` 🔒 | – | Base32 secret of an authenticator token (the key behind the QR code, **not** a 6-digit code). Ideally a token created only for athena |
-| `ATHENA_CRAWL_INTERVAL_MINUTES` | `180` | Worker crawl interval; `0` disables crawling |
+| `ATHENA_CRAWL_INTERVAL_MINUTES` | `180` | Worker crawl interval; `0` disables crawling. The connector also reads it: data older than two intervals counts as [stale](connector.md#crawl-health) |
 | `ATHENA_CRAWL_VIDEOS` | `false` | Also download lecture videos (large) |
 
 ## Web process
@@ -46,9 +46,9 @@ one port ([status-page.md](status-page.md), [connector.md](connector.md)).
 
 | Variable | Default | Description |
 |---|---|---|
-| `ATHENA_WEB_HOST` | `127.0.0.1` | Listen address. A non-local address requires `ATHENA_MCP_TOKEN`. The status page at `/` has no authentication: never expose it publicly ([deployment.md](deployment.md#tailscale)) |
+| `ATHENA_WEB_HOST` | `127.0.0.1` | Listen address. The status page at `/` has no authentication: never expose it publicly ([deployment.md](deployment.md#tailscale)) |
 | `ATHENA_WEB_PORT` | `8080` | Listen port |
-| `ATHENA_MCP_TOKEN` 🔒 | – | Bearer token Claude must send for `/mcp`. Required unless `ATHENA_WEB_HOST` is a localhost address. Generate with `python -c "import secrets; print(secrets.token_urlsafe(32))"` |
+| `ATHENA_MCP_TOKEN` 🔒 | – | **Required**: `athena web` does not start without it, whatever `ATHENA_WEB_HOST` is (a proxy such as Tailscale Funnel connects from localhost). Bearer token Claude must send for `/mcp`; the scheme `Bearer` is case-insensitive. Generate with `python -c "import secrets; print(secrets.token_urlsafe(32))"` |
 | `ATHENA_MCP_MAX_PAGES` | `20` | Maximum pages per `read_document` call |
 
 Renamed in 0.2.0 (old names are ignored): `ATHENA_WEB_HOST` and `ATHENA_WEB_PORT` replace

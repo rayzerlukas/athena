@@ -76,8 +76,9 @@ and submissions it finds in ILIAS, and logs changes to the append-only `events` 
   token and HTTPS (Tailscale Funnel for that path only, or the Umbrel's `app_proxy`
   whitelist). The status page on the same port has no authentication and stays on the
   local network / tailnet / behind the Umbrel login ([deployment.md](athena/deployment.md#tailscale)).
-- `athena web` listens on `127.0.0.1` by default and refuses a non-local address without
-  `ATHENA_MCP_TOKEN`.
+- `athena web` listens on `127.0.0.1` by default and never starts without
+  `ATHENA_MCP_TOKEN`, also on localhost: Funnel and `app_proxy` connect from the same
+  machine, so a local address protects nothing.
 - The worker logs in to ILIAS non-interactively; credentials are never logged.
 - Images are public in GHCR, the repository stays private. Images hold the code and the
   backup script, never secrets ([decisions.md](decisions.md#public-images-private-repository)).

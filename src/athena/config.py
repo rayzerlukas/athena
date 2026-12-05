@@ -37,9 +37,10 @@ class Settings(BaseAppSettings):
 
     # --- web process: status page at /, connector at /mcp (docs/athena/connector.md) ---
     web_host: str = "127.0.0.1"
-    """Listen address of `athena web`. A non-local address requires `mcp_token`."""
+    """Listen address of `athena web`."""
     web_port: int = 8080
     mcp_token: SecretStr | None = None
-    """Bearer token Claude must send. Required unless `web_host` is a localhost address."""
+    """Bearer token Claude must send for /mcp. Always required: `athena web` refuses to start
+    without it."""
     mcp_max_pages: int = 20
     """Maximum pages returned by one read_document call."""

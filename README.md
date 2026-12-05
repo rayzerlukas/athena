@@ -26,7 +26,7 @@ its own repository. Material for apollo and hephaistos waits in
 ## Quick start
 
 ```bash
-cp .env.example .env    # ILIAS credentials, connector token
+cp .env.example .env    # ILIAS credentials, ATHENA_MCP_TOKEN (required)
 mkdir -p data
 docker compose up -d --build
 docker compose exec athena-worker athena modules add os 123456 --name Betriebssysteme

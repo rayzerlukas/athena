@@ -148,21 +148,22 @@ async def _search(settings: Settings, query: str, module: str | None, limit: int
 def _serve_web(settings: Settings) -> None:
     import uvicorn
 
-    from athena.web import create_web_app
+    from athena.web import TOKEN_REQUIRED, create_web_app
 
-    engine = create_engine(settings.database_url)
     token = settings.mcp_token.get_secret_value() if settings.mcp_token else None
+    if not token:
+        print(f"error: {TOKEN_REQUIRED}", file=sys.stderr)
+        sys.exit(1)
+    engine = create_engine(settings.database_url)
     app = create_web_app(
         create_sessionmaker(engine),
         data_dir=settings.data_dir,
         token=token,
-        host=settings.web_host,
         max_pages=settings.mcp_max_pages,
         open_sheet_max_age_days=settings.open_sheet_max_age_days,
         tz=ZoneInfo(settings.timezone),
+        crawl_interval_minutes=settings.crawl_interval_minutes,
     )
-    if not token:
-        log.warning("MCP connector runs WITHOUT authentication (localhost only)")
     log.info("web process listening", host=settings.web_host, port=settings.web_port)
     uvicorn.run(app, host=settings.web_host, port=settings.web_port, log_level="warning")
 

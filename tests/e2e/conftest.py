@@ -31,7 +31,8 @@ COMPOSE = [
     "-f",
     str(ROOT / "tests/e2e/docker-compose.e2e.yml"),
 ]
-WEB_URL = "http://127.0.0.1:18080"
+WEB_PORT = 18080
+WEB_URL = f"http://127.0.0.1:{WEB_PORT}"
 MCP_TOKEN = "e2e-token"
 TODAY = dt.date.today()
 SHEET_TEXT_DUE = TODAY + dt.timedelta(days=4)
@@ -153,7 +154,7 @@ def result(call) -> object:
 
 async def _worker_done() -> bool:
     async with mcp_client() as client:
-        modules = result(await client.call_tool("list_modules", {}))
+        modules = result(await client.call_tool("list_modules", {}))["modules"]
         hits = result(await client.call_tool("search_documents", {"query": "Scheduler"}))
     os_module = next((m for m in modules if m["id"] == "os"), None)
     return bool(os_module and os_module["files"] == 3 and hits)

@@ -23,7 +23,11 @@ from athena.connector.app import MCP_PATH, BearerAuth, create_mcp_app
 from athena.connector.server import DEFAULT_TZ
 from athena.status_page import create_status_app
 
-LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1"}
+TOKEN_REQUIRED = (
+    "ATHENA_MCP_TOKEN is required: athena web does not start without it, also on localhost, "
+    "because a proxy on the same machine (Tailscale Funnel, Umbrel app_proxy) would make /mcp "
+    'public. Generate one with: python -c "import secrets; print(secrets.token_urlsafe(32))"'
+)
 
 
 def is_connector_path(path: str) -> bool:
@@ -61,20 +65,24 @@ def create_web_app(
     sessions: async_sessionmaker[AsyncSession],
     data_dir: Path,
     token: str | None,
-    host: str = "127.0.0.1",
     max_pages: int = 20,
     open_sheet_max_age_days: int = 14,
     tz: ZoneInfo = DEFAULT_TZ,
+    crawl_interval_minutes: int = 180,
 ) -> WebApp:
-    """Build the ASGI app. Without a token, only localhost binding is allowed."""
-    if not token and host not in LOCAL_HOSTS:
-        raise ValueError(
-            "ATHENA_MCP_TOKEN is required when the web process listens on a non-local address"
-        )
-    connector: ASGIApp = create_mcp_app(
-        sessions, max_pages=max_pages, open_sheet_max_age_days=open_sheet_max_age_days, tz=tz
+    """Build the ASGI app. The token is always required, whatever the listen address:
+    a proxy on the same machine (Tailscale Funnel, app_proxy) connects from localhost."""
+    if not token:
+        raise ValueError(TOKEN_REQUIRED)
+    connector = BearerAuth(
+        create_mcp_app(
+            sessions,
+            max_pages=max_pages,
+            open_sheet_max_age_days=open_sheet_max_age_days,
+            tz=tz,
+            crawl_interval_minutes=crawl_interval_minutes,
+        ),
+        token,
     )
-    if token:
-        connector = BearerAuth(connector, token)
     site = create_status_app(sessions, data_dir, tz, max_age_days=open_sheet_max_age_days)
     return WebApp(connector, site)

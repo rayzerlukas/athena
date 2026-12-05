@@ -219,7 +219,7 @@ class DocumentPage(Base):
 
 
 class OutlineEntry(Base):
-    """One chapter / slide title of a document (see athena.outline)."""
+    """One chapter of a document, from its PDF bookmarks (see athena.outline)."""
 
     __tablename__ = "outline_entries"
     __table_args__ = (Index("ix_outline_entries_file_page", "file_id", "first_page"),)

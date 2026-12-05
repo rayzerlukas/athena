@@ -31,8 +31,9 @@ How to use it:
   Each file appears at most twice; other_pages lists its further matching pages.
   To find an exercise sheet, search for it by number ("Blatt 2", "Übungsblatt 2 Aufgabe 3"),
   whatever it is called in the file name.
-- Search hits name their chapter. For a whole lecture or a topic within it, call outline
-  on the file first to see its chapters and page ranges, then read the relevant pages.
+- Search hits name their chapter if the PDF has bookmarks. For a whole lecture or a topic
+  within it, call outline on the file first to see its chapters and page ranges, then read
+  the relevant pages. Documents without bookmarks have no outline; search and read them.
 - Use list_modules to see the courses, list_files to browse a course's documents, and
   open_assignments for exercise sheets that are not marked as submitted yet and for
   upcoming exams.
@@ -59,7 +60,9 @@ class SearchResult(BaseModel):
         [], description="Further matching pages of the same file, folded into this hit"
     )
     chapter: str | None = Field(
-        None, description="Chapter or slide title the page belongs to (see outline)"
+        None,
+        description="Chapter the page belongs to, from the PDF's bookmarks (see outline); "
+        "null if the document has none",
     )
 
 
@@ -75,9 +78,9 @@ class Outline(BaseModel):
     path: str
     page_count: int | None
     entries: list[OutlineItemResult] = Field(
-        description="From PDF bookmarks, else slide titles, else Markdown/LaTeX headings; "
-        "empty if none could be found"
+        description="From the PDF's bookmarks; empty if the document has none"
     )
+    note: str | None = Field(None, description="Why the outline is empty, if it is")
 
 
 class Page(BaseModel):
@@ -270,10 +273,11 @@ def build_server(
 
     @server.tool(annotations=READ_ONLY)
     async def outline(file_id: int) -> Outline:
-        """Chapters or slide titles of a document with their page ranges.
+        """Chapters of a document with their page ranges, from the PDF's bookmarks.
 
         Use it to find the right section of a lecture before reading pages, and to cite
-        chapters. Built from PDF bookmarks, otherwise from slide titles.
+        chapters. Documents without bookmarks have no outline (see note); use
+        search_documents and read_document for them.
 
         Args:
             file_id: From search_documents or list_files.
@@ -292,10 +296,22 @@ def build_server(
                     .order_by(OutlineEntry.position)
                 )
             ).all()
+        note = None
+        if not entries:
+            if file.text_sha256 is None:
+                note = "Text has not been extracted yet."
+            elif file.extraction_error:
+                note = f"Text extraction failed: {file.extraction_error}"
+            else:
+                note = (
+                    "No outline: this document has no PDF bookmarks. "
+                    "Use search_documents and read_document instead."
+                )
         return Outline(
             file_id=file.id,
             path=file.path,
             page_count=file.page_count,
+            note=note,
             entries=[
                 OutlineItemResult(
                     title=e.title, level=e.level, first_page=e.first_page, last_page=e.last_page

@@ -10,6 +10,18 @@ from PFERD.auth import Authenticator, AuthError
 from pyotp.totp import TOTP
 
 
+class CredentialsRejected(AuthError):
+    """ILIAS (the KIT login) rejected the username and password, or the TOTP code."""
+
+
+class InvalidTotpSecret(AuthError):
+    """The configured TOTP secret is not valid base32."""
+
+
+class TotpMissing(AuthError):
+    """The KIT login asks for a TOTP code, but no TOTP secret is configured."""
+
+
 class CredentialsAuthenticator(Authenticator):
     def __init__(self, name: str, username: str, password: str) -> None:
         super().__init__(name)
@@ -20,7 +32,8 @@ class CredentialsAuthenticator(Authenticator):
         return self._username, self._password
 
     def invalidate_credentials(self) -> None:
-        raise AuthError("ILIAS rejected the username or password (check ATHENA_ILIAS_*)")
+        # PFERD also ends up here when the TOTP code was rejected
+        raise CredentialsRejected("ILIAS rejected the username or password (check ATHENA_ILIAS_*)")
 
     def invalidate_username(self) -> None:
         self.invalidate_credentials()
@@ -38,7 +51,7 @@ class TotpAuthenticator(Authenticator):
             self._totp = TOTP(secret.replace(" ", "").upper())
             self._totp.now()
         except Exception as e:  # pyotp raises on invalid base32
-            raise AuthError("ATHENA_ILIAS_TOTP_SECRET is not a valid base32 secret") from e
+            raise InvalidTotpSecret("ATHENA_ILIAS_TOTP_SECRET is not a valid base32 secret") from e
 
     async def password(self) -> str:
         return self._totp.now()
@@ -50,10 +63,19 @@ class TotpAuthenticator(Authenticator):
         raise AuthError("TOTP authenticator has no username")
 
     def invalidate_credentials(self) -> None:
-        raise AuthError("ILIAS rejected the TOTP code (check ATHENA_ILIAS_TOTP_SECRET and clock)")
+        raise CredentialsRejected(
+            "ILIAS rejected the TOTP code (check ATHENA_ILIAS_TOTP_SECRET and clock)"
+        )
 
     def invalidate_username(self) -> None:
         self.invalidate_credentials()
 
     def invalidate_password(self) -> None:
         self.invalidate_credentials()
+
+
+class NoTotpAuthenticator(Authenticator):
+    """Stands in when no TOTP secret is set, so PFERD never prompts on the terminal."""
+
+    async def credentials(self) -> tuple[str, str]:
+        raise TotpMissing("ILIAS asks for a TOTP code, but ATHENA_ILIAS_TOTP_SECRET is not set")

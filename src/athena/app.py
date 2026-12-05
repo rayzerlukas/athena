@@ -1,16 +1,13 @@
 import argparse
 import asyncio
-import contextlib
-import datetime as dt
-import signal
 import sys
 from zoneinfo import ZoneInfo
 
-from athena import health
+from athena import health, live_config, worker
 from athena.common.logging import configure_logging, get_logger
 from athena.common.version import app_version
 from athena.config import Settings
-from athena.crawl_job import crawl_once, extract_all, record_crawl
+from athena.crawl_job import crawl_once, extract_all
 from athena.db import migrate
 from athena.db.session import create_engine, create_sessionmaker
 from athena.modules import (
@@ -75,59 +72,6 @@ async def _modules(settings: Settings, args: argparse.Namespace) -> int:
     return 0
 
 
-async def _worker(settings: Settings, stop: asyncio.Event | None = None) -> None:
-    """Long-running loop: crawl ILIAS every `crawl_interval_minutes` until stopped
-    (SIGTERM/SIGINT, or `stop` from tests)."""
-    if stop is None:
-        stop = asyncio.Event()
-        loop = asyncio.get_running_loop()
-        for sig in (signal.SIGTERM, signal.SIGINT):
-            with contextlib.suppress(NotImplementedError):  # not available on Windows
-                loop.add_signal_handler(sig, stop.set)
-
-    interval = settings.crawl_interval_minutes * 60
-    if interval <= 0:
-        log.info("crawling disabled (crawl_interval_minutes=0), idling")
-    # what the heartbeat reports (status page, health checks)
-    state: dict[str, str | None] = {
-        "started_at": dt.datetime.now(dt.UTC).isoformat(),
-        "state": "idle",
-        "next_crawl_at": None,
-    }
-    engine = create_engine(settings.database_url)
-    beating = asyncio.create_task(
-        health.heartbeat_loop(create_sessionmaker(engine), "worker", lambda: dict(state), stop)
-    )
-    try:
-        while not stop.is_set():
-            if interval > 0:
-                state.update(state="crawling", next_crawl_at=None)
-                error = None
-                result = None
-                started_at = dt.datetime.now(dt.UTC)
-                try:
-                    result = await crawl_once(settings)
-                    status = result.status
-                except Exception as e:
-                    log.exception("crawl failed, retrying next cycle")
-                    status, error = "error", type(e).__name__
-                try:
-                    await record_crawl(settings, started_at, result, error)
-                except Exception:
-                    log.exception("could not record the crawl for the status page")
-                if status == "ok":
-                    await asyncio.to_thread(health.ping, settings.healthcheck_url)
-                next_at = dt.datetime.now(dt.UTC) + dt.timedelta(seconds=interval)
-                state.update(state="idle", next_crawl_at=next_at.isoformat())
-            with contextlib.suppress(TimeoutError):
-                await asyncio.wait_for(stop.wait(), timeout=interval if interval > 0 else None)
-    finally:
-        stop.set()
-        await beating
-        await engine.dispose()
-    log.info("worker stopped")
-
-
 async def _search(settings: Settings, query: str, module: str | None, limit: int) -> None:
     engine = create_engine(settings.database_url)
     try:
@@ -158,7 +102,7 @@ def _serve_web(settings: Settings) -> None:
     app = create_web_app(
         create_sessionmaker(engine),
         data_dir=settings.data_dir,
-        token=token,
+        token=live_config.current_token,  # read live: a rotated token applies at once
         max_pages=settings.mcp_max_pages,
         open_sheet_max_age_days=settings.open_sheet_max_age_days,
         tz=ZoneInfo(settings.timezone),
@@ -242,4 +186,4 @@ def main(argv: list[str] | None = None) -> None:
     if command == "web":
         _serve_web(settings)
     if command == "run":
-        asyncio.run(_worker(settings))
+        asyncio.run(worker.run(settings, reload=live_config.reload))

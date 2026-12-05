@@ -26,6 +26,9 @@ class Settings(BaseAppSettings):
     ilias_password: SecretStr | None = None
     ilias_totp_secret: SecretStr | None = None
     """Base32 secret of an authenticator (TOTP) token, not a 6-digit code."""
+    ilias_url: str = "https://ilias.studium.kit.edu"
+    """ILIAS the login test (`test_login` job) talks to. Only changed for tests against a
+    fake ILIAS; crawls always use KIT's ILIAS (PFERD's `kit-ilias-web` crawler)."""
     crawl_interval_minutes: int = 180
     """How often the worker crawls ILIAS. 0 disables crawling in `run`."""
     crawl_videos: bool = False

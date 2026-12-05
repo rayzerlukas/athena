@@ -2,7 +2,7 @@
 
 | Path | Serves | Auth |
 |---|---|---|
-| `/mcp` | MCP connector for Claude (`athena.connector`) | bearer token (`ATHENA_MCP_TOKEN`) |
+| `/mcp` | MCP connector for Claude (`athena.connector`) | bearer token (`ATHENA_MCP_TOKEN`, live) |
 | `/health` | `{"status": "ok"}` for health checks | none |
 | everything else | status page (`athena.status_page`), later the web app | none |
 
@@ -19,7 +19,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from athena.connector.app import MCP_PATH, BearerAuth, create_mcp_app
+from athena.connector.app import MCP_PATH, BearerAuth, TokenProvider, create_mcp_app
 from athena.connector.server import DEFAULT_TZ
 from athena.status_page import create_status_app
 
@@ -64,15 +64,19 @@ class WebApp:
 def create_web_app(
     sessions: async_sessionmaker[AsyncSession],
     data_dir: Path,
-    token: str | None,
+    token: str | TokenProvider | None,
     max_pages: int = 20,
     open_sheet_max_age_days: int = 14,
     tz: ZoneInfo = DEFAULT_TZ,
     crawl_interval_minutes: int = 180,
 ) -> WebApp:
     """Build the ASGI app. The token is always required, whatever the listen address:
-    a proxy on the same machine (Tailscale Funnel, app_proxy) connects from localhost."""
-    if not token:
+    a proxy on the same machine (Tailscale Funnel, app_proxy) connects from localhost.
+
+    `token` may be a function returning the current token (`live_config.current_token`):
+    it is asked on every `/mcp` request, so a rotated token applies without a restart.
+    """
+    if not token or (callable(token) and not token()):
         raise ValueError(TOKEN_REQUIRED)
     connector = BearerAuth(
         create_mcp_app(

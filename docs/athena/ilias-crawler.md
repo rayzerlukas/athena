@@ -25,6 +25,13 @@ forums (unless `ATHENA_CRAWL_VIDEOS=true`), links ignored, `on_conflict = no-del
 `redownload = never-smart`. PFERD is pinned to an exact version in
 `pyproject.toml`; all PFERD-specific code lives in `src/athena/ilias/`.
 
+The **login test** (`test_login` job, [operations.md](operations.md#jobs);
+`src/athena/ilias/login.py`) runs PFERD's Shibboleth login with the same authenticators
+in a fresh HTTP session (no stored cookies), opens the ILIAS dashboard and checks with
+PFERD's `is_logged_in` that ILIAS shows a logged-in page. Nothing is crawled or
+downloaded. When the KIT login asks for a TOTP code but no secret is set, it fails with
+that message instead of prompting.
+
 ## Exercise-sheet detection
 
 Files that belong to an exercise sheet are attached to an `exercise_sheet` item with

@@ -12,7 +12,6 @@ script after each run.
 """
 
 import asyncio
-import contextlib
 import datetime as dt
 import urllib.request
 from collections.abc import Callable
@@ -247,17 +246,24 @@ async def heartbeat_loop(
     data: Callable[[], dict[str, Any]],
     stop: asyncio.Event,
     every: float = HEARTBEAT_SECONDS,
+    wake: asyncio.Event | None = None,
 ) -> None:
-    """Beat every `every` seconds until `stop` is set. Database errors are logged, not
-    raised: a short database outage must not kill the process."""
+    """Beat every `every` seconds until `stop` is set, and right away when `wake` is set
+    (the state changed). Database errors are logged, not raised: a short database outage
+    must not kill the process."""
+    wake = wake or asyncio.Event()
     while not stop.is_set():
+        wake.clear()
         try:
             async with sessions() as session:
                 await beat(session, component, data())
         except Exception:
             log.exception("could not write heartbeat", component=component)
-        with contextlib.suppress(TimeoutError):
-            await asyncio.wait_for(stop.wait(), timeout=every)
+        waiting = [asyncio.create_task(stop.wait()), asyncio.create_task(wake.wait())]
+        await asyncio.wait(waiting, timeout=every, return_when=asyncio.FIRST_COMPLETED)
+        for task in waiting:
+            task.cancel()
+        await asyncio.gather(*waiting, return_exceptions=True)
 
 
 async def check(sessions: async_sessionmaker[AsyncSession], component: str) -> bool:

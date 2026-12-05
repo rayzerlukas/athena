@@ -45,7 +45,7 @@ One image, two processes (plus Postgres and the backup service):
 
 | Process | Command | Does |
 |---|---|---|
-| worker | `python -m athena run` | migrates the database, then every `ATHENA_CRAWL_INTERVAL_MINUTES`: crawl ILIAS → index files → extract text |
+| worker | `python -m athena run` | migrates the database, then every `ATHENA_CRAWL_INTERVAL_MINUTES`: crawl ILIAS → index files → extract text; in between it runs the jobs the web process queues (crawl now, test the ILIAS login) |
 | web | `python -m athena web` | one HTTP port: `/` the read-only status page ([status-page.md](athena/status-page.md)), later the web app; `/mcp` the MCP connector for Claude (Streamable HTTP, [connector.md](athena/connector.md)); `/health` |
 
 The web process is a single port because the Umbrel's `app_proxy` has one upstream per
@@ -68,10 +68,21 @@ Data flow:
 The connector and the status page only read. The worker writes material, sheet deadlines
 and submissions it finds in ILIAS, and logs changes to the append-only `events` table.
 
+The web process never contacts ILIAS. It asks the worker through Postgres: it inserts a
+row into `jobs`, the worker picks it up within seconds (`SELECT … FOR UPDATE SKIP
+LOCKED`, polling), runs it between scheduled crawls, never in parallel with one, and
+writes progress and the result to the row ([operations.md](athena/operations.md#jobs)).
+Settings the web app changes (ILIAS login, crawl interval, videos, connector token) go
+into the env file `ATHENA_ENV_FILE`; the worker re-reads them before each crawl or job,
+the web process reads the token on each `/mcp` request
+([configuration.md](athena/configuration.md#live-settings)).
+
 ## Security model
 
 - Secrets (KIT password, TOTP secret, connector token) live only in `.env` / env files
-  on the machine running athena, never in git or images.
+  on the machine running athena, never in git, images or the database. The web app
+  writes them to the env file (mode 600); events record which keys changed, never the
+  values.
 - The only path reachable from the internet is the connector at `/mcp`, behind a bearer
   token and HTTPS (Tailscale Funnel for that path only, or the Umbrel's `app_proxy`
   whitelist). The status page on the same port has no authentication and stays on the

@@ -2,6 +2,7 @@
 sheet deadlines (from ILIAS assignments)."""
 
 import datetime as dt
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -43,8 +44,19 @@ async def load_modules(settings: Settings) -> list[Module]:
         await engine.dispose()
 
 
+Progress = Callable[[str], Awaitable[None]]
+"""Called with the step a crawl starts (`download`, `index`, `extract`, `deadlines`)."""
+
+
+async def _no_progress(_step: str) -> None:
+    pass
+
+
 async def crawl_once(
-    settings: Settings, modules: set[str] | None = None, download: bool = True
+    settings: Settings,
+    modules: set[str] | None = None,
+    download: bool = True,
+    progress: Progress = _no_progress,
 ) -> CrawlResult:
     all_modules = await load_modules(settings)
     targets = crawl_targets(all_modules, settings.data_dir, modules)
@@ -57,6 +69,7 @@ async def crawl_once(
             log.warning("no modules to crawl: add one with `athena modules add`")
         else:
             log.info("crawling ILIAS", targets=[t.name for t in targets])
+            await progress("download")
             download_ok = await run_pferd(settings, targets)
             if not download_ok:
                 log.error("some ILIAS crawlers failed, indexing what was downloaded")
@@ -68,8 +81,11 @@ async def crawl_once(
     engine = create_engine(settings.database_url)
     try:
         async with create_sessionmaker(engine)() as session:
+            await progress("index")
             report = await index_files(session, settings.data_dir)
+            await progress("extract")
             extracted = await extract_pending(session, settings.data_dir)
+            await progress("deadlines")
             deadlines = await apply_deadlines(session, exercises, crawler_modules)
             submissions = await apply_submissions(session)
     finally:
@@ -132,23 +148,22 @@ MAX_LISTED = 50
 """Paths stored per list in a crawl event (the counts are always complete)."""
 
 
-async def record_crawl(
-    settings: Settings,
+def crawl_event_data(
     started_at: dt.datetime,
     result: CrawlResult | None,
     error: str | None = None,
-) -> None:
-    """Store the outcome of a worker crawl as an `Event` (action `crawl`) for the status page.
-
-    `result` is None when the crawl raised; `error` then names the exception.
-    """
-    finished_at = dt.datetime.now(dt.UTC)
+    job_id: int | None = None,
+) -> dict[str, Any]:
+    """What a `crawl` event stores (and a `crawl` job's result): status, times, counts and
+    the first `MAX_LISTED` paths. `error` names the exception, never its message."""
     data: dict[str, Any] = {
         "status": result.status if result else "error",
         "started_at": started_at.isoformat(),
-        "finished_at": finished_at.isoformat(),
+        "finished_at": dt.datetime.now(dt.UTC).isoformat(),
         "error": error,
     }
+    if job_id is not None:
+        data["job_id"] = job_id
     if result is not None:
         data |= {
             "download_ok": result.download_ok,
@@ -161,6 +176,23 @@ async def record_crawl(
             "without_text": result.extract.without_text[:MAX_LISTED],
             "without_text_count": len(result.extract.without_text),
         }
+    return data
+
+
+async def record_crawl(
+    settings: Settings,
+    started_at: dt.datetime,
+    result: CrawlResult | None,
+    error: str | None = None,
+    job_id: int | None = None,
+) -> dict[str, Any]:
+    """Store the outcome of a worker crawl as an `Event` (action `crawl`) for the status page
+    and return its data.
+
+    `result` is None when the crawl raised; `error` then names the exception. `job_id`:
+    the crawl ran for a job of the web app (`athena.jobs`).
+    """
+    data = crawl_event_data(started_at, result, error, job_id)
     engine = create_engine(settings.database_url)
     try:
         async with create_sessionmaker(engine)() as session:
@@ -168,3 +200,4 @@ async def record_crawl(
             await session.commit()
     finally:
         await engine.dispose()
+    return data

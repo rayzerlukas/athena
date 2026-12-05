@@ -50,6 +50,17 @@ ILIAS_EXERCISE_PAGE = """<html><body><div id="ilContentContainer">
 """
 
 
+ENV_FILE = """# live settings, changed by the tests as the web app would (#87)
+ATHENA_MCP_TOKEN=e2e-token
+ATHENA_CRAWL_INTERVAL_MINUTES=1
+"""
+"""`data/config/athena.env` of the stack (`ATHENA_ENV_FILE`)."""
+ILIAS_USER = "e2e-user"
+ILIAS_PASSWORD = "e2e p@ss'word #1"
+ILIAS_TOTP_SECRET = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP"
+"""Credentials the fake ILIAS accepts (docker-compose.e2e.yml)."""
+
+
 MODULES = [
     ("os", "12345", "Betriebssysteme"),
     ("la", "23456", "Lineare Algebra"),
@@ -89,7 +100,10 @@ def write_fixtures(workdir: Path) -> None:
         json.dumps({"file": "0001.html", "url": url, "final_url": url}) + "\n"
     )
     (workdir / "data" / "la").mkdir()
-    for path in [workdir / "data", *(workdir / "data").rglob("*")]:
+    config = workdir / "config"
+    config.mkdir()
+    (config / "athena.env").write_text(ENV_FILE)
+    for path in [workdir / "data", *(workdir / "data").rglob("*"), *config.rglob("*"), config]:
         path.chmod(0o777 if path.is_dir() else 0o666)  # container user is uid 1000
 
 
@@ -103,6 +117,71 @@ def athena_cli(*args: str, env: dict, run: bool = False) -> subprocess.Completed
     """`athena <args>` in the worker container (`run`: a one-off container, before `up`)."""
     how = ["run", "--rm", "--no-deps"] if run else ["exec"]
     return compose(*how, "-T", "athena-worker", "athena", *args, env=env, check=False)
+
+
+SAVE_CONFIG = """
+import asyncio, json, sys
+from athena import live_config
+from athena.config import Settings
+from athena.db.session import create_engine, create_sessionmaker
+
+async def main():
+    engine = create_engine(Settings.load().database_url)
+    async with create_sessionmaker(engine)() as session:
+        await live_config.save(session, json.loads(sys.argv[1]))
+    await engine.dispose()
+
+asyncio.run(main())
+"""
+
+REQUEST_JOB = """
+import asyncio, sys
+from athena import jobs
+from athena.config import Settings
+from athena.db.session import create_engine, create_sessionmaker
+
+async def main():
+    engine = create_engine(Settings.load().database_url)
+    async with create_sessionmaker(engine)() as session:
+        print((await jobs.request_job(session, sys.argv[1])).id)
+    await engine.dispose()
+
+asyncio.run(main())
+"""
+
+
+def web_python(code: str, *args: str, env: dict) -> str:
+    """Run `code` with the web process's helpers (`live_config.save`, `jobs.request_job`)
+    in the web container, as the web app will."""
+    done = compose("exec", "-T", "athena-web", "python", "-c", code, *args, env=env, check=False)
+    assert done.returncode == 0, done.stdout + done.stderr
+    return done.stdout
+
+
+def save_config(changes: dict[str, str | None], env: dict) -> None:
+    web_python(SAVE_CONFIG, json.dumps(changes), env=env)
+
+
+def request_job(kind: str, env: dict) -> int:
+    return int(web_python(REQUEST_JOB, kind, env=env).strip())
+
+
+def sql(query: str, env: dict) -> str:
+    """Run SQL in the stack's database (psql in the backup container)."""
+    done = compose("exec", "-T", "athena-backup", "psql", "-qtAc", query, env=env, check=False)
+    assert done.returncode == 0, done.stdout + done.stderr
+    return done.stdout.strip()
+
+
+def wait_for_job(job_id: int, env: dict, timeout: float = 120) -> dict:
+    """Poll until the worker finished the job; returns its row."""
+    deadline = time.monotonic() + timeout
+    while True:
+        row = json.loads(sql(f"SELECT row_to_json(j) FROM jobs j WHERE id = {job_id}", env))
+        if row["state"] in ("done", "failed"):
+            return row
+        assert time.monotonic() < deadline, f"job {job_id} not finished: {row}"
+        time.sleep(1)
 
 
 @pytest.fixture(scope="session")

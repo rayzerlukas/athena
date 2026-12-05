@@ -60,6 +60,7 @@ class Source(StrEnum):
     CRAWLER = "crawler"
     BOT = "bot"  # old events only: the removed Telegram bot
     MANUAL = "manual"  # the `athena modules` CLI
+    WEB = "web"  # the web app: configuration changes, requested jobs
 
 
 class TimestampMixin:
@@ -212,3 +213,39 @@ class Heartbeat(Base):
     at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True))
     data: Mapped[dict[str, Any]] = mapped_column(JsonDict, default=dict)
     """E.g. the worker's state (`idle`, `crawling`), start time and next planned crawl."""
+
+
+class JobKind(StrEnum):
+    CRAWL = "crawl"
+    """Crawl now (download, index, extract), like a scheduled crawl."""
+    TEST_LOGIN = "test_login"
+    """Log in to ILIAS once with the current credentials; nothing is downloaded."""
+
+
+class JobState(StrEnum):
+    QUEUED = "queued"
+    RUNNING = "running"
+    DONE = "done"
+    FAILED = "failed"
+
+
+class Job(Base):
+    """Work the web process asks the worker to do (see athena.jobs): Postgres is the queue."""
+
+    __tablename__ = "jobs"
+    __table_args__ = (Index("ix_jobs_state_id", "state", "id"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    kind: Mapped[JobKind] = mapped_column(_str_enum(JobKind))
+    state: Mapped[JobState] = mapped_column(_str_enum(JobState), default=JobState.QUEUED)
+    requested_at: Mapped[dt.datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    started_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
+    progress: Mapped[str | None] = mapped_column(String(32))
+    """Current step of a running job, e.g. `download` (see athena.jobs.PROGRESS)."""
+    result: Mapped[dict[str, Any] | None] = mapped_column(JsonDict)
+    """Outcome of a finished job; for `crawl` the same data as its `crawl` event."""
+    error: Mapped[str | None] = mapped_column(Text)
+    """Why the job failed, in plain words, never with secrets."""

@@ -27,7 +27,7 @@ def test_services_are_running(stack):
     ps = compose("ps", "--format", "json", env=stack["env"]).stdout
     entries = [json.loads(line) for line in ps.splitlines() if line.strip()]
     states = {e["Service"]: e["State"] for e in entries}
-    services = ["postgres", "athena-worker", "athena-web", "athena-backup"]
+    services = ["postgres", "athena-worker", "athena-web", "athena-backup", "fake-ilias"]
     for service in services:
         assert states.get(service) == "running", states
     assert set(states) == set(services), states  # no bot any more

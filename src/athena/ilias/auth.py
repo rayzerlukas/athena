@@ -6,7 +6,7 @@ token secret, so crawling works unattended. Invalid credentials raise instead
 of prompting.
 """
 
-import pyotp
+from pyotp.totp import TOTP
 from PFERD.auth import Authenticator, AuthError
 
 
@@ -35,7 +35,7 @@ class TotpAuthenticator(Authenticator):
     def __init__(self, name: str, secret: str) -> None:
         super().__init__(name)
         try:
-            self._totp = pyotp.TOTP(secret.replace(" ", "").upper())
+            self._totp = TOTP(secret.replace(" ", "").upper())
             self._totp.now()
         except Exception as e:  # pyotp raises on invalid base32
             raise AuthError("ATHENA_ILIAS_TOTP_SECRET is not a valid base32 secret") from e

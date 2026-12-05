@@ -22,11 +22,8 @@ server: ~/athena  (git checkout of the release tag vX.Y.Z)
 - Docker with the Compose plugin (`docker compose version`); umbrelOS has both.
 - Tailscale on the server, with Funnel allowed for this device in the tailnet policy.
 - Read access to the repository (a read-only deploy key, or a fine-grained token with
-  *Contents: read*) and to its images: GHCR images of a private repository are private.
-  Create a classic token with only `read:packages` and log in once:
-  ```bash
-  docker login ghcr.io -u <github user>   # password: the read:packages token
-  ```
+  *Contents: read*) for the checkout. The images are public in GHCR, so pulling them needs
+  no login ([decisions.md](../decisions.md#public-images-private-repository)).
 - A released athena version (Actions → Release, see [development.md](../development.md#versioning-and-releases)).
 
 ## Install

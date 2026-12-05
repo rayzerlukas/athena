@@ -7,9 +7,9 @@ what is due. It is the page the Umbrel app will open to.
 
 | Section | Content |
 |---|---|
-| header | current semester, date, version (`APP_VERSION`) |
+| header | date, version (`APP_VERSION`) |
 | search | full-text search like `search_documents` ([search.md](search.md)); each hit links to the PDF at its page (`/files/<id>#page=<n>`) and names the chapter if the PDF has bookmarks |
-| Offen | **all** [open sheets](connector.md#open-sheets) (sheets without an ILIAS deadline as "Abgabe unbekannt"), exam registration deadlines and exams within 14 days |
+| Offen | **all** [open sheets](connector.md#open-sheets) (sheets without an ILIAS deadline as "Abgabe unbekannt") |
 | Prozesse | worker: running (with heartbeat age) or not responding; whether the worker crawls right now, else its next planned crawl; last database backup (ok, failed, overdue, not set up) |
 | Letzter Crawl | time, result (`ok`, `ILIAS-Download fehlgeschlagen`, `Fehler (<exception>)`), new and changed files, extracted texts; "ohne ILIAS-Download" when no credentials are set |
 | Dokumente | number of documents, documents with extraction errors and documents without text (scans), up to 20 each |
@@ -29,7 +29,7 @@ The document problems are the current state of the `files` table, not only those
 | uv | `uv run python -m athena status` | <http://127.0.0.1:8081> |
 
 Settings: `ATHENA_STATUS_HOST` and `ATHENA_STATUS_PORT` ([configuration.md](configuration.md#status-page)).
-The page reads the semester files on each request, so edits show up without a restart.
+The page reads the database on each request, so new modules and sheets show up without a restart.
 `/health` returns `{"status": "ok"}` for health checks.
 
 ## Access

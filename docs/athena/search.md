@@ -74,7 +74,7 @@ Query syntax (Postgres `websearch_to_tsquery`):
 | `scheduling -linux` | without "linux" |
 
 Results are individual pages with a snippet where matches are wrapped in `**`.
-Filters: module (id or part of the name) and semester.
+Filter: module (key or part of the name).
 
 ### Ranking
 

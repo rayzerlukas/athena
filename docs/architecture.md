@@ -45,22 +45,23 @@ One image, three processes:
 
 | Process | Command | Does |
 |---|---|---|
-| worker | `python -m athena run` | migrates the database, syncs the semester YAML, then every `ATHENA_CRAWL_INTERVAL_MINUTES`: crawl ILIAS → index files → extract text |
+| worker | `python -m athena run` | migrates the database, then every `ATHENA_CRAWL_INTERVAL_MINUTES`: crawl ILIAS → index files → extract text |
 | connector | `python -m athena mcp` | serves the MCP tools for Claude over Streamable HTTP at `/mcp` |
 | status page | `python -m athena status` | read-only page in the browser: open sheets, last crawl, search ([status-page.md](athena/status-page.md)) |
 
 Data flow:
 
-1. **Semester YAML** (written by hand) → modules, scheduled sessions, exam
-   ([semester-files.md](athena/semester-files.md)).
-2. **ILIAS** → files in `<data_dir>/<semester>/<module>/…`
+1. **Modules** (`athena modules add <key> <ilias_ref>…`, by hand) → `modules` table:
+   key, name, ILIAS course refs. No semesters: at the start of a semester the old modules
+   are removed and the new ones added ([operations.md](athena/operations.md#modules)).
+2. **ILIAS** → files in `<data_dir>/<module>/…`
    ([ilias-crawler.md](athena/ilias-crawler.md)).
 3. **Indexer** → `files` table, exercise sheets detected from file names.
 4. **Extractor** → `document_pages` with a full-text search index
    ([search.md](athena/search.md)).
 5. **Connector** → Claude searches and reads pages, lists modules, files and open
    assignments ([connector.md](athena/connector.md)).
-The connector and the status page only read. The worker writes material, schedule data
+The connector and the status page only read. The worker writes material, sheet deadlines
 and submissions it finds in ILIAS, and logs changes to the append-only `events` table.
 
 ## Security model

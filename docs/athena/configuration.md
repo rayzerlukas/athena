@@ -18,7 +18,7 @@ Secrets are marked 🔒. Never commit them; keep a copy in a password manager.
 | `ATHENA_LOG_LEVEL` | `INFO` | `DEBUG`, `INFO`, `WARNING`, `ERROR` |
 | `ATHENA_LOG_JSON` | `true` | JSON logs (containers); `false` for readable console output |
 | `ATHENA_ENV_FILE` | – | Extra env file to read, e.g. `/data/config/athena.env` |
-| `ATHENA_TIMEZONE` | `Europe/Berlin` | Local timezone: interprets times in the semester files and ILIAS pages; the connector returns times in it, with their UTC offset |
+| `ATHENA_TIMEZONE` | `Europe/Berlin` | Local timezone: interprets dates on ILIAS pages (`Heute, 23:59`, deadlines without an offset); the connector and the status page show times in it, with their UTC offset |
 | `ATHENA_OPEN_SHEET_MAX_AGE_DAYS` | `14` | Sheets without an ILIAS deadline ("deadline unknown") count as open for this many days after they appeared (≥ 0) |
 | `ATHENA_HEALTHCHECK_URL` | – | URL the worker requests (GET) after every successful crawl, e.g. a healthchecks.io ping URL, so an outside service notices when athena stops ([operations.md](operations.md#health-checks)) |
 
@@ -27,8 +27,7 @@ Secrets are marked 🔒. Never commit them; keep a copy in a password manager.
 | Variable | Default | Description |
 |---|---|---|
 | `ATHENA_DATABASE_URL` | `postgresql+asyncpg://athena:athena@localhost:5432/athena` | Postgres connection (driver must be `asyncpg`) |
-| `ATHENA_DATA_DIR` | `/data/files` | Downloaded documents: `<data_dir>/<semester>/<module>/…`. Relative paths (e.g. `data`) are relative to the directory athena is started in |
-| `ATHENA_SEMESTERS_DIR` | `/config/semesters` | Semester YAML files ([semester-files.md](semester-files.md)) |
+| `ATHENA_DATA_DIR` | `/data/files` | Downloaded documents: `<data_dir>/<module>/…` (modules: [operations.md](operations.md#modules)). Relative paths (e.g. `data`) are relative to the directory athena is started in |
 
 ## ILIAS crawler
 

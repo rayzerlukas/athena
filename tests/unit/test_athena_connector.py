@@ -215,3 +215,29 @@ def test_token_required_for_public_binding(sessions):
     with pytest.raises(ValueError, match="ATHENA_MCP_TOKEN"):
         create_app(sessions, token=None, host="0.0.0.0")
     create_app(sessions, token=None, host="127.0.0.1")  # local development is fine
+
+
+async def test_date_only_exam_stays_open_on_its_day(sessions):
+    """Found in review: an exam with only a date is stored at local midnight and dropped
+    out of open_assignments on the exam day itself."""
+    today = dt.datetime.now(TZ).date()
+    yesterday = today - dt.timedelta(days=1)
+    sem = Semester.model_validate(
+        {
+            "id": "ws25",
+            "label": "WS25/26",
+            "start": str(today - dt.timedelta(days=30)),
+            "end": str(today + dt.timedelta(days=30)),
+            "modules": [
+                {"id": "la", "name": "Lineare Algebra", "exam": {"date": str(today)}},
+                # a time was given and it has passed: no longer upcoming
+                {"id": "os", "name": "Betriebssysteme", "exam": {"date": f"{today}T00:01:00"}},
+                {"id": "dt", "name": "Digitaltechnik", "exam": {"date": str(yesterday)}},
+            ],
+        }
+    )
+    async with sessions() as session:
+        await sync_semesters(session, [sem], TZ)
+    async with Client(build_server(sessions)) as client:
+        items = structured(await client.call_tool("open_assignments", {}))
+    assert [(a["module"], a["starts_at"]) for a in items] == [("la", str(today))]

@@ -430,6 +430,8 @@ def build_server(
             include_overdue: Also list sheets whose deadline has passed (marked overdue).
         """
         now = dt.datetime.now(dt.UTC)
+        # date-only exams are stored at local midnight: keep them through the exam day
+        day_start = dt.datetime.combine(now.astimezone(tz).date(), dt.time(0, 0), tzinfo=tz)
         async with sessions() as session:
             await _check_filters(session, None, semester)
             sheets = await open_sheets(
@@ -445,7 +447,7 @@ def build_server(
                 .where(
                     Item.kind == ItemKind.EXAM,
                     Item.cancelled.is_(False),
-                    (Item.starts_at.is_(None)) | (Item.starts_at >= now),
+                    (Item.starts_at.is_(None)) | (Item.starts_at >= day_start),
                 )
                 .order_by(Item.starts_at.asc().nulls_last())
             )
@@ -493,6 +495,7 @@ def build_server(
                 due_at=local(item.due_at, tz),
             )
             for item, m in exams
+            if item.starts_at is None or item.starts_at >= now or exam_day(m) is not None
         ]
         return result
 

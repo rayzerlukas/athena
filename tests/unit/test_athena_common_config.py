@@ -56,3 +56,14 @@ def test_http_client_loggers_stay_quiet(caplog):
             "HTTP Request: POST https://api.telegram.org/bot123:SECRET/getMe"
         )
     assert "SECRET" not in caplog.text
+
+
+def test_open_sheet_max_age_days_is_not_negative(monkeypatch):
+    import pytest
+    from pydantic import ValidationError
+
+    from athena.config import Settings
+
+    monkeypatch.setenv("ATHENA_OPEN_SHEET_MAX_AGE_DAYS", "-1")
+    with pytest.raises(ValidationError, match="open_sheet_max_age_days"):
+        Settings(_env_file=None)

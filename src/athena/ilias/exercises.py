@@ -48,11 +48,36 @@ class ExerciseDeadline:
     due_at: dt.datetime
 
 
+_RELATIVE_DAY = re.compile(
+    r"\b(?P<word>gestern|yesterday|heute|today|morgen|tomorrow)\b", re.IGNORECASE
+)
+_DAY_OFFSET = {"gestern": -1, "yesterday": -1, "heute": 0, "today": 0, "morgen": 1, "tomorrow": 1}
+_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+END_OF_DAY = dt.time(23, 59)
+"""Time of a deadline that ILIAS gives as a date only."""
+
+
+def _resolve_relative_days(value: str, today: dt.date) -> str:
+    """Replace "Heute", "Morgen", "Gestern" by the date, relative to `today` (local).
+
+    PFERD resolves them with `date.today()`, i.e. in the container's timezone (UTC), which
+    is the wrong day between midnight and 01:00/02:00 local time.
+    """
+
+    def date_of(match: re.Match[str]) -> str:
+        day = today + dt.timedelta(days=_DAY_OFFSET[match["word"].lower()])
+        return f"{day.day:02d}. {_MONTHS[day.month - 1]} {day.year:04d}"
+
+    return _RELATIVE_DAY.sub(date_of, value)
+
+
 def _parse_value(value: str, tz: ZoneInfo, today: dt.date) -> dt.datetime | None:
-    value = _WEEKDAY_PREFIX.sub("", value.strip(" :\t"))
+    value = _resolve_relative_days(_WEEKDAY_PREFIX.sub("", value.strip(" :\t")), today)
     if parsed := demangle_date(value, fail_silently=True):
+        if ":" not in value:  # date only (PFERD returns 00:00): due at the end of the day
+            return dt.datetime.combine(parsed.date(), END_OF_DAY, tzinfo=tz)
         return parsed.replace(tzinfo=tz)
-    return parse_date(value, tz, today)
+    return parse_date(value, tz, today, default_time=END_OF_DAY)
 
 
 def _deadline_in(text: str, tz: ZoneInfo, today: dt.date) -> dt.datetime | None:
@@ -75,7 +100,10 @@ def _text(tag: Tag) -> str:
 def parse_exercise_page(
     html: str | bytes, tz: ZoneInfo, today: dt.date
 ) -> list[tuple[str, dt.datetime]]:
-    """(title, deadline) of the assignments on one ILIAS page."""
+    """(title, deadline) of the assignments on one ILIAS page.
+
+    `today` is the local date (in `tz`); it resolves "Heute", "Morgen", "Gestern".
+    """
     soup = BeautifulSoup(html, "html.parser")
     for unwanted in soup(["script", "style", "nav", "header", "footer"]):
         unwanted.decompose()

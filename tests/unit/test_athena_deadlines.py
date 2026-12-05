@@ -36,6 +36,11 @@ def at(y, m, d, h=23, mi=59):
         ("Monday, November 16th, 2026 – 09:00", at(2026, 11, 16, 9, 0)),  # noqa: RUF001
         ("2026-11-16 09:00", at(2026, 11, 16, 9, 0)),
         ("bis 18.11. um 12 Uhr", at(2026, 11, 18, 12, 0)),
+        ("bis zum 18.11.2026", at(2026, 11, 18)),
+        ("ist spätestens der 18.11.2026, 10:00", at(2026, 11, 18, 10, 0)),
+        # a time after a year-less date is not a two-digit year (found in review)
+        ("12.11. 14:00", at(2026, 11, 12, 14, 0)),
+        ("12.11. 14 Uhr", at(2026, 11, 12, 14, 0)),
         ("Fr, 20.11.", at(2026, 11, 20)),
         ("Nov 30, 11:59 pm", at(2026, 11, 30)),
         ("Nov 30, 12:05 am", at(2026, 11, 30, 0, 5)),
@@ -102,7 +107,43 @@ def test_parse_exercise_list_page():
 def test_parse_exercise_detail_page():
     ((title, when),) = parse_exercise_page(DETAIL_PAGE, TZ, REF)
     assert title == "Assignment 2"
-    assert when.date() == dt.date.today() and (when.hour, when.minute) == (23, 59)
+    assert when == at(2026, 11, 9)  # "Heute" = REF
+
+
+def ilias_deadline(value: str, today: dt.date = REF) -> dt.datetime | None:
+    page = f"""<div class="il-item"><div class="il-item-title">Blatt 1</div>
+    <div>Abgabetermin</div><div>{value}</div></div>"""
+    found = parse_exercise_page(page, TZ, today)
+    return found[0][1] if found else None
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        # date only: due at the end of the day, not at 00:00 (PFERD returns midnight)
+        ("16. Nov 2026", at(2026, 11, 16)),
+        ("Montag, 16. Nov. 2026", at(2026, 11, 16)),
+        ("16.11.2026", at(2026, 11, 16)),  # not PFERD's format: parse_date
+        ("16. Nov 2026, 09:00", at(2026, 11, 16, 9, 0)),
+        ("Heute", at(2026, 11, 9)),
+        ("Morgen, 12:00", at(2026, 11, 10, 12, 0)),
+        ("Gestern, 23:59", at(2026, 11, 8)),
+        ("Tomorrow, 08:15", at(2026, 11, 10, 8, 15)),
+    ],
+)
+def test_ilias_deadline_values(value, expected):
+    assert ilias_deadline(value) == expected
+
+
+def test_relative_days_use_the_local_date_not_utc():
+    """At 00:30 in Berlin it is still the previous day in UTC (the container's timezone);
+    PFERD would resolve "Heute" with that day."""
+    now = dt.datetime(2026, 12, 6, 0, 30, tzinfo=TZ)
+    assert now.astimezone(dt.UTC).date() == dt.date(2026, 12, 5)
+    today = now.date()  # as crawl_job computes it: dt.datetime.now(tz).date()
+    assert ilias_deadline("Heute, 23:59", today) == at(2026, 12, 6)
+    assert ilias_deadline("Morgen, 09:00", today) == at(2026, 12, 7, 9, 0)
+    assert ilias_deadline("Gestern, 10:00", today) == at(2026, 12, 5, 10, 0)
 
 
 def test_page_without_deadline():

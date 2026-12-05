@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from pydantic import SecretStr
+from pydantic import Field, SecretStr
 from pydantic_settings import SettingsConfigDict
 
 from athena.common.config import BaseAppSettings
@@ -20,7 +20,7 @@ class Settings(BaseAppSettings):
     timezone: str = "Europe/Berlin"
     """Local timezone: for times in the semester files and ILIAS pages, and connector output."""
 
-    open_sheet_max_age_days: int = 14
+    open_sheet_max_age_days: int = Field(default=14, ge=0)
     """Sheets without an ILIAS deadline count as open for this many days after they appeared."""
 
     # --- ILIAS (KIT) ---

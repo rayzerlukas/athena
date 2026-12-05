@@ -63,7 +63,11 @@ gives the sheet number (`Übungsblatt 3` → sheet 3); sheets announced in ILIAS
 file exists are created.
 
 A deadline that changes (e.g. extended in ILIAS) is updated and logged as a
-`deadline_changed` event; ILIAS assignments whose title names no sheet number are reported
+`deadline_changed` event. A deadline that disappears from ILIAS (or from the saved pages)
+is **not** cleared: a crawl that fails partway must not wipe deadlines, so the last one
+seen stays. A deadline given as a date only (`16. Nov 2026`) is due at the end of that
+day (23:59); "Heute", "Morgen" and "Gestern" are resolved in `ATHENA_TIMEZONE`, not in the
+container's timezone; ILIAS assignments whose title names no sheet number are reported
 in the log. A sheet without an ILIAS deadline has none: it is shown as "deadline unknown"
 and counts as open for a while after it appeared ([open sheets](connector.md#open-sheets)).
 athena does not read deadlines from the sheet text and has no sheet rhythm any more (both

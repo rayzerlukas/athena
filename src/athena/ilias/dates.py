@@ -31,14 +31,19 @@ ENGLISH_MONTHS = {
 MONTHS = GERMAN_MONTHS | ENGLISH_MONTHS
 _MONTH_NAMES = "|".join(sorted(MONTHS, key=len, reverse=True))
 _WEEKDAY = r"(?:(?:mo|di|mi|do|fr|sa|so|mon|tue|wed|thu|fri|sat|sun)[a-z]*\.?,?\s*)?"
-_FILLER = r"[\s:.\-\u2013]*(?:(?:bis|by|until|am|on)\s+)?"
+_FILLER = (
+    r"[\s:.\-\u2013]*(?:ist|is|bis|by|until|zum|am|on|spätestens|at\s+the\s+latest|latest"
+    r"|bis\s+zum|bis\s+spätestens|der|die|das|the|:|\s|,)*"
+)
 
 _TIME = r"(?P<hour>[01]?\d|2[0-3])(?:[:.h](?P<minute>[0-5]\d))?\s*(?P<ampm>am|pm|uhr|h)?"
 _TIME_PART = rf"(?:[\s,\-\u2013]*(?:um|at|,)?\s*{_TIME})?"
 
 _DATE_FORMATS = [
     # 12.11.2026 / 12.11.26 / 12.11.
-    r"(?P<d1>\d{1,2})\.\s*(?P<m1>\d{1,2})\.(?:\s*(?P<y1>\d{4}|\d{2})(?!\d))?",
+    # (a time after a year-less date is not a two-digit year: "12.11. 14:00")
+    r"(?P<d1>\d{1,2})\.\s*(?P<m1>\d{1,2})\."
+    r"(?:\s*(?P<y1>\d{4}|\d{2})(?!\d)(?!\s*(?:[:.h]\d|uhr\b|h\b|am\b|pm\b)))?",
     # 2026-11-12
     r"(?P<y2>\d{4})-(?P<m2>\d{2})-(?P<d2>\d{2})",
     # 16. November 2026 / 16 Nov 2026 / 16. Nov.

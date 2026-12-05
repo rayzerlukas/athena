@@ -74,4 +74,5 @@ only submissions/points. Both log changes to the append-only `events` table.
 - The only service reachable from the internet is the connector, behind a bearer token
   and HTTPS (Tailscale Funnel). Everything else stays on the local network / tailnet.
 - The worker logs in to ILIAS non-interactively; credentials are never logged.
-- Images are private in GHCR.
+- Images are public in GHCR, the repository stays private. Images hold the code and the
+  backup script, never secrets ([decisions.md](decisions.md#public-images-private-repository)).

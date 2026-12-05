@@ -6,7 +6,7 @@ from pypdf import PdfReader, PdfWriter
 from sqlalchemy import select
 
 from athena.connector.server import build_server
-from athena.db.models import OutlineEntry
+from athena.db.models import File, OutlineEntry
 from athena.extract import extract_document, extract_pending
 from athena.indexer import index_files
 from athena.outline import OutlineItem, from_bookmarks
@@ -157,3 +157,38 @@ async def test_documents_without_bookmarks_have_no_outline(sessions, tmp_path, p
         ).structured_content
         assert len(hits["result"]) == 2
         assert all(h["chapter"] is None for h in hits["result"])
+
+
+async def test_outline_notes_explain_missing_outlines(sessions):
+    files = {
+        "pending.pdf": File(path="ws25/os/pending.pdf", sha256="a", size_bytes=1),
+        "broken.pdf": File(
+            path="ws25/os/broken.pdf",
+            sha256="b",
+            size_bytes=1,
+            text_sha256="b",
+            extraction_error="PdfReadError: EOF marker not found",
+        ),
+        "slides.pptx": File(path="ws25/os/slides.pptx", sha256="c", size_bytes=1),
+        "notes.md": File(path="ws25/os/notes.md", sha256="d", size_bytes=1, text_sha256="d"),
+        "plain.pdf": File(path="ws25/os/plain.pdf", sha256="e", size_bytes=1, text_sha256="e"),
+    }
+    async with sessions() as session:
+        session.add_all(files.values())
+        await session.commit()
+
+    async with Client(build_server(sessions)) as client:
+
+        async def note(tool: str, name: str) -> str:
+            result = await client.call_tool(tool, {"file_id": files[name].id})
+            return result.structured_content["note"]
+
+        assert await note("outline", "pending.pdf") == "Text has not been extracted yet."
+        assert "EOF marker not found" in await note("outline", "broken.pdf")
+        assert "does not extract text from this file type (.pptx)" in await note(
+            "outline", "slides.pptx"
+        )
+        assert "only for PDFs with bookmarks" in await note("outline", "notes.md")
+        assert "has no PDF bookmarks" in await note("outline", "plain.pdf")
+        assert "does not extract text" in await note("read_document", "slides.pptx")
+        assert await note("read_document", "pending.pdf") == "Text has not been extracted yet."

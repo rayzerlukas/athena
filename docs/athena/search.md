@@ -37,11 +37,12 @@ Each entry covers a page range: it lasts until the next entry of the same or a h
 starts. Search hits name the deepest entry containing their page (`chapter`), and the
 connector's `outline` tool returns the whole outline, so Claude can go to the right section
 before reading pages. Without bookmarks, `chapter` is empty and `outline` returns no entries
-with a `note` saying the document has no bookmarks.
+with a `note` saying why (no bookmarks, not a PDF, or no extracted text).
 
 Older versions guessed outlines from slide titles and headings. The migration that removed
 them (#75) deletes all outline entries and marks the PDFs that had one for re-extraction;
-the next crawl rebuilds their outline from bookmarks.
+the next crawl rebuilds their outline from bookmarks. A PDF that is missing on disk then
+shows an extraction error.
 
 ## Past exams
 

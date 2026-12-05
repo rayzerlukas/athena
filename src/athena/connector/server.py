@@ -2,6 +2,7 @@
 
 import datetime as dt
 from decimal import Decimal
+from pathlib import Path
 
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
@@ -18,6 +19,7 @@ from athena.db.models import (
     Module,
     OutlineEntry,
 )
+from athena.extract import PDF_SUFFIXES, is_extractable
 from athena.search import read_pages, search
 
 INSTRUCTIONS = """\
@@ -43,6 +45,19 @@ How to use it:
 - When you use the material, cite it as <file path>, p. <page> (and the chapter if known).
 - Pages can be empty when a PDF has no extractable text (e.g. scanned slides).
 """
+
+
+def _extraction_note(file: File) -> str | None:
+    """Why a file has no text (yet), or None if it has been extracted."""
+    if not is_extractable(file.path):
+        suffix = Path(file.path).suffix.lower() or "without extension"
+        return f"athena does not extract text from this file type ({suffix})."
+    if file.text_sha256 is None:
+        return "Text has not been extracted yet."
+    if file.extraction_error:
+        return f"Text extraction failed: {file.extraction_error}"
+    return None
+
 
 READ_ONLY = ToolAnnotations(read_only_hint=True, open_world_hint=False)
 
@@ -253,12 +268,8 @@ def build_server(
                 )
             pages = await read_pages(session, file_id, first_page, last)
 
-        note = None
-        if file.text_sha256 is None:
-            note = "Text has not been extracted yet."
-        elif file.extraction_error:
-            note = f"Text extraction failed: {file.extraction_error}"
-        elif file.page_count and last < file.page_count:
+        note = _extraction_note(file)
+        if note is None and file.page_count and last < file.page_count:
             note = (
                 f"Pages {last + 1}-{file.page_count} not included; "
                 f"call again with first_page={last + 1}."
@@ -298,11 +309,13 @@ def build_server(
             ).all()
         note = None
         if not entries:
-            if file.text_sha256 is None:
-                note = "Text has not been extracted yet."
-            elif file.extraction_error:
-                note = f"Text extraction failed: {file.extraction_error}"
-            else:
+            note = _extraction_note(file)
+            if note is None and Path(file.path).suffix.lower() not in PDF_SUFFIXES:
+                note = (
+                    "No outline: outlines exist only for PDFs with bookmarks. "
+                    "Use search_documents and read_document instead."
+                )
+            elif note is None:
                 note = (
                     "No outline: this document has no PDF bookmarks. "
                     "Use search_documents and read_document instead."

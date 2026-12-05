@@ -8,6 +8,9 @@ guessed entries cannot be told apart from bookmark entries. Instead:
 - mark the PDFs that had entries for re-extraction; the next crawl rebuilds their outline
   from bookmarks (text files never have bookmarks and need nothing).
 
+A marked PDF that is missing on disk shows an extraction error after the next crawl
+(`files.extraction_error`; read_document and outline say so).
+
 Revision ID: 60e54644c4ab
 Revises: 8d2f61a0c3e7
 Create Date: 2026-12-05 21:00:00

@@ -157,7 +157,7 @@ def build_parser() -> argparse.ArgumentParser:
     search_cmd.add_argument("query", help='e.g. paging tlb, "page table", scheduling -linux')
     search_cmd.add_argument("--module", help="module key or part of its name")
     search_cmd.add_argument("--limit", type=int, default=10)
-    sub.add_parser("web", help="serve the status page at /, the MCP connector at /mcp and /health")
+    sub.add_parser("web", help="serve the web app at /, the MCP connector at /mcp and /health")
     health_cmd = sub.add_parser("health", help="exit 0 if the process beat recently (health check)")
     health_cmd.add_argument("component", choices=["worker"])
     return parser

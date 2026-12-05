@@ -1,0 +1,90 @@
+{% extends "base.html" %}
+{% block title %}Übersicht · athena{% endblock %}
+{% block content %}
+{% for alert in alerts %}
+<div class="alert" role="alert">
+  <strong>{{ alert.title }}</strong>
+  <p>{{ alert.text }}</p>
+</div>
+{% endfor %}
+{% if not alerts %}
+<p class="all-ok"><span class="dot" aria-hidden="true"></span>Alles in Ordnung · {{ today }}</p>
+{% endif %}
+
+<section aria-labelledby="h-crawl">
+  <div class="section-head">
+    <h2 id="h-crawl">Letzter Crawl</h2>
+    <form method="post" action="/crawl">
+      <input type="hidden" name="{{ csrf_field }}" value="{{ csrf_token }}">
+      <button type="submit"{% if job and job.active %} disabled{% endif %}>Jetzt crawlen</button>
+    </form>
+  </div>
+  {% if job %}{% include "_job.html" %}{% endif %}
+  {% if crawl %}
+  <p>{{ crawl.when }}: <span class="{{ crawl.state }}">{{ crawl.label }}</span>{% if crawl.without_download %} <span class="muted">· ohne ILIAS-Download</span>{% endif %}</p>
+  {% if crawl.counts %}<p class="muted">{{ crawl.counts }}</p>{% endif %}
+  {% if crawl.added %}
+  <details>
+    <summary>Neue Dateien</summary>
+    <ul class="paths">
+      {% for path in crawl.added %}<li>{{ path }}</li>{% endfor %}
+      {% if crawl.more_added %}<li class="muted">… und {{ crawl.more_added }} weitere</li>{% endif %}
+    </ul>
+  </details>
+  {% endif %}
+  {% else %}
+  <p class="muted">Noch kein Crawl aufgezeichnet.</p>
+  {% endif %}
+</section>
+
+<section aria-labelledby="h-open">
+  <div class="section-head">
+    <h2 id="h-open">Offene Blätter</h2>
+    <a href="/sheets">Alle Blätter</a>
+  </div>
+  {% if sheets %}
+  <ul class="rows">
+    {% for s in sheets %}
+    <li><span><b>{{ s.module }}</b> {{ s.sheet }}</span>
+      {% if s.due %}<span class="{{ 'warn' if s.urgent else 'muted' }}">Abgabe {{ s.due }}</span>{% else %}<span class="muted">Abgabe unbekannt</span>{% endif %}</li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="ok">Keine offenen Blätter.</p>
+  {% endif %}
+</section>
+
+<section aria-labelledby="h-proc">
+  <h2 id="h-proc">Prozesse</h2>
+  <ul class="rows">
+    {% for line in processes %}
+    <li><span>{{ line.label }}</span><span><span class="{{ line.state }}">{{ line.text }}</span>{% if line.detail %} <span class="muted">({{ line.detail }})</span>{% endif %}</span></li>
+    {% endfor %}
+  </ul>
+</section>
+
+<section aria-labelledby="h-docs">
+  <h2 id="h-docs">Dokumente <span class="muted">({{ n_files }})</span></h2>
+  {% if not n_empty and not n_failed %}
+  <p class="ok">Alle Dokumente haben Text.</p>
+  {% endif %}
+  {% if n_empty %}
+  <details>
+    <summary><b>{{ n_empty }}</b> ohne Text <span class="muted">(gescannt? Claude kann sie nicht lesen)</span></summary>
+    <ul class="paths">
+      {% for f in empty %}<li><a href="/files/{{ f.id }}">{{ f.path }}</a></li>{% endfor %}
+      {% if n_empty > empty|length %}<li class="muted">… und {{ n_empty - empty|length }} weitere</li>{% endif %}
+    </ul>
+  </details>
+  {% endif %}
+  {% if n_failed %}
+  <details>
+    <summary><b class="warn">{{ n_failed }}</b> mit Extraktionsfehler</summary>
+    <ul class="paths">
+      {% for f in failed %}<li><a href="/files/{{ f.id }}">{{ f.path }}</a><br><span class="muted small">{{ f.extraction_error }}</span></li>{% endfor %}
+      {% if n_failed > failed|length %}<li class="muted">… und {{ n_failed - failed|length }} weitere</li>{% endif %}
+    </ul>
+  </details>
+  {% endif %}
+</section>
+{% endblock %}

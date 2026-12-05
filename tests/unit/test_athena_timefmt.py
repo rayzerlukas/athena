@@ -19,3 +19,5 @@ def test_relative_days():
     assert relative_days(NOW + dt.timedelta(hours=3), NOW, TZ) == "heute"
     assert relative_days(NOW + dt.timedelta(days=1), NOW, TZ) == "morgen"
     assert relative_days(NOW + dt.timedelta(days=5), NOW, TZ) == "in 5 Tagen"
+    assert relative_days(NOW - dt.timedelta(days=1), NOW, TZ) == "gestern"
+    assert relative_days(NOW - dt.timedelta(days=4), NOW, TZ) == "vor 4 Tagen"

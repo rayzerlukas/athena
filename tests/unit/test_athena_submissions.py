@@ -9,7 +9,14 @@ from athena.extract import extract_pending
 from athena.indexer import index_files
 from athena.modules import add_module
 from athena.search import search
-from athena.submissions import SUBMISSION_PATH_SQL, apply_submissions, is_submission
+from athena.submissions import (
+    SUBMISSION_PATH_SQL,
+    SubmissionError,
+    apply_submissions,
+    ilias_submitted,
+    is_submission,
+    mark_submitted,
+)
 
 
 @pytest.mark.parametrize(
@@ -89,3 +96,42 @@ async def test_search_leaves_out_own_submissions(session, tmp_path, pdf):
     sheet_hits = await search(session, "Blatt 1")
     assert all("Submission" not in h.path for h in sheet_hits)
     assert sheet_hits
+
+
+async def test_manual_mark_holds_until_an_ilias_submission_wins(session, tmp_path, pdf):
+    """Precedence (#88): a manual mark holds; an ILIAS submission found by a crawl wins."""
+    await setup(session, tmp_path, pdf)
+    by_number = await sheets(session)
+    first, second = by_number[1].id, by_number[2].id
+
+    await mark_submitted(session, second, True)
+    assert (await apply_submissions(session)).marked == ["os#1"]  # a crawl
+    assert (await sheets(session))[2].submitted is True  # the manual mark holds
+    await mark_submitted(session, second, False)
+    await apply_submissions(session)
+    assert (await sheets(session))[2].submitted is False  # also "not submitted"
+
+    # sheet 1 has an ILIAS submission: "not submitted" would be undone at the next crawl
+    assert await ilias_submitted(session) == {first}
+    with pytest.raises(SubmissionError, match="in ILIAS eine Abgabe vor"):
+        await mark_submitted(session, first, False)
+    await mark_submitted(session, first, True)  # what it is already: nothing happens
+
+    # a sheet marked "not submitted" by hand gets an ILIAS submission later: it wins
+    folder = tmp_path / "os" / "Übung" / "Submission"
+    (folder / "Blatt02_Tut13.pdf").write_bytes(pdf(["Lösung 2"]))
+    await index_files(session, tmp_path)
+    assert (await apply_submissions(session)).marked == ["os#2"]
+    assert (await sheets(session))[2].submitted is True
+
+    marks = (
+        await session.scalars(
+            select(Event).where(Event.action == "sheet_marked").order_by(Event.id)
+        )
+    ).all()
+    assert [(e.source.value, e.data) for e in marks] == [
+        ("web", {"sheet": "os#2", "submitted": True}),
+        ("web", {"sheet": "os#2", "submitted": False}),
+    ]
+    with pytest.raises(SubmissionError, match="gibt es nicht"):
+        await mark_submitted(session, 99999, True)

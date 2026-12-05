@@ -1,6 +1,6 @@
 """Open exercise sheets.
 
-Used by the connector and the status page. All times are timezone-aware; "now" is
+Used by the connector and the web app. All times are timezone-aware; "now" is
 passed in so the functions are easy to test.
 """
 
@@ -30,7 +30,7 @@ async def open_sheets(
     max_age_days: int = 14,
     include_overdue: bool = False,
 ) -> list[OpenSheet]:
-    """Exercise sheets that still need work. Shared by the status page and the connector.
+    """Exercise sheets that still need work. Shared by the web app and the connector.
 
     A sheet is open if it is not submitted and
     - it has an ILIAS deadline that is not over (or `include_overdue`; then marked

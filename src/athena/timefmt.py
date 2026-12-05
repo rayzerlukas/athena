@@ -1,4 +1,4 @@
-"""Local times: German date formatting for the status page, local datetimes for the connector."""
+"""Local times: German date formatting for the web app, local datetimes for the connector."""
 
 import datetime as dt
 from typing import overload
@@ -21,7 +21,9 @@ def relative_days(when: dt.datetime, now: dt.datetime, tz: ZoneInfo) -> str:
         return "heute"
     if days == 1:
         return "morgen"
-    return f"in {days} Tagen"
+    if days == -1:
+        return "gestern"
+    return f"in {days} Tagen" if days > 0 else f"vor {-days} Tagen"
 
 
 @overload

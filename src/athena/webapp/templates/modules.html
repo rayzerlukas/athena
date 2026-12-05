@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block title %}Module · athena{% endblock %}
+{% block content %}
+<h1>Module</h1>
+<section aria-label="Angelegte Module">
+  {% if modules %}
+  <ul class="rows">
+    {% for m in modules %}
+    <li>
+      <span><b>{{ m.name }}</b> <code>{{ m.key }}</code><br><span class="muted small">ILIAS {{ m.ilias_refs|join(", ") }} · {{ m.files }} Dateien · {{ m.sheets }} Blätter</span></span>
+      <a class="button danger-outline" href="/modules/{{ m.key }}/delete">Löschen</a>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="muted">Noch keine Module. Lege unten das erste an.</p>
+  {% endif %}
+</section>
+
+<section aria-labelledby="h-add">
+  <h2 id="h-add">Modul hinzufügen</h2>
+  <form method="post" action="/modules" class="stack" novalidate>
+    <input type="hidden" name="{{ csrf_field }}" value="{{ csrf_token }}">
+    <label for="key">Schlüssel</label>
+    <input id="key" name="key" value="{{ form.key }}" maxlength="64" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="z. B. os" aria-describedby="key-help{% if form.errors.get("key") %} key-error{% endif %}"{% if form.errors.get("key") %} aria-invalid="true"{% endif %}>
+    <p id="key-help" class="help">Kurz und eindeutig, zugleich der Ordnername der Downloads: Kleinbuchstaben, Ziffern, - und _.</p>
+    {% if form.errors.get("key") %}<p id="key-error" class="error">{{ form.errors.get("key") }}</p>{% endif %}
+
+    <label for="name">Name</label>
+    <input id="name" name="name" value="{{ form.name }}" maxlength="200" placeholder="z. B. Betriebssysteme"{% if form.errors.get("name") %} aria-invalid="true" aria-describedby="name-error"{% endif %}>
+    {% if form.errors.get("name") %}<p id="name-error" class="error">{{ form.errors.get("name") }}</p>{% endif %}
+
+    <label for="refs">ILIAS-Refs</label>
+    <input id="refs" name="refs" value="{{ form.refs }}" autocomplete="off" spellcheck="false" placeholder="z. B. 2876543, 2876544" aria-describedby="refs-help{% if form.errors.get("refs") %} refs-error{% endif %}"{% if form.errors.get("refs") %} aria-invalid="true"{% endif %}>
+    <p id="refs-help" class="help">Die Zahl hinter <code>ref_id=</code> in der Kurs-URL, oder die ganze URL. Mehrere (Vorlesung, Übung) mit Komma trennen.</p>
+    {% if form.errors.get("refs") %}<p id="refs-error" class="error">{{ form.errors.get("refs") }}</p>{% endif %}
+
+    <div><button type="submit">Hinzufügen</button></div>
+  </form>
+</section>
+{% endblock %}

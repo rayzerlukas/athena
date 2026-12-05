@@ -78,3 +78,27 @@ async def test_crawl_without_modules_or_credentials(sessions, settings, monkeypa
         await add_module(session, "os", [11])
     no_login = settings.model_copy(update={"ilias_password": None})
     assert (await crawl_job.crawl_once(no_login)).download_ok is None
+
+
+async def test_record_crawl(sessions, migrated_db):
+    from athena.crawl_job import CrawlResult, record_crawl
+    from athena.db.models import Event
+    from athena.extract import ExtractReport
+    from athena.indexer import IndexReport
+
+    settings = Settings(database_url=migrated_db)
+    started = dt.datetime.now(dt.UTC)
+    result = CrawlResult(
+        index=IndexReport(added=[f"f{i}.pdf" for i in range(60)], changed=["c.pdf"]),
+        download_ok=False,
+        extract=ExtractReport(extracted=["a"], failed={"b.pdf": "boom"}, without_text=["s.pdf"]),
+    )
+    await record_crawl(settings, started, result)
+    await record_crawl(settings, started, None, "ConnectError")
+    async with sessions() as session:
+        events = (await session.scalars(select(Event).order_by(Event.id))).all()
+    ok, error = (e.data for e in events)
+    assert ok["status"] == "failed"
+    assert ok["added_count"] == 60 and len(ok["added"]) == 50
+    assert ok["failed"] == {"b.pdf": "boom"} and ok["without_text"] == ["s.pdf"]
+    assert error["status"] == "error" and error["error"] == "ConnectError"

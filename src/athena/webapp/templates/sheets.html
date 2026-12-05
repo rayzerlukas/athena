@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}Blätter · athena{% endblock %}
+{% block content %}
+<h1>Blätter</h1>
+{% if error %}<p class="message warn" role="alert">{{ error }}</p>{% endif %}
+<p class="muted">Abgaben in ILIAS erkennt der Crawl selbst. Hier lässt sich ein Blatt von Hand als abgegeben oder nicht abgegeben markieren. Findet ein späterer Crawl eine Abgabe in ILIAS, gilt die.</p>
+{% for m in modules %}
+<section aria-labelledby="h-{{ m.key }}">
+  <h2 id="h-{{ m.key }}">{{ m.name }} <span class="muted">{{ m.key }}</span></h2>
+  <ul class="rows">
+    {% for s in m.sheets %}
+    <li id="sheet-{{ s.id }}">
+      <span><b>{{ s.label }}</b>{% if s.due %} <span class="muted small">· Abgabe {{ s.due }}</span>{% endif %}<br><span class="{{ s.state }} small">{{ s.status }}</span></span>
+      {% if not s.from_ilias %}
+      <form method="post" action="/sheets/{{ s.id }}">
+        <input type="hidden" name="{{ csrf_field }}" value="{{ csrf_token }}">
+        {% if s.submitted %}
+        <input type="hidden" name="submitted" value="0">
+        <button type="submit" class="secondary">Nicht abgegeben</button>
+        {% else %}
+        <input type="hidden" name="submitted" value="1">
+        <button type="submit">Abgegeben</button>
+        {% endif %}
+      </form>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% else %}
+<section><p class="muted">Noch keine Blätter. Sie erscheinen, sobald ein Crawl Übungsblätter findet.</p></section>
+{% endfor %}
+{% endblock %}

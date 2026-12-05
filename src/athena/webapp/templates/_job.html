@@ -1,0 +1,4 @@
+<div class="job {{ job.state }}" id="job"{% if job.active %} data-poll="/jobs/{{ job.id }}" data-poll-seconds="{{ poll_seconds }}" aria-busy="true"{% endif %} aria-live="polite">
+  <p>{% if job.active %}<span class="spinner" aria-hidden="true"></span>{% endif %}<strong>{{ job.title }}</strong>{% if job.text %}: {{ job.text }}{% endif %}</p>
+  {% if job.note %}<p class="muted small">{{ job.note }}</p>{% endif %}
+</div>

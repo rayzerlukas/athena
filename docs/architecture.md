@@ -16,7 +16,7 @@
 │        │                                                               │
 │        ▼                                                               │
 │  Postgres ◄──────── athena-web  /mcp  connector (read-only, token)     │
-│  /data/files (PDFs)          ▲              /     status page (tailnet)│
+│  /data/files (PDFs)          ▲              /     web app (tailnet)    │
 │                              │              /health                    │
 └──────────────────────────────┼─────────────────────────────────────────┘
                                │ HTTPS (Tailscale Funnel, /mcp only)
@@ -46,12 +46,12 @@ One image, two processes (plus Postgres and the backup service):
 | Process | Command | Does |
 |---|---|---|
 | worker | `python -m athena run` | migrates the database, then every `ATHENA_CRAWL_INTERVAL_MINUTES`: crawl ILIAS → index files → extract text; in between it runs the jobs the web process queues (crawl now, test the ILIAS login) |
-| web | `python -m athena web` | one HTTP port: `/` the read-only status page ([status-page.md](athena/status-page.md)), later the web app; `/mcp` the MCP connector for Claude (Streamable HTTP, [connector.md](athena/connector.md)); `/health` |
+| web | `python -m athena web` | one HTTP port: `/` the admin web app ([web-app.md](athena/web-app.md)); `/mcp` the MCP connector for Claude (Streamable HTTP, [connector.md](athena/connector.md)); `/health` |
 
 The web process is a single port because the Umbrel's `app_proxy` has one upstream per
 app: `/` stays behind the Umbrel login, `/mcp*` is whitelisted there and protected by the
-bearer token (#71). The token check sits in front of `/mcp` only; write routes of the
-future web app will never be under `/mcp`.
+bearer token (#71). The token check sits in front of `/mcp` only; no route of the web
+app, and none of its write routes, is under `/mcp`.
 
 Data flow:
 
@@ -65,7 +65,7 @@ Data flow:
    ([search.md](athena/search.md)).
 5. **Connector** → Claude searches and reads pages, lists modules, files and open
    assignments ([connector.md](athena/connector.md)).
-The connector and the status page only read. The worker writes material, sheet deadlines
+The connector only reads. The worker writes material, sheet deadlines
 and submissions it finds in ILIAS, and logs changes to the append-only `events` table.
 
 The web process never contacts ILIAS. It asks the worker through Postgres: it inserts a
@@ -85,7 +85,7 @@ the web process reads the token on each `/mcp` request
   values.
 - The only path reachable from the internet is the connector at `/mcp`, behind a bearer
   token and HTTPS (Tailscale Funnel for that path only, or the Umbrel's `app_proxy`
-  whitelist). The status page on the same port has no authentication and stays on the
+  whitelist). The web app on the same port has no authentication and stays on the
   local network / tailnet / behind the Umbrel login ([deployment.md](athena/deployment.md#tailscale)).
 - `athena web` listens on `127.0.0.1` by default and never starts without
   `ATHENA_MCP_TOKEN`, also on localhost: Funnel and `app_proxy` connect from the same

@@ -99,8 +99,9 @@ Files you uploaded to an ILIAS exercise are downloaded into its submission folde
 After each crawl:
 
 - a submission that belongs to a sheet (its name or folder gives the number) marks that
-  sheet as **submitted** (event `sheet_submitted`, source `crawler`). It is never set back
-  to "not submitted" automatically (marking by hand comes with the web app, #42),
+  sheet as **submitted** (event `sheet_submitted`, source `crawler`), also one marked as
+  not submitted by hand: an ILIAS submission wins over a manual mark. It is never set back
+  to "not submitted" automatically. Marks by hand: [web app](web-app.md#sheets),
 - submissions without a recognisable sheet number are reported in the log,
 - submissions are not course material: search leaves them out unless asked
   (`include_submissions`), and they are never used to find a sheet's deadline.

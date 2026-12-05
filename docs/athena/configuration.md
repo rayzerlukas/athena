@@ -21,7 +21,7 @@ Secrets are marked 🔒. Never commit them; keep a copy in a password manager.
 | `ATHENA_LOG_LEVEL` | `INFO` | `DEBUG`, `INFO`, `WARNING`, `ERROR` |
 | `ATHENA_LOG_JSON` | `true` | JSON logs (containers); `false` for readable console output |
 | `ATHENA_ENV_FILE` | – | Extra env file to read, e.g. `/data/config/athena.env`; the web app writes the [live settings](#live-settings) into it |
-| `ATHENA_TIMEZONE` | `Europe/Berlin` | Local timezone: interprets dates on ILIAS pages (`Heute, 23:59`, deadlines without an offset); the connector and the status page show times in it, with their UTC offset |
+| `ATHENA_TIMEZONE` | `Europe/Berlin` | Local timezone: interprets dates on ILIAS pages (`Heute, 23:59`, deadlines without an offset); the connector and the web app show times in it, with their UTC offset |
 | `ATHENA_OPEN_SHEET_MAX_AGE_DAYS` | `14` | Sheets without an ILIAS deadline ("deadline unknown") count as open for this many days after they appeared (≥ 0) |
 | `ATHENA_HEALTHCHECK_URL` | – | URL the worker requests (GET) after every successful crawl, e.g. a healthchecks.io ping URL, so an outside service notices when athena stops ([operations.md](operations.md#health-checks)) |
 
@@ -45,12 +45,12 @@ Secrets are marked 🔒. Never commit them; keep a copy in a password manager.
 
 ## Web process
 
-`athena web` serves the status page at `/`, the MCP connector at `/mcp` and `/health` on
-one port ([status-page.md](status-page.md), [connector.md](connector.md)).
+`athena web` serves the web app at `/`, the MCP connector at `/mcp` and `/health` on
+one port ([web-app.md](web-app.md), [connector.md](connector.md)).
 
 | Variable | Default | Description |
 |---|---|---|
-| `ATHENA_WEB_HOST` | `127.0.0.1` | Listen address. The status page at `/` has no authentication: never expose it publicly ([deployment.md](deployment.md#tailscale)) |
+| `ATHENA_WEB_HOST` | `127.0.0.1` | Listen address. The web app at `/` has no authentication: never expose it publicly ([deployment.md](deployment.md#tailscale)) |
 | `ATHENA_WEB_PORT` | `8080` | Listen port |
 | `ATHENA_MCP_TOKEN` 🔒 | – | **Required**: `athena web` does not start without it, whatever `ATHENA_WEB_HOST` is (a proxy such as Tailscale Funnel connects from localhost). Bearer token Claude must send for `/mcp`; the scheme `Bearer` is case-insensitive. Generate with `python -c "import secrets; print(secrets.token_urlsafe(32))"` |
 | `ATHENA_MCP_MAX_PAGES` | `20` | Maximum pages per `read_document` call |
@@ -69,7 +69,9 @@ in the env file applies without a restart:
 | `ATHENA_CRAWL_INTERVAL_MINUTES`, `ATHENA_CRAWL_VIDEOS` | worker | before each crawl or job (a new interval counts from the end of the last crawl). The worker publishes the interval in its heartbeat, so the connector's [crawl health](connector.md#crawl-health) uses the new one too |
 | `ATHENA_MCP_TOKEN` | web process | on every `/mcp` request (cached until `.env` or the env file changes); the old token stops working at once |
 
-The web app (#88, #89) writes them into the file named by `ATHENA_ENV_FILE`, never into
+The web app writes them (page "Einstellungen" for the crawl interval, 0 to a week, and
+videos, [web-app.md](web-app.md#settings); ILIAS login and token follow in #89) into the
+file named by `ATHENA_ENV_FILE`, never into
 the database, so secrets stay out of the daily database dumps
 ([decisions.md](../decisions.md)). It writes only through `live_config.save`, which
 accepts the live settings above and nothing else (`env_file.update` needs an explicit
@@ -97,7 +99,8 @@ list of allowed keys). How it writes:
 
 **Precedence still holds:** a real environment variable wins over the files. A key set in
 Compose's `environment:` (or `env_file:`) can't be changed by the web app; it refuses
-such a change instead of writing a value that would have no effect. Keep the live
+such a change instead of writing a value that would have no effect, and shows such keys
+read-only (secrets only as "gesetzt"). Keep the live
 settings out of the Compose environment if they should be changed in the web app.
 Everything else (database, data directory, ports, …) still needs a restart.
 
@@ -110,7 +113,7 @@ Read by Compose (from `.env` next to the compose files), not by athena itself.
 | `COMPOSE_FILE` | `docker-compose.yml` | On the server: `docker-compose.yml:docker-compose.prod.yml` ([deployment.md](deployment.md)) |
 | `ATHENA_VERSION` | – | Server: released image version (`X.Y.Z`); set by `scripts/deploy.sh` |
 | `ATHENA_IMAGE` | `athena:local` | Local stack and E2E tests: image to run instead of building |
-| `ATHENA_WEB_PUBLISH_PORT` | `8080` | Host port of `athena-web` (status page and connector), bound to `127.0.0.1`; change it when another app on the machine uses 8080. Replaces ATHENA_MCP_PUBLISH_PORT and ATHENA_STATUS_PUBLISH_PORT (0.2.0) |
+| `ATHENA_WEB_PUBLISH_PORT` | `8080` | Host port of `athena-web` (web app and connector), bound to `127.0.0.1`; change it when another app on the machine uses 8080. Replaces ATHENA_MCP_PUBLISH_PORT and ATHENA_STATUS_PUBLISH_PORT (0.2.0) |
 
 ## Tests only
 

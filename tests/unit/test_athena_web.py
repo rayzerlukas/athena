@@ -1,4 +1,4 @@
-"""`athena web`: status page, connector and health check in one ASGI app."""
+"""`athena web`: web app, connector and health check in one ASGI app."""
 
 import asyncio
 from collections.abc import AsyncIterator
@@ -61,7 +61,7 @@ async def test_token_guards_the_connector_only(sessions, tmp_path):
     async with serving(web_app(sessions, tmp_path)) as http:
         assert (await http.get("/health")).json() == {"status": "ok"}
         page = await http.get("/")
-        assert page.status_code == 200 and "<h1>athena</h1>" in page.text
+        assert page.status_code == 200 and 'class="brand"' in page.text
         assert (await http.get("/files/1")).status_code == 404  # page route, not 401
 
         for path in ("/mcp", "/mcp/", "/mcp/x", "/mcpx"):
@@ -70,7 +70,7 @@ async def test_token_guards_the_connector_only(sessions, tmp_path):
             assert response.headers["WWW-Authenticate"] == "Bearer"
         wrong = {**ACCEPT, "Authorization": "Bearer nope"}
         assert (await http.post("/mcp", json=INITIALIZE, headers=wrong)).status_code == 401
-        # the token is no key to the status page and vice versa
+        # the token is no key to the web app and vice versa
         assert (await http.get("/", headers=AUTH)).status_code == 200
 
 
@@ -99,8 +99,6 @@ async def test_tools_answer_through_the_web_app(sessions, tmp_path, pdf, add_mod
         call = rpc("tools/call", {"name": "search_documents", "arguments": {"query": "TLB"}})
         hits = (await http.post("/mcp", json=call, headers=AUTH)).json()
         assert hits["result"]["structuredContent"]["result"][0]["path"] == "os/VL01.pdf"
-        page = await http.get("/", params={"q": "Seitentabelle"})
-        assert "os/VL01.pdf" in page.text
 
 
 def test_token_always_required(sessions, tmp_path):

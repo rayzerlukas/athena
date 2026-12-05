@@ -39,8 +39,9 @@ A sheet is **open** if it is not marked as submitted and
   `ATHENA_OPEN_SHEET_MAX_AGE_DAYS` (default 14) days ago (by the date athena first saw it;
   nothing is read from the sheet).
 
-The status page uses the same rules. Sheets are marked as submitted from your
-own ILIAS submissions ([own submissions](ilias-crawler.md#own-submissions)).
+The web app uses the same rules. Sheets are marked as submitted from your
+own ILIAS submissions ([own submissions](ilias-crawler.md#own-submissions)) or by hand in
+the web app ([sheets](web-app.md#sheets); an ILIAS submission wins).
 
 ### Crawl health
 
@@ -57,7 +58,7 @@ athena's data is outdated. `open_assignments` and `list_modules` therefore retur
 
 The server's instructions tell Claude to mention it when `stale` is true ("athena's data
 is from …, the last crawl failed: …"). The source is the worker's `crawl` events and its
-heartbeat, the same as for the [status page](status-page.md); nothing extra is stored.
+heartbeat, the same as for the [web app](web-app.md); nothing extra is stored.
 The worker counts as not running when its heartbeat is older than 5 minutes; this
 takes precedence over the result of the last crawl, since it explains why nothing changes.
 The interval is the one the worker uses now (from its heartbeat; it can be changed live,
@@ -83,7 +84,7 @@ Example questions:
 
 ## Running it
 
-The connector is part of the web process, next to the [status page](status-page.md):
+The connector is part of the web process, next to the [web app](web-app.md):
 
 ```bash
 uv run python -m athena web   # on ATHENA_WEB_HOST:ATHENA_WEB_PORT (127.0.0.1:8080);
@@ -95,7 +96,7 @@ uv run python -m athena web   # on ATHENA_WEB_HOST:ATHENA_WEB_PORT (127.0.0.1:80
   redirect (a redirect behind a proxy could drop the header). Every path starting with
   `/mcp` needs the token; no other path does.
 - `GET /health` → `{"status": "ok"}` (no token needed).
-- `/` → the status page (no token, no authentication: never public).
+- `/` → the web app (no token, no authentication: never public).
 - Stateless HTTP with JSON responses: no server-side sessions, so restarts and proxies
   don't break connected clients.
 
@@ -118,7 +119,7 @@ With `docker compose up` (see [operations.md](operations.md)) it runs as `athena
   ([configuration.md](configuration.md#live-settings)).
 - The tools only read. They cannot change data, trigger crawls or reach ILIAS.
 - Recommended exposure: **Tailscale Funnel** (HTTPS with a valid certificate, no open
-  router ports) for the path `/mcp` only. The status page on the same port has no
+  router ports) for the path `/mcp` only. The web app on the same port has no
   authentication and must not be funneled ([deployment.md](deployment.md#tailscale)).
 
 ## Testing locally with Claude Code
@@ -147,7 +148,7 @@ The connector is then available at `https://<machine>.<tailnet>.ts.net/mcp`. Che
 `curl -i https://<machine>.<tailnet>.ts.net/mcp` (401 without the token).
 
 Funnel only `/mcp`, never the whole port (`tailscale funnel 8080`): the
-[status page](status-page.md) at `/` has no authentication. How to reach the status page
+[web app](web-app.md) at `/` has no authentication. How to reach the web app
 in your tailnet at the same time, and what to avoid, is in
 [deployment.md](deployment.md#tailscale).
 

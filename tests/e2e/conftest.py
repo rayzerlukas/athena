@@ -5,7 +5,7 @@ Env:  E2E_NO_BUILD=1   use existing images (ATHENA_IMAGE, default athena:local)
       E2E_KEEP=1       leave the stack running after the tests (inspect, then
                        `docker compose -p athena-e2e down -v`)
 
-The stack runs as compose project `athena-e2e` on port 18080 (`athena-web`: status page
+The stack runs as compose project `athena-e2e` on port 18080 (`athena-web`: web app
 at /, connector at /mcp), so it never touches a local athena stack.
 """
 

@@ -52,6 +52,7 @@ def create_app(
     max_pages: int = 20,
     open_sheet_max_age_days: int = 14,
     tz: ZoneInfo = DEFAULT_TZ,
+    crawl_interval_minutes: int = 180,
 ) -> ASGIApp:
     """Build the ASGI app. Without a token, only localhost binding is allowed."""
     if not token and host not in LOCAL_HOSTS:
@@ -59,7 +60,11 @@ def create_app(
             "ATHENA_MCP_TOKEN is required when the connector listens on a non-local address"
         )
     server = build_server(
-        sessions, max_pages=max_pages, open_sheet_max_age_days=open_sheet_max_age_days, tz=tz
+        sessions,
+        max_pages=max_pages,
+        open_sheet_max_age_days=open_sheet_max_age_days,
+        tz=tz,
+        crawl_interval_minutes=crawl_interval_minutes,
     )
 
     @server.custom_route("/health", methods=["GET"])

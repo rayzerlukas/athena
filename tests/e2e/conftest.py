@@ -154,7 +154,7 @@ def result(call) -> object:
 
 async def _worker_done() -> bool:
     async with mcp_client() as client:
-        modules = result(await client.call_tool("list_modules", {}))
+        modules = result(await client.call_tool("list_modules", {}))["modules"]
         hits = result(await client.call_tool("search_documents", {"query": "Scheduler"}))
     os_module = next((m for m in modules if m["id"] == "os"), None)
     return bool(os_module and os_module["files"] == 3 and hits)

@@ -36,7 +36,7 @@ Secrets are marked 🔒. Never commit them; keep a copy in a password manager.
 | `ATHENA_ILIAS_USERNAME` | – | KIT account (`uxxxx`). Without it the worker only indexes local files |
 | `ATHENA_ILIAS_PASSWORD` 🔒 | – | KIT password |
 | `ATHENA_ILIAS_TOTP_SECRET` 🔒 | – | Base32 secret of an authenticator token (the key behind the QR code, **not** a 6-digit code). Ideally a token created only for athena |
-| `ATHENA_CRAWL_INTERVAL_MINUTES` | `180` | Worker crawl interval; `0` disables crawling |
+| `ATHENA_CRAWL_INTERVAL_MINUTES` | `180` | Worker crawl interval; `0` disables crawling. The connector also reads it: data older than two intervals counts as [stale](connector.md#crawl-health) |
 | `ATHENA_CRAWL_VIDEOS` | `false` | Also download lecture videos (large) |
 
 ## MCP connector

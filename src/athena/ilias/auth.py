@@ -6,8 +6,8 @@ token secret, so crawling works unattended. Invalid credentials raise instead
 of prompting.
 """
 
-from pyotp.totp import TOTP
 from PFERD.auth import Authenticator, AuthError
+from pyotp.totp import TOTP
 
 
 class CredentialsAuthenticator(Authenticator):

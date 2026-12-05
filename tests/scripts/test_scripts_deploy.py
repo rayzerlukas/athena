@@ -54,7 +54,7 @@ ENV = "COMPOSE_FILE=docker-compose.yml:docker-compose.prod.yml\nATHENA_LOG_JSON=
 
 
 def test_deploy_backs_up_checks_out_and_restarts(server):
-    (server[0] / ".env").write_text(ENV + "ATHENA_VERSION=0.1.0\nATHENA_MCP_PORT=8080\n")
+    (server[0] / ".env").write_text(ENV + "ATHENA_VERSION=0.1.0\nATHENA_WEB_PORT=8080\n")
     result = deploy(server, "0.2.0")
     assert result.returncode == 0, result.stderr
     assert calls(server) == [
@@ -67,7 +67,7 @@ def test_deploy_backs_up_checks_out_and_restarts(server):
     ]
     env = (server[0] / ".env").read_text()
     assert "ATHENA_VERSION=0.2.0\n" in env and "0.1.0" not in env
-    assert "ATHENA_MCP_PORT=8080" in env  # other settings untouched
+    assert "ATHENA_WEB_PORT=8080" in env  # other settings untouched
 
 
 def test_first_deploy_adds_the_version_and_skips_the_backup(server):

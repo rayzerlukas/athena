@@ -23,12 +23,15 @@ The document problems are the current state of the `files` table, not only those
 
 ## Running it
 
+The status page is served at `/` by the web process `athena web`, which also serves the
+[connector](connector.md) at `/mcp` and `/health`.
+
 | How | Command | Address |
 |---|---|---|
-| Docker Compose | service `athena-status` (starts with `docker compose up -d`) | <http://127.0.0.1:8081> |
-| uv | `uv run python -m athena status` | <http://127.0.0.1:8081> |
+| Docker Compose | service `athena-web` (starts with `docker compose up -d`) | <http://127.0.0.1:8080> |
+| uv | `uv run python -m athena web` | <http://127.0.0.1:8080> |
 
-Settings: `ATHENA_STATUS_HOST` and `ATHENA_STATUS_PORT` ([configuration.md](configuration.md#status-page)).
+Settings: `ATHENA_WEB_HOST` and `ATHENA_WEB_PORT` ([configuration.md](configuration.md#web-process)).
 The page reads the database on each request, so new modules and sheets show up without a restart.
 `/health` returns `{"status": "ok"}` for health checks.
 
@@ -36,18 +39,19 @@ The page reads the database on each request, so new modules and sheets show up w
 
 The status page has **no authentication**. Keep it off the internet:
 
-- It is a separate process on its own port (8081). The Tailscale Funnel exposes only the
-  connector port 8080 ([connector.md](connector.md#making-it-reachable-tailscale-funnel)),
-  and the connector serves neither the page nor `/files`.
-- Compose publishes it on `127.0.0.1` only; the default `ATHENA_STATUS_HOST` is `127.0.0.1`.
-- To open it from your phone or laptop, use your tailnet, not Funnel:
-  `tailscale serve --bg --https=8443 8081` makes it reachable at
-  `https://<machine>.<tailnet>.ts.net:8443` for devices in your tailnet only.
-  **Never** run `tailscale funnel` for port 8081.
+- It shares the port with the connector, so never expose the whole port. Tailscale Funnel
+  gets only the path `/mcp` (`tailscale funnel --bg --set-path /mcp …`); the page is
+  served to your tailnet on another port (`tailscale serve --bg --https=8443 …`), see
+  [deployment.md](deployment.md#tailscale).
+- Compose publishes the port on `127.0.0.1` only; the default `ATHENA_WEB_HOST` is
+  `127.0.0.1`.
+- On the Umbrel, the page is behind the Umbrel login; only `/mcp*` is whitelisted.
+- Every path starting with `/mcp` goes to the connector and needs the token, so an
+  `/mcp*` whitelist or Funnel path never reaches the page or `/files`.
 
 `/files/<id>` serves only files inside `ATHENA_DATA_DIR` that are in the file index. PDFs
 open inline; other files are downloads, so nothing downloaded from ILIAS runs on the page.
 
-The E2E tests check that the page renders the fixture data, that the connector port
-serves neither the page nor files, and that `docker-compose.yml` publishes the page on
+The E2E tests check that the page renders the fixture data, that `/mcp` needs the token
+while `/` and `/health` don't, and that `docker-compose.yml` publishes the port on
 localhost only.

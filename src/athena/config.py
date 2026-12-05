@@ -35,15 +35,12 @@ class Settings(BaseAppSettings):
     def ilias_configured(self) -> bool:
         return bool(self.ilias_username and self.ilias_password)
 
-    # --- MCP connector (see docs/athena/connector.md) ---
+    # --- web process: status page at /, connector at /mcp (docs/athena/connector.md) ---
+    web_host: str = "127.0.0.1"
+    """Listen address of `athena web`."""
+    web_port: int = 8080
     mcp_token: SecretStr | None = None
-    """Bearer token Claude must send. Required unless the server only listens on localhost."""
-    mcp_host: str = "0.0.0.0"
-    mcp_port: int = 8080
+    """Bearer token Claude must send for /mcp. Always required: `athena web` refuses to start
+    without it."""
     mcp_max_pages: int = 20
     """Maximum pages returned by one read_document call."""
-
-    # --- status page (see docs/athena/status-page.md) ---
-    status_host: str = "127.0.0.1"
-    """Address of the status page. No authentication: never expose it publicly."""
-    status_port: int = 8081

@@ -26,11 +26,14 @@ its own repository. Material for apollo and hephaistos waits in
 ## Quick start
 
 ```bash
-cp .env.example .env    # ILIAS credentials, connector token
+cp .env.example .env    # ILIAS credentials, ATHENA_MCP_TOKEN (required)
 mkdir -p data
 docker compose up -d --build
 docker compose exec athena-worker athena modules add os 123456 --name Betriebssysteme
 ```
+
+The status page is then at <http://127.0.0.1:8080>, the connector at
+`http://127.0.0.1:8080/mcp` (both served by `athena-web`).
 
 Then follow the first-start checklist in [docs/athena/operations.md](docs/athena/operations.md).
 
@@ -51,7 +54,7 @@ Then follow the first-start checklist in [docs/athena/operations.md](docs/athena
 
 ```
 src/athena/
-├── app.py           CLI (run, migrate, modules, crawl, extract, search, mcp, status)
+├── app.py           CLI (run, migrate, modules, crawl, extract, search, web, health)
 ├── config.py        settings (ATHENA_*)
 ├── modules.py       modules: list, add, remove (key, name, ILIAS refs)
 ├── ilias/           PFERD integration: authenticators, crawler config
@@ -59,6 +62,8 @@ src/athena/
 ├── indexer.py       files on disk → files table, sheet detection
 ├── extract.py       text per page → document_pages
 ├── search.py        full-text search, page reading
+├── web.py           web process: status page at /, connector at /mcp, /health
+├── status_page.py   read-only status page
 ├── connector/       MCP server (tools) and HTTP app (auth)
 ├── assignments.py   open sheets
 └── db/              models, sessions, Alembic migrations

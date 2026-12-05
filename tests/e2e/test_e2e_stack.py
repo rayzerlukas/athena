@@ -1,6 +1,7 @@
-"""End-to-end: worker, connector and status page from the real images, talking to each other."""
+"""End-to-end: worker and web process (status page, connector) from the real images."""
 
 import datetime as dt
+import http.client
 import json
 import re
 import subprocess
@@ -8,7 +9,17 @@ import time
 from zoneinfo import ZoneInfo
 
 import httpx
-from conftest import ILIAS_DUE, MCP_URL, ROOT, STATUS_URL, athena_cli, compose, mcp_client, result
+from conftest import (
+    ILIAS_DUE,
+    MCP_TOKEN,
+    ROOT,
+    WEB_PORT,
+    WEB_URL,
+    athena_cli,
+    compose,
+    mcp_client,
+    result,
+)
 
 
 def test_services_are_running(stack):
@@ -16,19 +27,58 @@ def test_services_are_running(stack):
     ps = compose("ps", "--format", "json", env=stack["env"]).stdout
     entries = [json.loads(line) for line in ps.splitlines() if line.strip()]
     states = {e["Service"]: e["State"] for e in entries}
-    services = ["postgres", "athena-worker", "athena-mcp", "athena-status", "athena-backup"]
+    services = ["postgres", "athena-worker", "athena-web", "athena-backup"]
     for service in services:
         assert states.get(service) == "running", states
     assert set(states) == set(services), states  # no bot any more
     # heartbeat-based health check (athena health worker)
     health = {e["Service"]: e.get("Health") for e in entries}
     assert health["athena-worker"] == "healthy", health
+    assert health["athena-web"] == "healthy", health  # Docker health check on /health
 
 
 def test_connector_requires_token(stack):
-    assert httpx.get(f"{MCP_URL}/health").json() == {"status": "ok"}
-    response = httpx.post(f"{MCP_URL}/mcp", json={}, headers={"Accept": "application/json"})
-    assert response.status_code == 401
+    """One port: /health and / open, everything under /mcp only with the token."""
+    assert httpx.get(f"{WEB_URL}/health").json() == {"status": "ok"}
+    assert httpx.get(f"{WEB_URL}/").status_code == 200
+    for path in ("/mcp", "/mcp/", "/mcpx"):
+        response = httpx.post(WEB_URL + path, json={}, headers={"Accept": "application/json"})
+        assert response.status_code == 401, path
+
+
+INITIALIZE = {
+    "jsonrpc": "2.0",
+    "id": 1,
+    "method": "initialize",
+    "params": {
+        "protocolVersion": "2025-06-18",
+        "capabilities": {},
+        "clientInfo": {"name": "e2e", "version": "0"},
+    },
+}
+
+
+def raw_request(method: str, path: str, token: str | None = None) -> int:
+    """Send `path` byte for byte (httpx and TestClient normalise paths); return the status."""
+    conn = http.client.HTTPConnection("127.0.0.1", WEB_PORT, timeout=30)
+    headers = {"Accept": "application/json, text/event-stream", "Content-Type": "application/json"}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    try:
+        conn.request(method, path, body=json.dumps(INITIALIZE), headers=headers)
+        return conn.getresponse().status
+    finally:
+        conn.close()
+
+
+def test_raw_paths_cannot_bypass_the_token(stack):
+    """Review of #86: percent-encoded and doubled slashes must not dodge the /mcp check."""
+    assert raw_request("POST", "/%6dcp") == 401  # uvicorn decodes it to /mcp
+    assert raw_request("POST", "/%6Dcp/") == 401
+    # //mcp is not /mcp: the status page answers 404, MCP is never reached
+    assert raw_request("POST", "//mcp") == 404
+    assert raw_request("POST", "//mcp", token=MCP_TOKEN) == 404
+    assert raw_request("POST", "/mcp", token=MCP_TOKEN) == 200
 
 
 async def test_worker_indexed_and_connector_searches(indexed):
@@ -97,7 +147,7 @@ async def test_modules_cli(indexed):
 def test_status_page(indexed):
     """Status page renders the fixture data and links search hits to the PDF page."""
     deadline = time.monotonic() + 90
-    while "Noch kein Crawl" in (page := httpx.get(STATUS_URL + "/").text):
+    while "Noch kein Crawl" in (page := httpx.get(WEB_URL + "/").text):
         assert time.monotonic() < deadline, "worker did not record its crawl"
         time.sleep(2)
     assert "<b>Betriebssysteme</b> Blatt 1: Abgabe" in page
@@ -105,24 +155,24 @@ def test_status_page(indexed):
     assert ">ok<" in page and "ohne ILIAS-Download" in page
     assert "Version " in page
 
-    page = httpx.get(STATUS_URL + "/", params={"q": "Seitentabelle"}).text
+    page = httpx.get(WEB_URL + "/", params={"q": "Seitentabelle"}).text
     match = re.search(r'href="(/files/\d+)#page=2"', page)
     assert match, page
-    pdf = httpx.get(STATUS_URL + match.group(1))
+    pdf = httpx.get(WEB_URL + match.group(1))
     assert pdf.status_code == 200 and pdf.content.startswith(b"%PDF")
 
 
-def test_status_page_not_on_the_connector(stack):
-    """The connector port (the one behind Funnel) never serves the status page or files."""
-    assert httpx.get(MCP_URL + "/").status_code == 401
-    assert httpx.get(MCP_URL + "/files/1").status_code == 401
-    auth = {"Authorization": "Bearer e2e-token"}
-    assert httpx.get(MCP_URL + "/", headers=auth).status_code == 404
-    assert httpx.get(MCP_URL + "/files/1", headers=auth).status_code == 404
+def test_mcp_with_trailing_slash(stack):
+    """`/mcp/` answers like `/mcp` instead of redirecting (a redirect can drop the token)."""
+    body = INITIALIZE
+    headers = {"Accept": "application/json, text/event-stream", "Authorization": "Bearer e2e-token"}
+    for path in ("/mcp", "/mcp/"):
+        response = httpx.post(WEB_URL + path, json=body, headers=headers)
+        assert response.status_code == 200, (path, response.text)
 
 
 def test_status_page_only_published_locally(stack):
-    """docker-compose.yml publishes the unauthenticated status page on localhost only."""
+    """docker-compose.yml publishes the web process (unauthenticated `/`) on localhost only."""
     config = subprocess.run(
         ["docker", "compose", "-f", str(ROOT / "docker-compose.yml"), "config", "--format", "json"],
         cwd=ROOT,
@@ -130,12 +180,12 @@ def test_status_page_only_published_locally(stack):
         capture_output=True,
         text=True,
     ).stdout
-    ports = json.loads(config)["services"]["athena-status"]["ports"]
+    ports = json.loads(config)["services"]["athena-web"]["ports"]
     assert ports and all(p["host_ip"] == "127.0.0.1" for p in ports), ports
 
 
 def test_status_page_shows_processes(indexed):
-    page = httpx.get(STATUS_URL + "/").text
+    page = httpx.get(WEB_URL + "/").text
     assert "Worker: <span class='ok'>läuft</span>" in page
     assert "Telegram" not in page
 
@@ -159,5 +209,5 @@ def test_backup_and_restore(indexed):
     restored = backup_sh("psql", "-tAc", count, extra_env={"PGDATABASE": "athena_restore"})
     assert restored.strip() == original
 
-    page = httpx.get(STATUS_URL + "/").text
+    page = httpx.get(WEB_URL + "/").text
     assert "Backup: <span class='ok'>ok</span>" in page

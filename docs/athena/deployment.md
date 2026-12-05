@@ -36,7 +36,9 @@ mkdir -p data backups && sudo chown 1000:1000 data
 In `.env`:
 - set `COMPOSE_FILE=docker-compose.yml:docker-compose.prod.yml` (uncomment the line), so
   every `docker compose` command uses the release images;
-- fill in the secrets: `ATHENA_ILIAS_*`, `ATHENA_MCP_TOKEN`
+- fill in the secrets: `ATHENA_ILIAS_*` and `ATHENA_MCP_TOKEN` (mandatory: `athena-web` does
+  not start without it; generate it with
+  `python -c "import secrets; print(secrets.token_urlsafe(32))"`)
   ([configuration.md](configuration.md));
 - leave `ATHENA_DATABASE_URL` and `ATHENA_DATA_DIR` as they are:
   Compose sets them for the containers and its values win over `.env`;
@@ -66,21 +68,53 @@ The next crawl (at the latest after `ATHENA_CRAWL_INTERVAL_MINUTES`, or right aw
 1. `docker compose ps`: all services `running`, the worker `healthy` after a minute.
 2. `docker compose logs -f athena-worker`: login, crawl and `files indexed` without errors.
    The first crawl downloads everything and can take a while.
-3. Status page: `tailscale serve --bg --https=8443 8081`, then open
-   `https://<machine>.<tailnet>.ts.net:8443` on a device in your tailnet. Check
-   "Prozesse", "Letzter Crawl" and "Backup" ([status-page.md](status-page.md)).
-4. Connector: `tailscale funnel --bg 8080`, check
-   `curl https://<machine>.<tailnet>.ts.net/health`, then add it in Claude
-   ([connector.md](connector.md#adding-it-to-claude)).
+3. Tailscale: set up the two entry points as in [Tailscale](#tailscale), then open the
+   status page at `https://<machine>.<tailnet>.ts.net:8443` on a device in your tailnet.
+   Check "Prozesse", "Letzter Crawl" and "Backup" ([status-page.md](status-page.md)).
+4. Connector: check `curl -i https://<machine>.<tailnet>.ts.net/mcp` (from anywhere:
+   `401`) and `curl -i https://<machine>.<tailnet>.ts.net/` (`404`, the status page is not
+   public), then add it in Claude ([connector.md](connector.md#adding-it-to-claude)).
 5. Ask Claude "Was ist offen?" and compare with ILIAS for every module (deadlines from ILIAS were only tested
    against hand-made pages so far, #46).
 
-Only port 8080 (connector, bearer token) goes behind Funnel. The status page has no
-authentication and stays in the tailnet: never `tailscale funnel` port 8081. Compose
-publishes both ports on `127.0.0.1` only; Postgres is not published at all. If another
-app on the server already uses 8080 or 8081, set `ATHENA_MCP_PUBLISH_PORT` or
-`ATHENA_STATUS_PUBLISH_PORT` in `.env` ([configuration.md](configuration.md#docker-compose))
-and use those ports for `tailscale funnel` and `tailscale serve`.
+## Tailscale
+
+`athena-web` serves everything on one port (`127.0.0.1:8080`): the status page at `/`
+(**no authentication**), the connector at `/mcp` (bearer token) and `/health`. Claude
+needs `/mcp` on the internet; the status page and `/files/…` must stay in your tailnet.
+
+Funnel is switched on per HTTPS port, not per path: everything served on a funneled port is
+public. So put **only `/mcp`** on the funneled port 443 and the status page on another port
+that is served to the tailnet only:
+
+```bash
+# public (Funnel, port 443): only /mcp
+tailscale funnel --bg --set-path /mcp http://127.0.0.1:8080/mcp
+# tailnet only (serve, port 8443): the whole app, status page at /
+tailscale serve --bg --https=8443 http://127.0.0.1:8080
+tailscale funnel status   # 443 "Funnel on" with /mcp only; 8443 "tailnet only"
+```
+
+Tailscale strips the mount path and appends the rest to the target, so
+`https://<machine>.<tailnet>.ts.net/mcp` reaches `http://127.0.0.1:8080/mcp` (and `/mcp/`
+reaches `/mcp/`, which athena answers like `/mcp`). Paths other than `/mcp` on port 443
+get a 404 from Tailscale and never reach athena.
+
+Never:
+- `tailscale funnel 8080` (or `--set-path /` on a funneled port): it publishes the status
+  page and every downloaded file;
+- add a `tailscale serve` path to port 443 while Funnel is on there: it becomes public too.
+
+Check from a device **outside** your tailnet (e.g. a phone on mobile data):
+`https://<machine>.<tailnet>.ts.net/` must not show the status page.
+
+Compose publishes the port on `127.0.0.1` only; Postgres is not published at all. If another
+app on the server already uses 8080, set `ATHENA_WEB_PUBLISH_PORT` in `.env`
+([configuration.md](configuration.md#docker-compose)) and use that port in both commands.
+
+As an Umbrel app (`olymp-athena`, #47), the Umbrel's `app_proxy` sits in front of
+`athena-web`: `/` is behind the Umbrel login and only `/mcp*` is whitelisted
+(`PROXY_AUTH_WHITELIST`), protected by the bearer token.
 
 ## Update
 
@@ -108,7 +142,7 @@ the older version may not work with it. Then restore the backup taken before the
 ([operations.md](operations.md#backups-and-restore)):
 
 ```bash
-docker compose stop athena-worker athena-mcp athena-status
+docker compose stop athena-worker athena-web
 docker compose exec athena-backup sh -c \
   'pg_restore --clean --if-exists --no-owner --dbname=athena /backups/athena-2026-11-11-pre-0.2.0.dump'
 docker compose up -d

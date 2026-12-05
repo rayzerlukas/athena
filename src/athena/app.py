@@ -145,42 +145,27 @@ async def _search(settings: Settings, query: str, module: str | None, limit: int
         )
 
 
-def _serve_mcp(settings: Settings) -> None:
+def _serve_web(settings: Settings) -> None:
     import uvicorn
 
-    from athena.connector.app import create_app
+    from athena.web import TOKEN_REQUIRED, create_web_app
 
-    engine = create_engine(settings.database_url)
     token = settings.mcp_token.get_secret_value() if settings.mcp_token else None
-    app = create_app(
+    if not token:
+        print(f"error: {TOKEN_REQUIRED}", file=sys.stderr)
+        sys.exit(1)
+    engine = create_engine(settings.database_url)
+    app = create_web_app(
         create_sessionmaker(engine),
+        data_dir=settings.data_dir,
         token=token,
-        host=settings.mcp_host,
         max_pages=settings.mcp_max_pages,
         open_sheet_max_age_days=settings.open_sheet_max_age_days,
         tz=ZoneInfo(settings.timezone),
         crawl_interval_minutes=settings.crawl_interval_minutes,
     )
-    if not token:
-        log.warning("MCP connector runs WITHOUT authentication (localhost only)")
-    log.info("MCP connector listening", host=settings.mcp_host, port=settings.mcp_port, path="/mcp")
-    uvicorn.run(app, host=settings.mcp_host, port=settings.mcp_port, log_level="warning")
-
-
-def _serve_status(settings: Settings) -> None:
-    import uvicorn
-
-    from athena.status_page import create_status_app
-
-    engine = create_engine(settings.database_url)
-    app = create_status_app(
-        create_sessionmaker(engine),
-        data_dir=settings.data_dir,
-        tz=ZoneInfo(settings.timezone),
-        max_age_days=settings.open_sheet_max_age_days,
-    )
-    log.info("status page listening", host=settings.status_host, port=settings.status_port)
-    uvicorn.run(app, host=settings.status_host, port=settings.status_port, log_level="warning")
+    log.info("web process listening", host=settings.web_host, port=settings.web_port)
+    uvicorn.run(app, host=settings.web_host, port=settings.web_port, log_level="warning")
 
 
 async def _health(settings: Settings, component: str) -> int:
@@ -228,8 +213,7 @@ def build_parser() -> argparse.ArgumentParser:
     search_cmd.add_argument("query", help='e.g. paging tlb, "page table", scheduling -linux')
     search_cmd.add_argument("--module", help="module key or part of its name")
     search_cmd.add_argument("--limit", type=int, default=10)
-    sub.add_parser("mcp", help="serve the MCP connector for Claude (Streamable HTTP at /mcp)")
-    sub.add_parser("status", help="serve the read-only status page (browser, port 8081)")
+    sub.add_parser("web", help="serve the status page at /, the MCP connector at /mcp and /health")
     health_cmd = sub.add_parser("health", help="exit 0 if the process beat recently (health check)")
     health_cmd.add_argument("component", choices=["worker"])
     return parser
@@ -255,9 +239,7 @@ def main(argv: list[str] | None = None) -> None:
         asyncio.run(extract_all(settings, force=args.force))
     if command == "search":
         asyncio.run(_search(settings, args.query, args.module, args.limit))
-    if command == "mcp":
-        _serve_mcp(settings)
-    if command == "status":
-        _serve_status(settings)
+    if command == "web":
+        _serve_web(settings)
     if command == "run":
         asyncio.run(_worker(settings))

@@ -80,30 +80,40 @@ Example questions:
 
 ## Running it
 
+The connector is part of the web process, next to the [status page](status-page.md):
+
 ```bash
-uv run python -m athena mcp   # Streamable HTTP on ATHENA_MCP_HOST:ATHENA_MCP_PORT, path /mcp
+uv run python -m athena web   # on ATHENA_WEB_HOST:ATHENA_WEB_PORT (127.0.0.1:8080);
+                              # needs ATHENA_MCP_TOKEN, also locally
 ```
 
+- `POST /mcp` → MCP endpoint (Streamable HTTP), requires
+  `Authorization: Bearer <ATHENA_MCP_TOKEN>`. `/mcp/` is answered like `/mcp`, without a
+  redirect (a redirect behind a proxy could drop the header). Every path starting with
+  `/mcp` needs the token; no other path does.
 - `GET /health` → `{"status": "ok"}` (no token needed).
-- `POST /mcp` → MCP endpoint, requires `Authorization: Bearer <ATHENA_MCP_TOKEN>`.
+- `/` → the status page (no token, no authentication: never public).
 - Stateless HTTP with JSON responses: no server-side sessions, so restarts and proxies
   don't break connected clients.
 
-With `docker compose up` (see [operations.md](operations.md)) the connector runs as
-`athena-mcp` on `127.0.0.1:8080`.
+With `docker compose up` (see [operations.md](operations.md)) it runs as `athena-web` on
+`127.0.0.1:8080`.
 
 ## Security
 
 - Claude connects **from Anthropic's cloud**, also when you use the mobile app, so the
   connector must be reachable from the internet over HTTPS.
-- Every request to `/mcp` must carry the bearer token. Without `ATHENA_MCP_TOKEN` the
-  connector refuses to start unless it listens on localhost only.
+- Every request to `/mcp` must carry the bearer token (`Authorization: Bearer <token>`;
+  the scheme is case-insensitive). `ATHENA_MCP_TOKEN` is **mandatory**: `athena web` does
+  not start without it, also on localhost, because Tailscale Funnel and the Umbrel's
+  `app_proxy` connect from the same machine and would make an unprotected `/mcp` public.
 - The token is compared in constant time. Use a long random value:
   `python -c "import secrets; print(secrets.token_urlsafe(32))"`. Store it in your
   password manager; rotate it by changing the variable and the connector settings.
 - The tools only read. They cannot change data, trigger crawls or reach ILIAS.
 - Recommended exposure: **Tailscale Funnel** (HTTPS with a valid certificate, no open
-  router ports). Expose only the connector, nothing else.
+  router ports) for the path `/mcp` only. The status page on the same port has no
+  authentication and must not be funneled ([deployment.md](deployment.md#tailscale)).
 
 ## Testing locally with Claude Code
 
@@ -111,7 +121,7 @@ Before exposing anything, try it from your own machine:
 
 ```bash
 export ATHENA_MCP_TOKEN=$(python -c "import secrets; print(secrets.token_urlsafe(32))")
-uv run python -m athena mcp &
+uv run python -m athena web &
 claude mcp add --transport http athena http://localhost:8080/mcp \
   --header "Authorization: Bearer $ATHENA_MCP_TOKEN"
 ```
@@ -124,15 +134,16 @@ On the machine running the connector, with Tailscale installed and Funnel allowe
 this device in the tailnet policy:
 
 ```bash
-tailscale funnel --bg 8080
+tailscale funnel --bg --set-path /mcp http://127.0.0.1:8080/mcp
 ```
 
 The connector is then available at `https://<machine>.<tailnet>.ts.net/mcp`. Check with
-`curl https://<machine>.<tailnet>.ts.net/health`. The full server setup is in
-[deployment.md](deployment.md).
+`curl -i https://<machine>.<tailnet>.ts.net/mcp` (401 without the token).
 
-Only port 8080 goes behind Funnel. The [status page](status-page.md) on port 8081 has no
-authentication and stays in your tailnet (`tailscale serve`, never `tailscale funnel`).
+Funnel only `/mcp`, never the whole port (`tailscale funnel 8080`): the
+[status page](status-page.md) at `/` has no authentication. How to reach the status page
+in your tailnet at the same time, and what to avoid, is in
+[deployment.md](deployment.md#tailscale).
 
 ## Adding it to Claude
 
@@ -153,8 +164,11 @@ Claude apps, including mobile. Menu names follow Anthropic's help article
 
 - `src/athena/connector/server.py`: tool definitions (`build_server`), using the official
   MCP Python SDK (`mcp` 2.x, `MCPServer`).
-- `src/athena/connector/app.py`: HTTP app (`create_app`) with `/health`, `/mcp` and the
+- `src/athena/connector/app.py`: the MCP HTTP app at `/mcp` (`create_mcp_app`) and the
   bearer-token middleware. DNS-rebinding host checks are disabled because the token
   protects the endpoint and the public hostname is not known in advance.
-- Tests (`tests/unit/test_athena_connector.py`) call every tool through a real MCP
-  client in-process and check the HTTP authentication.
+- `src/athena/web.py`: the web process; routes `/mcp…` through the token check to the
+  MCP app (whose lifespan runs the MCP session manager) and everything else to the status
+  page.
+- Tests: `tests/unit/test_athena_connector.py` calls every tool through a real MCP client
+  in-process; `tests/unit/test_athena_web.py` checks the routing and the authentication.

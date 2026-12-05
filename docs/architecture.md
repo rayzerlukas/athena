@@ -15,11 +15,11 @@
 │  athena-worker ── crawl ILIAS (PFERD) → index files → extract text     │
 │        │                                                               │
 │        ▼                                                               │
-│  Postgres ◄──────── athena-mcp (read-only tools, bearer token)         │
-│  /data/files (PDFs)          ▲                                         │
-│                              │        athena-status (browser, tailnet) │
+│  Postgres ◄──────── athena-web  /mcp  connector (read-only, token)     │
+│  /data/files (PDFs)          ▲              /     status page (tailnet)│
+│                              │              /health                    │
 └──────────────────────────────┼─────────────────────────────────────────┘
-                               │ HTTPS (Tailscale Funnel)
+                               │ HTTPS (Tailscale Funnel, /mcp only)
                      Claude (app / web / mobile, own subscription)
 ```
 
@@ -41,13 +41,17 @@ Details: [development.md](development.md); all checks: [quality.md](quality.md).
 
 ## athena at runtime
 
-One image, three processes:
+One image, two processes (plus Postgres and the backup service):
 
 | Process | Command | Does |
 |---|---|---|
 | worker | `python -m athena run` | migrates the database, then every `ATHENA_CRAWL_INTERVAL_MINUTES`: crawl ILIAS → index files → extract text |
-| connector | `python -m athena mcp` | serves the MCP tools for Claude over Streamable HTTP at `/mcp` |
-| status page | `python -m athena status` | read-only page in the browser: open sheets, last crawl, search ([status-page.md](athena/status-page.md)) |
+| web | `python -m athena web` | one HTTP port: `/` the read-only status page ([status-page.md](athena/status-page.md)), later the web app; `/mcp` the MCP connector for Claude (Streamable HTTP, [connector.md](athena/connector.md)); `/health` |
+
+The web process is a single port because the Umbrel's `app_proxy` has one upstream per
+app: `/` stays behind the Umbrel login, `/mcp*` is whitelisted there and protected by the
+bearer token (#71). The token check sits in front of `/mcp` only; write routes of the
+future web app will never be under `/mcp`.
 
 Data flow:
 
@@ -68,8 +72,13 @@ and submissions it finds in ILIAS, and logs changes to the append-only `events` 
 
 - Secrets (KIT password, TOTP secret, connector token) live only in `.env` / env files
   on the machine running athena, never in git or images.
-- The only service reachable from the internet is the connector, behind a bearer token
-  and HTTPS (Tailscale Funnel). Everything else stays on the local network / tailnet.
+- The only path reachable from the internet is the connector at `/mcp`, behind a bearer
+  token and HTTPS (Tailscale Funnel for that path only, or the Umbrel's `app_proxy`
+  whitelist). The status page on the same port has no authentication and stays on the
+  local network / tailnet / behind the Umbrel login ([deployment.md](athena/deployment.md#tailscale)).
+- `athena web` listens on `127.0.0.1` by default and never starts without
+  `ATHENA_MCP_TOKEN`, also on localhost: Funnel and `app_proxy` connect from the same
+  machine, so a local address protects nothing.
 - The worker logs in to ILIAS non-interactively; credentials are never logged.
 - Images are public in GHCR, the repository stays private. Images hold the code and the
   backup script, never secrets ([decisions.md](decisions.md#public-images-private-repository)).

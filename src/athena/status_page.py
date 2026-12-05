@@ -1,12 +1,12 @@
-"""Read-only status page in the browser (`athena status`, port 8081).
+"""Read-only status page in the browser, served at `/` by `athena web` (`athena.web`).
 
 Shows all open sheets, the last
 crawl of the worker, documents without text or with extraction errors, a search box
 and the version. Server-rendered HTML, no JavaScript.
 
-It has no authentication. It runs as its own process on its own port, so the
-Tailscale Funnel in front of the connector (port 8080) never reaches it; bind it to
-localhost and reach it through Tailscale (`tailscale serve`, not Funnel) or the Umbrel.
+It has no authentication: it must never be reachable from the internet. Only `/mcp`
+(bearer token) may be exposed, e.g. with `tailscale funnel --set-path /mcp` or the
+Umbrel's `PROXY_AUTH_WHITELIST`; reach the page through the tailnet or the Umbrel login.
 """
 
 import contextlib

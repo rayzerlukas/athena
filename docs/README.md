@@ -12,10 +12,9 @@
 
 | Document | Contents |
 |---|---|
-| [athena/operations.md](athena/operations.md) | Running athena locally or on the server, first start, troubleshooting |
+| [athena/operations.md](athena/operations.md) | Running athena locally or on the server, first start, managing modules, troubleshooting |
 | [athena/deployment.md](athena/deployment.md) | Server: install, first start, update and rollback with released images |
 | [athena/configuration.md](athena/configuration.md) | All settings (`ATHENA_*` environment variables) |
-| [athena/semester-files.md](athena/semester-files.md) | Reference for the semester YAML files |
 | [athena/ilias-crawler.md](athena/ilias-crawler.md) | KIT login, crawling, file index, exercise-sheet detection |
 | [athena/search.md](athena/search.md) | Text extraction and full-text search |
 | [athena/connector.md](athena/connector.md) | MCP connector: tools, security, adding it to Claude |

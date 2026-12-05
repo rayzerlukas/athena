@@ -9,7 +9,7 @@ database is wiped at the start of the run.
 """
 
 import os
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from pathlib import Path
 
 import pytest
@@ -20,8 +20,8 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from athena.db import migrate
 from athena.db.models import Base
 from athena.db.session import create_sessionmaker
+from athena.modules import add_module
 
-SEMESTERS_DIR = Path(__file__).parents[2] / "semesters"
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -77,6 +77,21 @@ async def session(sessions: async_sessionmaker[AsyncSession]) -> AsyncIterator[A
     """A session on a clean database."""
     async with sessions() as s:
         yield s
+
+
+AddModules = Callable[..., Awaitable[None]]
+
+
+@pytest.fixture
+def add_modules() -> AddModules:
+    """`await add_modules(session, {"os": "Betriebssysteme", ...})`: add modules (key ->
+    name) as `athena modules add` does; ILIAS refs 1, 2, ... in that order."""
+
+    async def add(session: AsyncSession, modules: dict[str, str]) -> None:
+        for ref, (key, name) in enumerate(modules.items(), start=1):
+            await add_module(session, key, [ref], name)
+
+    return add
 
 
 def make_pdf(pages: list[str]) -> bytes:

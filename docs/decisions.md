@@ -2,6 +2,18 @@
 
 Short records of choices that shape the project. Newest first.
 
+### Modules only, managed in the database
+athena knows modules, not semesters (#72). A module is a key (`os`), a name and one or
+more ILIAS course refs, stored in the database and managed with `athena modules
+list|add|remove` until the web app (#42) takes over. At the start of a semester the owner
+removes the old modules (with their files and downloads; events stay) and adds the new
+ones. The hand-written semester YAML went away with everything that only it fed: lecture
+and tutorial schedules, exam dates, admission rules, ECTS, `track_sheets`, and personal
+state other than `submitted` (attended, presented, points, grade, notes). Claude is the
+interface, and it only needs the material, the sheets and their ILIAS deadlines; a
+semester file to keep in sync was the one manual step left, and a file mounted into the
+container doesn't fit an Umbrel app. Downloads live in `<data_dir>/<module>/…`.
+
 ### Public images, private repository
 The GHCR package `athena` is public; the repository stays private. umbrelOS pulls an app's
 images through the Docker Engine API without registry credentials, even when the device

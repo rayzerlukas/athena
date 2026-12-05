@@ -12,7 +12,6 @@ the Umbrel app runs in its backup service.
 ```
 server: ~/athena  (git checkout of the release tag vX.Y.Z)
   .env               secrets and settings (chmod 600), COMPOSE_FILE, ATHENA_VERSION
-  semesters/         your semester file(s)
   data/              downloads (uid 1000)
   backups/           daily database backups → copy them off the server
 ```
@@ -32,7 +31,6 @@ server: ~/athena  (git checkout of the release tag vX.Y.Z)
 git clone git@github.com:rayzerlukas/athena.git ~/athena && cd ~/athena
 cp .env.example .env && chmod 600 .env
 mkdir -p data backups && sudo chown 1000:1000 data
-cp semesters/_example.yaml semesters/ws26.yaml   # then edit it
 ```
 
 In `.env`:
@@ -40,7 +38,7 @@ In `.env`:
   every `docker compose` command uses the release images;
 - fill in the secrets: `ATHENA_ILIAS_*`, `ATHENA_MCP_TOKEN`
   ([configuration.md](configuration.md));
-- leave `ATHENA_DATABASE_URL`, `ATHENA_SEMESTERS_DIR` and `ATHENA_DATA_DIR` as they are:
+- leave `ATHENA_DATABASE_URL` and `ATHENA_DATA_DIR` as they are:
   Compose sets them for the containers and its values win over `.env`;
 - `ATHENA_LOG_JSON=true`.
 
@@ -49,6 +47,19 @@ Then deploy the release:
 ```bash
 scripts/deploy.sh 0.1.0
 ```
+
+Add your modules, one per course, with the `ref_id` from the ILIAS course URL
+(`…ref_id=123456…`; several refs if a module has several ILIAS courses):
+
+```bash
+docker compose exec athena-worker athena modules add os 123456 --name Betriebssysteme
+docker compose exec athena-worker athena modules add ti 234567 234568 --name "Technische Informatik"
+docker compose exec athena-worker athena modules list
+```
+
+The next crawl (at the latest after `ATHENA_CRAWL_INTERVAL_MINUTES`, or right away with
+`docker compose restart athena-worker`) downloads them. See
+[operations.md](operations.md#modules) for removing modules at the end of a semester.
 
 ## First start checklist
 
@@ -109,8 +120,8 @@ docker compose up -d
 - Backups: [operations.md](operations.md#backups-and-restore). Copy `backups/` off the
   server regularly (Umbrel backup, external disk).
 - Change settings: edit `.env`, then `docker compose up -d` (recreates changed services).
-- Change the semester file: the worker imports it when it starts, so restart it
-  (`docker compose restart athena-worker`).
+- New semester: remove the old modules and add the new ones
+  ([operations.md](operations.md#modules)); no restart needed.
 
 ## Tests
 

@@ -1,5 +1,4 @@
 import io
-from zoneinfo import ZoneInfo
 
 from mcp import Client
 from pypdf import PdfReader, PdfWriter
@@ -9,10 +8,9 @@ from athena.connector.server import build_server
 from athena.db.models import File, OutlineEntry
 from athena.extract import extract_document, extract_pending
 from athena.indexer import index_files
+from athena.modules import add_module
 from athena.outline import OutlineItem, from_bookmarks
 from athena.search import search
-from athena.semester import Semester
-from athena.sync import sync_semesters
 
 HEADER = "Betriebssysteme WS25"
 
@@ -61,18 +59,8 @@ def test_extract_document_reads_bookmarks(tmp_path, pdf):
     assert bookmarks == [("1 Einleitung", 1, 1), ("1.1 Motivation", 2, 2), ("2 Prozesse", 1, 3)]
 
 
-SEMESTER = {
-    "id": "ws25",
-    "label": "WS25/26",
-    "start": "2025-10-13",
-    "end": "2026-02-13",
-    "modules": [{"id": "os", "name": "Betriebssysteme"}],
-}
-
-
 async def test_outline_is_stored_searchable_and_served(sessions, tmp_path, pdf):
-    sem = Semester.model_validate(SEMESTER)
-    os_dir = tmp_path / "ws25" / "os"
+    os_dir = tmp_path / "os"
     os_dir.mkdir(parents=True)
     (os_dir / "VL03.pdf").write_bytes(
         with_bookmarks(
@@ -92,7 +80,7 @@ async def test_outline_is_stored_searchable_and_served(sessions, tmp_path, pdf):
         )
     )
     async with sessions() as session:
-        await sync_semesters(session, [sem], ZoneInfo("Europe/Berlin"))
+        await add_module(session, "os", [1], "Betriebssysteme")
         await index_files(session, tmp_path)
         await extract_pending(session, tmp_path)
         titles = (
@@ -126,8 +114,7 @@ async def test_outline_is_stored_searchable_and_served(sessions, tmp_path, pdf):
 
 async def test_documents_without_bookmarks_have_no_outline(sessions, tmp_path, pdf):
     """No outline is guessed from slide titles or Markdown/LaTeX headings (#75)."""
-    sem = Semester.model_validate(SEMESTER)
-    os_dir = tmp_path / "ws25" / "os"
+    os_dir = tmp_path / "os"
     os_dir.mkdir(parents=True)
     (os_dir / "VL04.pdf").write_bytes(
         pdf(
@@ -141,7 +128,7 @@ async def test_documents_without_bookmarks_have_no_outline(sessions, tmp_path, p
     (os_dir / "notizen.md").write_text("# Notizen\n\n## Paging\n\nDer Seitenfehler\n")
     (os_dir / "skript.tex").write_text("\\section{Intro}\nDer Seitenfehler wird behandelt\n")
     async with sessions() as session:
-        await sync_semesters(session, [sem], ZoneInfo("Europe/Berlin"))
+        await add_module(session, "os", [1], "Betriebssysteme")
         await index_files(session, tmp_path)
         await extract_pending(session, tmp_path)
         assert (await session.scalars(select(OutlineEntry))).all() == []
@@ -161,17 +148,17 @@ async def test_documents_without_bookmarks_have_no_outline(sessions, tmp_path, p
 
 async def test_outline_notes_explain_missing_outlines(sessions):
     files = {
-        "pending.pdf": File(path="ws25/os/pending.pdf", sha256="a", size_bytes=1),
+        "pending.pdf": File(path="os/pending.pdf", sha256="a", size_bytes=1),
         "broken.pdf": File(
-            path="ws25/os/broken.pdf",
+            path="os/broken.pdf",
             sha256="b",
             size_bytes=1,
             text_sha256="b",
             extraction_error="PdfReadError: EOF marker not found",
         ),
-        "slides.pptx": File(path="ws25/os/slides.pptx", sha256="c", size_bytes=1),
-        "notes.md": File(path="ws25/os/notes.md", sha256="d", size_bytes=1, text_sha256="d"),
-        "plain.pdf": File(path="ws25/os/plain.pdf", sha256="e", size_bytes=1, text_sha256="e"),
+        "slides.pptx": File(path="os/slides.pptx", sha256="c", size_bytes=1),
+        "notes.md": File(path="os/notes.md", sha256="d", size_bytes=1, text_sha256="d"),
+        "plain.pdf": File(path="os/plain.pdf", sha256="e", size_bytes=1, text_sha256="e"),
     }
     async with sessions() as session:
         session.add_all(files.values())

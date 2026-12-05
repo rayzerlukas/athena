@@ -25,7 +25,10 @@ async def test_migrations_match_models(migrated_db):
 def test_cli_commands():
     parser = build_parser()
     assert parser.parse_args([]).command is None
-    assert parser.parse_args(["sync-semesters"]).command == "sync-semesters"
+    args = parser.parse_args(["modules", "add", "os", "1", "2", "--name", "Betriebssysteme"])
+    assert (args.command, args.modules_command, args.key) == ("modules", "add", "os")
+    assert args.ilias_refs == [1, 2] and args.name == "Betriebssysteme"
+    assert parser.parse_args(["modules", "remove", "os", "--yes"]).yes
 
 
 def test_migrations_downgrade_and_upgrade_again(migrated_db):

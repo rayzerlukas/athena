@@ -9,25 +9,14 @@ from athena.crawl_job import CrawlResult, record_crawl
 from athena.db.models import Event, File, Item, ItemKind
 from athena.extract import ExtractReport, extract_pending
 from athena.indexer import IndexReport, index_files
-from athena.semester import Semester
+from athena.modules import add_module
 from athena.status_page import create_status_app, highlight, render_crawl
-from athena.sync import sync_semesters
 
 TZ = ZoneInfo("Europe/Berlin")
 
-SEMESTER = Semester.model_validate(
-    {
-        "id": "ws26",
-        "label": "WS26/27",
-        "start": "2026-10-19",
-        "end": "2027-02-13",
-        "modules": [{"id": "os", "name": "Betriebssysteme"}],
-    }
-)
-
 
 async def populate(sessions, tmp_path, pdf):
-    os_dir = tmp_path / "ws26" / "os"
+    os_dir = tmp_path / "os"
     os_dir.mkdir(parents=True)
     (os_dir / "VL03_Speicher.pdf").write_bytes(pdf(["Einleitung", "Seitentabellen und TLB"]))
     (os_dir / "Blatt02.pdf").write_bytes(pdf(["Aufgabe 1: Deadlocks"]))
@@ -35,7 +24,7 @@ async def populate(sessions, tmp_path, pdf):
     (os_dir / "Scan.pdf").write_bytes(pdf([""]))
     (os_dir / "Kaputt.pdf").write_bytes(b"not a pdf")
     async with sessions() as session:
-        await sync_semesters(session, [SEMESTER], TZ)
+        await add_module(session, "os", [1], "Betriebssysteme")
         await index_files(session, tmp_path)
         await extract_pending(session, tmp_path)
         sheet = await session.scalar(
@@ -50,7 +39,7 @@ async def populate(sessions, tmp_path, pdf):
                 data={
                     "status": "ok",
                     "download_ok": True,
-                    "added": ["ws26/os/Blatt02.pdf"],
+                    "added": ["os/Blatt02.pdf"],
                     "added_count": 1,
                     "changed_count": 0,
                     "extracted_count": 4,
@@ -71,14 +60,14 @@ async def test_page_shows_open_sheets_crawl_and_problems(sessions, tmp_path, pdf
         r = await c.get("/")
     assert r.status_code == 200
     html = r.text
-    assert "WS26/27" in html
+    assert "Semester" not in html
     assert "<b>Betriebssysteme</b> Blatt 2: Abgabe" in html
     assert "in 3 Tagen" in html
     assert '<b>Betriebssysteme</b> Blatt 3: <span class="muted">Abgabe unbekannt</span>' in html
     assert "Letzter Crawl" in html and ">ok<" in html
-    assert "ws26/os/Blatt02.pdf" in html
-    assert "1 mit Extraktionsfehler" in html and "ws26/os/Kaputt.pdf" in html
-    assert "1 ohne Text" in html and "ws26/os/Scan.pdf" in html
+    assert "os/Blatt02.pdf" in html
+    assert "1 mit Extraktionsfehler" in html and "os/Kaputt.pdf" in html
+    assert "1 ohne Text" in html and "os/Scan.pdf" in html
     assert "Version " in html
     assert "<script" not in html
 
@@ -116,7 +105,7 @@ async def test_files_outside_the_data_dir_are_not_served(sessions, tmp_path, pdf
     (tmp_path / "secret.pdf").write_bytes(pdf(["geheim"]))
     async with sessions() as session:
         outside = File(path="../secret.pdf", sha256="x" * 64, size_bytes=1)
-        missing = File(path="ws26/os/gone.pdf", sha256="y" * 64, size_bytes=1)
+        missing = File(path="os/gone.pdf", sha256="y" * 64, size_bytes=1)
         session.add_all([outside, missing])
         await session.commit()
     async with client(sessions, data) as c:
@@ -132,7 +121,7 @@ async def test_empty_database(sessions, tmp_path):
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as c:
         r = await c.get("/")
         assert r.status_code == 200
-        assert "Kein Semester" in r.text
+        assert "Keine offenen Blätter" in r.text
         assert "Noch kein Crawl" in r.text
         assert (await c.get("/health")).json() == {"status": "ok"}
 

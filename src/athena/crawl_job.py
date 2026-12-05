@@ -6,16 +6,17 @@ from dataclasses import dataclass, field
 from typing import Any
 from zoneinfo import ZoneInfo
 
+from sqlalchemy import select
+
 from athena.common.logging import get_logger
 from athena.config import Settings
-from athena.db.models import Event, Source
+from athena.db.models import Event, Module, Source
 from athena.db.session import create_engine, create_sessionmaker
 from athena.deadlines import DeadlineReport, apply_deadlines
 from athena.extract import ExtractReport, extract_pending
-from athena.ilias.crawl import crawl_targets, run_pferd, stray_paths
-from athena.ilias.exercises import read_exercise_deadlines
+from athena.ilias.crawl import crawl_targets, run_pferd
+from athena.ilias.exercises import DUMP_DIR, read_exercise_deadlines
 from athena.indexer import IndexReport, index_files
-from athena.semester import load_semesters
 from athena.submissions import apply_submissions
 
 log = get_logger("athena.crawl")
@@ -33,18 +34,27 @@ class CrawlResult:
         return "failed" if self.download_ok is False else "ok"
 
 
+async def load_modules(settings: Settings) -> list[Module]:
+    engine = create_engine(settings.database_url)
+    try:
+        async with create_sessionmaker(engine)() as session:
+            return list((await session.scalars(select(Module).order_by(Module.key))).all())
+    finally:
+        await engine.dispose()
+
+
 async def crawl_once(
     settings: Settings, modules: set[str] | None = None, download: bool = True
 ) -> CrawlResult:
-    semesters = load_semesters(settings.semesters_dir)
-    targets = crawl_targets(semesters, settings.data_dir, modules)
+    all_modules = await load_modules(settings)
+    targets = crawl_targets(all_modules, settings.data_dir, modules)
 
     download_ok: bool | None = None
     if download:
         if not settings.ilias_configured:
             log.warning("ILIAS credentials not set, skipping download")
         elif not targets:
-            log.warning("no modules with ilias_ref to crawl")
+            log.warning("no modules to crawl: add one with `athena modules add`")
         else:
             log.info("crawling ILIAS", targets=[t.name for t in targets])
             download_ok = await run_pferd(settings, targets)
@@ -52,10 +62,8 @@ async def crawl_once(
                 log.error("some ILIAS crawlers failed, indexing what was downloaded")
 
     tz = ZoneInfo(settings.timezone)
-    # all crawler names of the semester files, also for `--index-only` runs
-    crawler_modules = {
-        t.name: (t.semester_id, t.module_id) for t in crawl_targets(semesters, settings.data_dir)
-    }
+    # all crawler names of all modules, also for `--index-only` runs
+    crawler_modules = {t.name: t.module_key for t in crawl_targets(all_modules, settings.data_dir)}
     exercises = read_exercise_deadlines(settings.data_dir, tz, dt.datetime.now(tz).date())
     engine = create_engine(settings.database_url)
     try:
@@ -78,12 +86,7 @@ async def crawl_once(
     for path in report.added:
         log.info("new file", path=path)
     for d in report.unknown_dirs:
-        log.warning("directory does not match a module in the semester YAML", dir=d)
-    for path in stray_paths(semesters, settings.data_dir):
-        log.warning(
-            "left over from before the module had several ILIAS courses; move or delete it",
-            path=path,
-        )
+        log.warning("directory does not belong to a module (see `athena modules`)", dir=d)
     log_extract_report(extracted)
     log_deadline_report(deadlines)
     for sheet in submissions.marked:
@@ -99,6 +102,11 @@ def log_deadline_report(report: DeadlineReport) -> None:
         log.info("deadline set", sheet=change)
     for title in report.unmatched:
         log.warning("ILIAS assignment without a sheet number", assignment=title)
+    for crawler in report.unknown_crawlers:
+        log.warning(
+            "saved pages of an unknown crawler, ignored (delete the folder)",
+            folder=f"{DUMP_DIR}/{crawler}",
+        )
 
 
 def log_extract_report(report: ExtractReport) -> None:

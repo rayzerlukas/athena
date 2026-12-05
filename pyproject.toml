@@ -11,12 +11,14 @@ dependencies = [
     "pydantic-settings>=2.16.3",
     "pyotp>=2.12.2",
     "pypdf>=7.2.0",
-    "pyyaml>=6.0.4",
     "sqlalchemy[asyncio]>=2.1.9",
     "structlog>=24.4",
     "tzdata>=2026.6",
     "uvicorn>=0.55.0",
 ]
+
+[project.scripts]
+athena = "athena.app:main"
 
 [build-system]
 requires = ["hatchling"]
@@ -59,7 +61,7 @@ pythonVersion = "3.13"
 venvPath = "."
 venv = ".venv"
 typeCheckingMode = "standard"
-# Strict mode mostly reports untyped third-party code (PFERD, PyYAML);
+# Strict mode mostly reports untyped third-party code (PFERD);
 # these strict rules catch problems in our own code without that noise.
 reportMissingParameterType = "error"
 reportMissingTypeArgument = "error"

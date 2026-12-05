@@ -11,14 +11,11 @@ class Settings(BaseAppSettings):
     model_config = SettingsConfigDict(env_prefix="ATHENA_")
 
     database_url: str = "postgresql+asyncpg://athena:athena@localhost:5432/athena"
-    semesters_dir: Path = Path("/config/semesters")
-    """Directory with semester definitions (`*.yaml`, files starting with `_` are ignored)."""
-
     data_dir: Path = Path("/data/files")
     """Where downloaded documents are stored."""
 
     timezone: str = "Europe/Berlin"
-    """Local timezone: for times in the semester files and ILIAS pages, and connector output."""
+    """Local timezone: for dates on ILIAS pages ("Heute, 23:59") and times in connector output."""
 
     open_sheet_max_age_days: int = Field(default=14, ge=0)
     """Sheets without an ILIAS deadline count as open for this many days after they appeared."""

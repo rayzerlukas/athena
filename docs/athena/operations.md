@@ -9,6 +9,7 @@ athena runs the same way on a laptop and on the server: four processes from one 
 cp .env.example .env      # fill in ATHENA_ILIAS_* and ATHENA_MCP_TOKEN
 mkdir -p data             # downloads; must be writable by uid 1000 (the container user)
 docker compose up -d --build
+docker compose exec athena-worker athena modules add os 123456 --name Betriebssysteme
 docker compose logs -f athena-worker
 ```
 
@@ -17,12 +18,12 @@ Services (`docker-compose.yml`):
 | Service | Does |
 |---|---|
 | `postgres` | database (volume `postgres-data`) |
-| `athena-worker` | `athena run`: migrate, sync semesters, crawl/index/extract every interval |
+| `athena-worker` | `athena run`: migrate, crawl/index/extract every interval |
 | `athena-mcp` | `athena mcp`: connector on `127.0.0.1:8080` (`ATHENA_MCP_PUBLISH_PORT`) |
 | `athena-status` | `athena status`: status page on `127.0.0.1:8081` (`ATHENA_STATUS_PUBLISH_PORT`, [status-page.md](status-page.md)) |
 | `athena-backup` | daily database backup into `./backups` ([below](#backups-and-restore)) |
 
-Semester files are mounted from `semesters/`, downloads go to `./data`. `.env` is
+Downloads go to `./data`. `.env` is
 optional for Compose (missing values use the defaults). Images are tagged
 `athena:local`; set `ATHENA_IMAGE` to use another tag. On the server, released images
 are used instead: [deployment.md](deployment.md).
@@ -41,6 +42,7 @@ project `olymp-dev` before the rename and starts empty under `athena-dev`
 ```bash
 docker compose -f docker-compose.dev.yml up -d   # only Postgres
 cp .env.example .env
+uv run python -m athena modules add os 123456     # see "Modules" below
 uv run python -m athena run                      # worker (Ctrl+C to stop)
 uv run python -m athena mcp                      # connector, in a second terminal
 uv run python -m athena status                   # status page on http://127.0.0.1:8081
@@ -48,32 +50,68 @@ uv run python -m athena status                   # status page on http://127.0.0
 
 ## First start checklist
 
-1. Create your semester file, e.g. `semesters/ws25.yaml`, with the `ilias_ref`
-   of every course ([semester-files.md](semester-files.md)).
+1. Add your modules with the `ref_id` of every ILIAS course ([below](#modules)).
 2. Set `ATHENA_ILIAS_USERNAME`, `ATHENA_ILIAS_PASSWORD`, `ATHENA_ILIAS_TOTP_SECRET`.
-3. Test one course: `uv run python -m athena crawl --module <id>`.
+3. Test one course: `uv run python -m athena crawl --module <key>`.
 4. Check the result: `uv run python -m athena search "<a word from the slides>"`.
 5. Set `ATHENA_MCP_TOKEN`, start the connector and try it with Claude Code
    ([connector.md](connector.md)).
 6. Open the status page at <http://127.0.0.1:8081> and check the last crawl
    ([status-page.md](status-page.md)).
 
+## Modules
+
+athena knows **modules only**, no semesters ([decisions.md](../decisions.md#modules-only-managed-in-the-database)).
+A module is a key (`os`), a name and one or more ILIAS course refs (the `ref_id` in the
+course URL, `…ref_id=123456…`). They live in the database and are managed with the CLI
+until the web app exists (#42):
+
+```bash
+athena modules list
+athena modules add os 123456 --name Betriebssysteme      # name defaults to the key
+athena modules add ti 234567 234568 --name "Technische Informatik"   # several courses
+athena modules remove os                                 # asks first; --yes skips that
+```
+
+- **Keys**: lowercase letters, digits, `-` and `_`, starting with a letter or digit (at
+  most 64 characters). The key is the module's folder: files land in
+  `<data_dir>/<key>/…`; with several courses each gets a subfolder named by its ref
+  (`<data_dir>/ti/234567/…`).
+- **Add**: the next crawl downloads the module (restart the worker to crawl right away).
+  A key can't be added twice; remove it first to change its refs.
+- **Remove**: deletes the module's files, pages, outline and sheets from the database and
+  its download folder (and PFERD's saved pages of its courses), after a confirmation.
+  Events stay as a log. Without a terminal (e.g. `docker compose exec -T`, or
+  `docker exec` without `-it`) athena doesn't wait for an answer and counts it as "no":
+  use `--yes` there. The folder must be a real folder named after the key; a symlink is
+  refused (remove it by hand). A folder that can't be deleted is reported
+  (`could not delete …`): delete it by hand.
+- **Remove while the worker is idle** (the status page shows "crawlt gerade" during a
+  crawl), or restart the worker afterwards (`docker compose restart athena-worker`): a
+  crawl that is running may still write the removed module's files.
+- **New semester**: remove the old modules, add the new ones.
+
+In Docker: `docker compose exec athena-worker athena modules …` (on Umbrel:
+`docker exec -it <worker container> athena modules …`).
+
 ## CLI reference
 
 | Command | Does |
 |---|---|
-| `athena run` | default; migrate, sync, then crawl periodically until SIGTERM/Ctrl+C |
+| `athena run` | default; migrate, then crawl periodically until SIGTERM/Ctrl+C |
 | `athena migrate` | apply database migrations |
-| `athena sync-semesters` | import the semester YAML files |
-| `athena crawl [--module ID] [--index-only]` | one crawl → index → extract cycle |
+| `athena modules list` | list the modules with their ILIAS refs, files and sheets |
+| `athena modules add KEY REF... [--name NAME]` | add a module ([modules](#modules)) |
+| `athena modules remove KEY [--yes]` | remove a module with its data and downloads |
+| `athena crawl [--module KEY] [--index-only]` | one crawl → index → extract cycle |
 | `athena extract [--force]` | extract text from new/changed files (or all) |
 | `athena search QUERY [--module M] [--limit N]` | full-text search from the terminal |
 | `athena mcp` | serve the MCP connector |
 | `athena health worker` | exit 0 if the worker beat within 5 minutes (container health check) |
 | `athena status` | serve the read-only status page ([status-page.md](status-page.md)) |
 
-Run them as `uv run python -m athena …` locally or
-`docker compose exec athena-worker python -m athena …` in Docker.
+Run them as `uv run athena …` (or `uv run python -m athena …`) locally or
+`docker compose exec athena-worker athena …` in Docker.
 
 ## Health checks
 
@@ -91,8 +129,8 @@ On top of that:
 
 ## Backups and restore
 
-The database holds what a crawl can't recreate: submitted sheets, points, deadline
-sources and the event log. Downloads (`./data`) can be crawled again.
+The database holds what a crawl can't recreate: the modules, submitted sheets and the
+event log. Downloads (`./data`) can be crawled again.
 
 The `athena-backup` service (image `postgres:17-alpine`, script
 `backup/backup.sh`) runs `pg_dump` when it starts and then every 24 hours:
@@ -126,7 +164,7 @@ and compare it with the original.
 
 JSON lines in containers (`ATHENA_LOG_JSON=true`), readable output locally. Useful
 events: `files indexed` (with new files), `text extracted`, warnings for failed
-extraction, files without text, directories that match no module, and failed crawls.
+extraction, files without text, directories that belong to no module, and failed crawls.
 PFERD prints its own progress and a summary of added/changed files.
 
 ## Troubleshooting
@@ -138,7 +176,8 @@ PFERD prints its own progress and a summary of added/changed files.
 | `ILIAS Shibboleth entitlements changed` | Log in once in the browser and accept the consent screen |
 | `athena-worker` is `unhealthy` | No heartbeat for 5 minutes: `docker compose logs athena-worker`; a hanging worker is restarted with `docker compose restart athena-worker` |
 | `ILIAS credentials not set, skipping download` | Credentials missing; the worker still indexes local files |
-| `directory does not match a module` | A folder in the data dir has no module with that id in the semester file |
+| `directory does not belong to a module` | A folder in the data dir has no module with that key (`athena modules list`); delete it, or add the module. After the upgrade to modules without semesters (#72) the old `<data_dir>/<semester>/` folders show up here: delete them, the next crawl downloads into `<data_dir>/<module>/` |
+| `saved pages of an unknown crawler, ignored` | `.pferd-pages/<crawler>/` holds pages of a crawler that belongs to no module (a removed module, or crawler names from before #72 such as `ws25-os`): delete that folder. After the upgrade to #72, delete the whole `<data_dir>/.pferd-pages/`; the next crawl saves the pages again |
 | `no text found (scanned document?)` | PDF contains images only; not searchable until OCR exists |
 | Connector returns 401 | Missing/wrong `Authorization: Bearer` header in the client |
 | Connector refuses to start | `ATHENA_MCP_TOKEN` missing while listening on a non-local address |

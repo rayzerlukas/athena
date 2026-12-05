@@ -34,7 +34,6 @@ COMPOSE = [
 MCP_URL = "http://127.0.0.1:18080"
 STATUS_URL = "http://127.0.0.1:18082"
 MCP_TOKEN = "e2e-token"
-WEEKDAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
 TODAY = dt.date.today()
 SHEET_TEXT_DUE = TODAY + dt.timedelta(days=4)
 """Deadline announced in the text of sheet 1; athena must not use it (#73)."""
@@ -51,36 +50,16 @@ ILIAS_EXERCISE_PAGE = """<html><body><div id="ilContentContainer">
 """
 
 
+MODULES = [
+    ("os", "12345", "Betriebssysteme"),
+    ("la", "23456", "Lineare Algebra"),
+]
+"""Added with `athena modules add` before the worker starts."""
+
+
 def write_fixtures(workdir: Path) -> None:
-    """Semester relative to today, a few PDFs and an ILIAS exercise page, as if the
-    crawler had downloaded them."""
-    released = TODAY - dt.timedelta(days=2)
-    semesters = workdir / "semesters"
-    semesters.mkdir()
-    (semesters / "e2e.yaml").write_text(
-        f"""label: E2E
-start: {TODAY - dt.timedelta(days=21)}
-end: {TODAY + dt.timedelta(days=120)}
-modules:
-  - id: os
-    name: Betriebssysteme
-    ects: 6
-    ilias_ref: 12345
-    # removed in #73, still accepted (and ignored) so old semester files load
-    sheets:
-      release_weekday: {WEEKDAYS[released.weekday()]}
-      first_release: {released}
-      due_weekday: {WEEKDAYS[released.weekday()]}
-      due_weeks_after: 1
-    admission:
-      min_points_percent: 50
-    exam:
-      date: {TODAY + dt.timedelta(days=10)}T10:00
-  - id: la
-    name: Lineare Algebra
-"""
-    )
-    os_dir = workdir / "data" / "e2e" / "os"
+    """A few PDFs and an ILIAS exercise page, as if the crawler had downloaded them."""
+    os_dir = workdir / "data" / "os"
     os_dir.mkdir(parents=True)
     (os_dir / "VL01_Speicher.pdf").write_bytes(
         make_pdf(
@@ -102,14 +81,14 @@ modules:
     # no deadline in ILIAS: "deadline unknown"
     (os_dir / "Blatt02.pdf").write_bytes(make_pdf(["Aufgabe 1: Deadlocks"]))
     # the page PFERD's dump_pages would have saved for the exercise object
-    run = workdir / "data" / ".pferd-pages" / "e2e-os" / "2026-01-01_00-00-00"
+    run = workdir / "data" / ".pferd-pages" / "os" / "2026-01-01_00-00-00"
     run.mkdir(parents=True)
     (run / "0001.html").write_text(ILIAS_EXERCISE_PAGE.format(due=ILIAS_DUE), encoding="utf-8")
     url = "https://ilias.invalid/ilias.php?ref_id=12345&ass_id=1"
     (run / "index.jsonl").write_text(
         json.dumps({"file": "0001.html", "url": url, "final_url": url}) + "\n"
     )
-    (workdir / "data" / "e2e" / "la").mkdir()
+    (workdir / "data" / "la").mkdir()
     for path in [workdir / "data", *(workdir / "data").rglob("*")]:
         path.chmod(0o777 if path.is_dir() else 0o666)  # container user is uid 1000
 
@@ -120,15 +99,27 @@ def compose(*args: str, env: dict, check: bool = True) -> subprocess.CompletedPr
     )
 
 
+def athena_cli(*args: str, env: dict, run: bool = False) -> subprocess.CompletedProcess:
+    """`athena <args>` in the worker container (`run`: a one-off container, before `up`)."""
+    how = ["run", "--rm", "--no-deps"] if run else ["exec"]
+    return compose(*how, "-T", "athena-worker", "athena", *args, env=env, check=False)
+
+
 @pytest.fixture(scope="session")
 def stack(tmp_path_factory) -> Iterator[dict]:
     workdir = tmp_path_factory.mktemp("e2e")
     workdir.chmod(0o755)
     write_fixtures(workdir)
     env = {**os.environ, "E2E_WORKDIR": str(workdir)}
-    build = [] if os.environ.get("E2E_NO_BUILD") else ["--build"]
-    up = compose("up", "-d", *build, "--wait", "--wait-timeout", "300", env=env, check=False)
     try:
+        if not os.environ.get("E2E_NO_BUILD"):
+            compose("build", env=env)
+        # modules first (CLI in the image), so the worker's first crawl indexes them
+        compose("up", "-d", "--wait", "postgres", env=env)
+        for key, ref, name in MODULES:
+            added = athena_cli("modules", "add", key, ref, "--name", name, env=env, run=True)
+            assert added.returncode == 0, added.stdout + added.stderr
+        up = compose("up", "-d", "--wait", "--wait-timeout", "300", env=env, check=False)
         if up.returncode != 0:
             logs = compose("logs", "--no-color", env=env, check=False).stdout
             pytest.fail(f"stack did not start:\n{up.stderr}\n--- logs ---\n{logs[-6000:]}")

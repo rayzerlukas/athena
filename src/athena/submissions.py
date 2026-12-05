@@ -51,7 +51,7 @@ async def apply_submissions(session: AsyncSession) -> SubmissionReport:
             continue
         module = await session.get(Module, item.module_id)
         item.submitted = True
-        label = f"{module.semester_id}/{module.key}#{item.number}" if module else str(item.id)
+        label = f"{module.key}#{item.number}" if module else str(item.id)
         session.add(
             Event(
                 source=Source.CRAWLER,

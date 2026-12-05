@@ -1,13 +1,10 @@
 """Database models.
 
-Static data (semesters, modules, planned sessions) is synced from the
-semester YAML files. Dynamic state (attended, submitted, points, ...) is
-written by the crawler or by hand and is never overwritten
-by a re-sync.
+Modules are managed with the `athena modules` CLI. Everything else (files, pages,
+exercise sheets, deadlines, submitted state) is written by the crawler.
 """
 
 import datetime as dt
-from decimal import Decimal
 from enum import StrEnum
 from typing import Any
 
@@ -20,13 +17,12 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     MetaData,
-    Numeric,
     String,
     Text,
     UniqueConstraint,
     func,
 )
-from sqlalchemy.dialects.postgresql import JSONB, TSVECTOR
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB, TSVECTOR
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 NAMING_CONVENTION = {
@@ -56,17 +52,14 @@ def _str_enum(enum: type[StrEnum]) -> Enum:
 
 
 class ItemKind(StrEnum):
-    LECTURE = "lecture"
-    TUTORIAL = "tutorial"
     EXERCISE_SHEET = "exercise_sheet"
-    EXAM = "exam"
 
 
 class Source(StrEnum):
-    SCHEDULE = "schedule"  # generated from the semester YAML
+    SCHEDULE = "schedule"  # old events only: the removed semester YAML sync
     CRAWLER = "crawler"
-    BOT = "bot"
-    MANUAL = "manual"
+    BOT = "bot"  # old events only: the removed Telegram bot
+    MANUAL = "manual"  # the `athena modules` CLI
 
 
 class TimestampMixin:
@@ -78,37 +71,23 @@ class TimestampMixin:
     )
 
 
-class Semester(TimestampMixin, Base):
-    __tablename__ = "semesters"
-
-    id: Mapped[str] = mapped_column(String(32), primary_key=True)
-    label: Mapped[str] = mapped_column(String(64))
-    start_date: Mapped[dt.date]
-    end_date: Mapped[dt.date]
-
-    modules: Mapped[list["Module"]] = relationship(back_populates="semester")
-
-
 class Module(TimestampMixin, Base):
+    """A course, managed with `athena modules add/remove` (see docs/athena/operations.md)."""
+
     __tablename__ = "modules"
-    __table_args__ = (UniqueConstraint("semester_id", "key"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    semester_id: Mapped[str] = mapped_column(ForeignKey("semesters.id", ondelete="CASCADE"))
-    key: Mapped[str] = mapped_column(String(64))
-    """Short id from the YAML, e.g. "os"."""
+    key: Mapped[str] = mapped_column(String(64), unique=True)
+    """Short id, e.g. "os"; also the module's folder below the data directory."""
     name: Mapped[str] = mapped_column(String(200))
-    ects: Mapped[Decimal | None] = mapped_column(Numeric(4, 1))
-    ilias_ref: Mapped[int | None] = mapped_column(BigInteger)
-    config: Mapped[dict[str, Any]] = mapped_column(JsonDict, default=dict)
-    """Full module definition from the YAML (schedule, admission, exam)."""
+    ilias_refs: Mapped[list[int]] = mapped_column(ARRAY(BigInteger), server_default="{}")
+    """ILIAS course ref_ids; with several, each course gets a subfolder named by its ref."""
 
-    semester: Mapped[Semester] = relationship(back_populates="modules")
     items: Mapped[list["Item"]] = relationship(back_populates="module")
 
 
 class Item(TimestampMixin, Base):
-    """Anything you attend, hand in or sit: lecture, tutorial, exercise sheet, exam."""
+    """An exercise sheet (detected from file names or an ILIAS assignment)."""
 
     __tablename__ = "items"
     __table_args__ = (UniqueConstraint("module_id", "kind", "number"),)
@@ -120,40 +99,15 @@ class Item(TimestampMixin, Base):
     title: Mapped[str | None] = mapped_column(String(300))
     source: Mapped[Source] = mapped_column(_str_enum(Source))
 
-    starts_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
-    ends_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
     due_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), index=True)
-    """Submission deadline (sheets) or registration deadline (exams)."""
+    """Submission deadline from ILIAS."""
     due_source: Mapped[str | None] = mapped_column(String(16))
     """Where a sheet's deadline comes from: always `ilias` (null without a deadline)."""
-    room: Mapped[str | None] = mapped_column(String(100))
-    cancelled: Mapped[bool] = mapped_column(default=False)
-
-    # --- personal state (never touched by the YAML sync) ---
-    attended: Mapped[bool | None]
     submitted: Mapped[bool | None]
-    presented: Mapped[bool | None]
-    points: Mapped[Decimal | None] = mapped_column(Numeric(6, 2))
-    max_points: Mapped[Decimal | None] = mapped_column(Numeric(6, 2))
-    grade: Mapped[Decimal | None] = mapped_column(Numeric(3, 1))
-    notes: Mapped[str | None] = mapped_column(Text)
+    """Set by the crawler when it finds an own ILIAS submission (never reset)."""
 
     module: Mapped[Module] = relationship(back_populates="items")
     files: Mapped[list["File"]] = relationship(back_populates="item")
-
-    @property
-    def has_personal_state(self) -> bool:
-        return any(
-            v is not None
-            for v in (
-                self.attended,
-                self.submitted,
-                self.presented,
-                self.points,
-                self.grade,
-                self.notes,
-            )
-        )
 
 
 class File(TimestampMixin, Base):

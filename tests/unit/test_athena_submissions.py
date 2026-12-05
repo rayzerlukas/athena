@@ -1,32 +1,27 @@
 import datetime as dt
-from decimal import Decimal
-from zoneinfo import ZoneInfo
 
 import pytest
 from sqlalchemy import select, text
 
-from athena.assignments import open_sheets, submit_sheet
+from athena.assignments import open_sheets
 from athena.db.models import Event, Item, ItemKind
 from athena.extract import extract_pending
 from athena.indexer import index_files
+from athena.modules import add_module
 from athena.search import search
-from athena.semester import Semester
 from athena.submissions import SUBMISSION_PATH_SQL, apply_submissions, is_submission
-from athena.sync import sync_semesters
-
-TZ = ZoneInfo("Europe/Berlin")
 
 
 @pytest.mark.parametrize(
     ("path", "expected"),
     [
-        ("ws26/os/Übung/Submission/Blatt01_Tut13.pdf", True),
-        ("ws26/tgi/Abgaben/blatt1.pdf", True),
-        ("ws26/dt/Meine Abgaben/Blatt 3.pdf", True),
-        ("ws26/os/submissions/asst01.tar.gz", True),
-        ("ws26/os/Übungsblätter/Blatt01.pdf", False),
-        ("ws26/os/Abgabeinfos/Merkblatt.pdf", False),
-        ("ws26/os/Submission.pdf", False),  # a file, not a folder
+        ("os/Übung/Submission/Blatt01_Tut13.pdf", True),
+        ("tgi/Abgaben/blatt1.pdf", True),
+        ("dt/Meine Abgaben/Blatt 3.pdf", True),
+        ("os/submissions/asst01.tar.gz", True),
+        ("os/Übungsblätter/Blatt01.pdf", False),
+        ("os/Abgabeinfos/Merkblatt.pdf", False),
+        ("os/Submission.pdf", False),  # a file, not a folder
     ],
 )
 async def test_is_submission_matches_sql_pattern(session, path, expected):
@@ -36,17 +31,8 @@ async def test_is_submission_matches_sql_pattern(session, path, expected):
 
 
 async def setup(session, tmp_path, pdf):
-    sem = Semester.model_validate(
-        {
-            "id": "ws26",
-            "label": "WS26/27",
-            "start": "2026-10-19",
-            "end": "2027-02-12",
-            "modules": [{"id": "os", "name": "Betriebssysteme"}],
-        }
-    )
-    await sync_semesters(session, [sem], TZ)
-    os_dir = tmp_path / "ws26" / "os"
+    await add_module(session, "os", [1], "Betriebssysteme")
+    os_dir = tmp_path / "os"
     (os_dir / "Übung" / "Submission").mkdir(parents=True)
     (os_dir / "Blatt01.pdf").write_bytes(pdf(["Übungsblatt 1: Scheduler"]))
     (os_dir / "Blatt02.pdf").write_bytes(pdf(["Übungsblatt 2: Deadlocks"]))
@@ -67,8 +53,8 @@ async def test_own_submission_marks_sheet_submitted(session, tmp_path, pdf):
     await setup(session, tmp_path, pdf)
     report = await apply_submissions(session)
 
-    assert report.marked == ["ws26/os#1"]
-    assert report.unmatched == ["ws26/os/Übung/Submission/notizen.pdf"]
+    assert report.marked == ["os#1"]
+    assert report.unmatched == ["os/Übung/Submission/notizen.pdf"]
     by_number = await sheets(session)
     assert by_number[1].submitted is True
     assert by_number[2].submitted is None
@@ -77,19 +63,21 @@ async def test_own_submission_marks_sheet_submitted(session, tmp_path, pdf):
     assert event.data["file"].endswith("Blatt01_Tut13_mueller.pdf.pdf")
 
     # open sheets no longer list sheet 1
-    open_now = await open_sheets(session, dt.datetime.now(dt.UTC), "ws26")
+    open_now = await open_sheets(session, dt.datetime.now(dt.UTC))
     assert [s.number for s in open_now] == [2]
 
     again = await apply_submissions(session)
     assert again.marked == []
 
 
-async def test_points_from_the_bot_are_kept(session, tmp_path, pdf):
+async def test_submitted_sheets_stay_submitted(session, tmp_path, pdf):
     await setup(session, tmp_path, pdf)
-    await submit_sheet(session, "ws26", "os", 1, Decimal(18), Decimal(20))
+    sheet = (await sheets(session))[1]
+    sheet.submitted = True
+    await session.commit()
     report = await apply_submissions(session)
-    assert report.marked == []  # already submitted by hand
-    assert (await sheets(session))[1].points == 18
+    assert report.marked == []  # already submitted
+    assert (await sheets(session))[1].submitted is True
 
 
 async def test_search_leaves_out_own_submissions(session, tmp_path, pdf):

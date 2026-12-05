@@ -1,12 +1,9 @@
-from zoneinfo import ZoneInfo
-
 import pytest
 from sqlalchemy import func, select
 
 from athena.db.models import Event, File, Item, ItemKind, Source
 from athena.indexer import index_files, is_solution, sheet_number
-from athena.semester import Semester
-from athena.sync import sync_semesters
+from athena.modules import add_module
 
 
 @pytest.mark.parametrize(
@@ -69,16 +66,7 @@ def test_is_solution():
 
 
 async def setup_modules(session):
-    sem = Semester.model_validate(
-        {
-            "id": "ws25",
-            "label": "WS25/26",
-            "start": "2025-10-13",
-            "end": "2025-10-14",
-            "modules": [{"id": "os", "name": "Betriebssysteme"}],
-        }
-    )
-    await sync_semesters(session, [sem], ZoneInfo("Europe/Berlin"))
+    await add_module(session, "os", [1], "Betriebssysteme")
 
 
 def write(path, content: bytes = b"%PDF-1.4 test"):
@@ -88,22 +76,22 @@ def write(path, content: bytes = b"%PDF-1.4 test"):
 
 async def test_index_new_files_and_sheets(session, tmp_path):
     await setup_modules(session)
-    write(tmp_path / "ws25/os/Vorlesung/VL01.pdf")
-    write(tmp_path / "ws25/os/Übungen/Blatt01.pdf", b"sheet")
-    write(tmp_path / "ws25/os/Übungen/Blatt01_Loesung.pdf", b"solution")
-    write(tmp_path / "ws25/os/.report", b"pferd state")  # hidden: ignored
-    write(tmp_path / "ws25/unknown/file.pdf")  # no such module
-    write(tmp_path / "ws25/os/.cache/x.pdf")  # hidden dir: ignored
+    write(tmp_path / "os/Vorlesung/VL01.pdf")
+    write(tmp_path / "os/Übungen/Blatt01.pdf", b"sheet")
+    write(tmp_path / "os/Übungen/Blatt01_Loesung.pdf", b"solution")
+    write(tmp_path / "os/.report", b"pferd state")  # hidden: ignored
+    write(tmp_path / "unknown/file.pdf")  # no such module
+    write(tmp_path / "os/.cache/x.pdf")  # hidden dir: ignored
 
     report = await index_files(session, tmp_path)
 
     assert sorted(report.added) == [
-        "ws25/os/Vorlesung/VL01.pdf",
-        "ws25/os/Übungen/Blatt01.pdf",
-        "ws25/os/Übungen/Blatt01_Loesung.pdf",
+        "os/Vorlesung/VL01.pdf",
+        "os/Übungen/Blatt01.pdf",
+        "os/Übungen/Blatt01_Loesung.pdf",
     ]
-    assert report.sheets_created == ["ws25/os#1"]
-    assert report.unknown_dirs == ["ws25/unknown"]
+    assert report.sheets_created == ["os#1"]
+    assert report.unknown_dirs == ["unknown"]
 
     (sheet,) = (
         await session.scalars(select(Item).where(Item.kind == ItemKind.EXERCISE_SHEET))
@@ -118,15 +106,15 @@ async def test_index_new_files_and_sheets(session, tmp_path):
 
 async def test_reindex_is_idempotent_and_detects_changes(session, tmp_path):
     await setup_modules(session)
-    write(tmp_path / "ws25/os/Blatt02.pdf", b"v1")
+    write(tmp_path / "os/Blatt02.pdf", b"v1")
     await index_files(session, tmp_path)
 
     again = await index_files(session, tmp_path)
     assert not again.changed_anything
 
-    write(tmp_path / "ws25/os/Blatt02.pdf", b"v2 corrected")
+    write(tmp_path / "os/Blatt02.pdf", b"v2 corrected")
     changed = await index_files(session, tmp_path)
-    assert changed.changed == ["ws25/os/Blatt02.pdf"]
+    assert changed.changed == ["os/Blatt02.pdf"]
     assert changed.sheets_created == []
 
     events = (await session.scalars(select(Event).where(Event.action == "files_indexed"))).all()
@@ -143,11 +131,11 @@ async def test_missing_data_dir_is_fine(session, tmp_path):
 async def test_reindex_applies_improved_detection(session, tmp_path):
     """Files indexed under older rules are re-assigned; orphaned crawler sheets go away."""
     await setup_modules(session)
-    slides = "ws25/os/Übung/Übung 1 - Zahlendarstellung.pdf"
-    solution = "ws25/os/Übungsblätter/loesung02.pdf"
+    slides = "os/Übung/Übung 1 - Zahlendarstellung.pdf"
+    solution = "os/Übungsblätter/loesung02.pdf"
     write(tmp_path / slides, b"slides")
     write(tmp_path / solution, b"solution")
-    write(tmp_path / "ws25/os/Übungsblätter/Blatt02.pdf", b"sheet")
+    write(tmp_path / "os/Übungsblätter/Blatt02.pdf", b"sheet")
     await index_files(session, tmp_path)
 
     # Simulate the old rules: the slides were taken for sheet 1 (with an item of their
@@ -169,18 +157,18 @@ async def test_reindex_applies_improved_detection(session, tmp_path):
     report = await index_files(session, tmp_path)
 
     assert sorted(report.reassigned) == sorted([slides, solution])
-    assert report.sheets_removed == ["ws25/os#1"]
+    assert report.sheets_removed == ["os#1"]
     assert report.added == report.changed == []
     sheets = (await session.scalars(select(Item).where(Item.kind == ItemKind.EXERCISE_SHEET))).all()
     assert [s.number for s in sheets] == [2]
     files = (await session.scalars(select(File).where(File.item_id == sheets[0].id))).all()
-    assert sorted(f.path for f in files) == sorted([solution, "ws25/os/Übungsblätter/Blatt02.pdf"])
+    assert sorted(f.path for f in files) == sorted([solution, "os/Übungsblätter/Blatt02.pdf"])
     assert not (await index_files(session, tmp_path)).changed_anything
 
 
 async def test_reindex_keeps_sheets_with_personal_state(session, tmp_path):
     await setup_modules(session)
-    slides = "ws25/os/Übung/Übung 1 - Zahlendarstellung.pdf"
+    slides = "os/Übung/Übung 1 - Zahlendarstellung.pdf"
     write(tmp_path / slides, b"slides")
     await index_files(session, tmp_path)
     file = await session.scalar(select(File).where(File.path == slides))

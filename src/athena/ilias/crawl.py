@@ -1,10 +1,10 @@
-"""Run PFERD for all ILIAS courses of the modules (`ilias_ref`).
+"""Run PFERD for all ILIAS courses of the modules (`modules.ilias_refs`).
 
-Files land in `<data_dir>/<semester>/<module>/...`; athena's indexer picks them
-up afterwards. PFERD keeps its own state (cookies, reports) in hidden files
-inside the data directory.
+Files land in `<data_dir>/<module>/...`; athena's indexer picks them up afterwards.
+PFERD keeps its own state (cookies, reports) in hidden files inside the data directory.
 """
 
+from collections.abc import Iterable
 from configparser import ConfigParser
 from dataclasses import dataclass
 from pathlib import Path
@@ -14,81 +14,58 @@ from PFERD.config import Config
 from PFERD.pferd import Pferd
 
 from athena.config import Settings
+from athena.db.models import Module
 from athena.ilias.auth import CredentialsAuthenticator, TotpAuthenticator
 from athena.ilias.exercises import DUMP_DIR
-from athena.semester import Semester
 
 CREDENTIALS_TYPE = "athena-credentials"
 TOTP_TYPE = "athena-totp"
 
 
+def crawler_names(key: str, refs: Iterable[int]) -> dict[int, str]:
+    """PFERD crawler name per course ref of a module: the key for a single course,
+    `<key>.<ref>` for several. Module keys never contain a dot, so names of different
+    modules can't collide (`la` with refs 1, 2 vs. a module `la-1`). The names are also
+    the folders of the saved pages (`.pferd-pages/<crawler>/`)."""
+    refs = list(refs)
+    if len(refs) == 1:
+        return {refs[0]: key}
+    return {ref: f"{key}.{ref}" for ref in refs}
+
+
 @dataclass(frozen=True)
 class CrawlTarget:
-    name: str  # "<semester>-<module>"
-    semester_id: str
-    module_id: str
+    name: str  # see crawler_names
+    module_key: str
     ilias_ref: int
     output_dir: Path
 
 
 def crawl_targets(
-    semesters: list[Semester], data_dir: Path, modules: set[str] | None = None
+    modules: Iterable[Module], data_dir: Path, keys: set[str] | None = None
 ) -> list[CrawlTarget]:
-    """One target per ILIAS course of every module, optionally limited to some module ids.
+    """One target per ILIAS course of every module, optionally limited to some module keys.
 
-    A module with one course downloads into `<semester>/<module>/`; with several, each
-    course gets a subfolder (`<semester>/<module>/<folder or ref id>/`), so PFERD's state
-    files don't collide.
+    A module with one course downloads into `<module>/`; with several, each course gets a
+    subfolder named by its ref id (`<module>/<ref>/`), so PFERD's state files don't collide.
 
     Output directories are absolute: PFERD joins relative paths onto its `working_dir`,
     which would turn `data` into `data/data/...`.
     """
     data_dir = data_dir.resolve()
     targets = []
-    for sem in semesters:
-        for mod in sem.modules:
-            if modules is not None and mod.id not in modules:
-                continue
-            courses = mod.ilias_courses
-            for course in courses:
-                name, output_dir = f"{sem.id}-{mod.id}", data_dir / sem.id / mod.id
-                if len(courses) > 1:
-                    name, output_dir = (
-                        f"{name}-{course.folder_name}",
-                        output_dir / course.folder_name,
-                    )
-                targets.append(
-                    CrawlTarget(
-                        name=name,
-                        semester_id=sem.id,
-                        module_id=mod.id,
-                        ilias_ref=course.ref,
-                        output_dir=output_dir,
-                    )
-                )
-    return targets
-
-
-def stray_paths(semesters: list[Semester], data_dir: Path) -> list[str]:
-    """Files and folders directly in a multi-course module folder that belong to no course.
-
-    They are left over from before the module listed several ILIAS courses (downloads then
-    went into the module folder itself) and are indexed in addition to the new copies.
-    """
-    stray = []
-    for sem in semesters:
-        for mod in sem.modules:
-            courses = mod.ilias_courses
-            mod_dir = data_dir / sem.id / mod.id
-            if len(courses) < 2 or not mod_dir.is_dir():
-                continue
-            expected = {c.folder_name for c in courses}
-            stray += sorted(
-                f"{sem.id}/{mod.id}/{p.name}"
-                for p in mod_dir.iterdir()
-                if not p.name.startswith(".") and p.name not in expected
+    for mod in sorted(modules, key=lambda m: m.key):
+        if keys is not None and mod.key not in keys:
+            continue
+        names = crawler_names(mod.key, mod.ilias_refs)
+        for ref, name in names.items():
+            output_dir = data_dir / mod.key
+            if len(names) > 1:
+                output_dir = output_dir / str(ref)
+            targets.append(
+                CrawlTarget(name=name, module_key=mod.key, ilias_ref=ref, output_dir=output_dir)
             )
-    return stray
+    return targets
 
 
 def build_config(settings: Settings, targets: list[CrawlTarget]) -> ConfigParser:

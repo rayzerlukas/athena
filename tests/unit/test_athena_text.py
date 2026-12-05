@@ -1,14 +1,11 @@
-from zoneinfo import ZoneInfo
-
 import pytest
 from sqlalchemy import func, select
 
 from athena.db.models import DocumentPage, File
 from athena.extract import extract_pages, extract_pending
 from athena.indexer import index_files
+from athena.modules import add_module
 from athena.search import read_pages, search
-from athena.semester import Semester
-from athena.sync import sync_semesters
 
 
 def test_extract_pages_from_pdf(tmp_path, pdf):
@@ -57,21 +54,10 @@ def test_extract_recombines_umlauts_in_pdf(tmp_path, pdf):
 
 
 async def setup(session, tmp_path, pdf):
-    sem = Semester.model_validate(
-        {
-            "id": "ws25",
-            "label": "WS25/26",
-            "start": "2025-10-13",
-            "end": "2025-10-14",
-            "modules": [
-                {"id": "os", "name": "Betriebssysteme"},
-                {"id": "la", "name": "Lineare Algebra"},
-            ],
-        }
-    )
-    await sync_semesters(session, [sem], ZoneInfo("Europe/Berlin"))
-    os_dir = tmp_path / "ws25" / "os"
-    la_dir = tmp_path / "ws25" / "la"
+    await add_module(session, "os", [1], "Betriebssysteme")
+    await add_module(session, "la", [2], "Lineare Algebra")
+    os_dir = tmp_path / "os"
+    la_dir = tmp_path / "la"
     os_dir.mkdir(parents=True)
     la_dir.mkdir(parents=True)
     (os_dir / "VL03_Speicher.pdf").write_bytes(
@@ -98,23 +84,23 @@ async def test_extract_pending_and_search(session, tmp_path, pdf):
     report = await extract_pending(session, tmp_path)
 
     assert sorted(report.extracted) == [
-        "ws25/la/Blatt01.pdf",
-        "ws25/os/VL03_Speicher.pdf",
-        "ws25/os/VL04_Scheduling.pdf",
+        "la/Blatt01.pdf",
+        "os/VL03_Speicher.pdf",
+        "os/VL04_Scheduling.pdf",
     ]
-    assert list(report.failed) == ["ws25/os/broken.pdf"]
+    assert list(report.failed) == ["os/broken.pdf"]
     broken = await session.scalar(select(File).where(File.path.like("%broken.pdf")))
     assert broken.extraction_error
 
     # German stemming: singular query finds the plural on page 2
     (hit,) = await search(session, "Seitentabelle")
-    assert (hit.path, hit.page, hit.page_count) == ("ws25/os/VL03_Speicher.pdf", 2, 3)
+    assert (hit.path, hit.page, hit.page_count) == ("os/VL03_Speicher.pdf", 2, 3)
     assert hit.module_key == "os"
     assert "**Seitentabellen**" in hit.snippet
 
     # English stemming + ranking: "schedule" matches "scheduling"
     hits = await search(session, "schedule")
-    assert [h.path for h in hits] == ["ws25/os/VL04_Scheduling.pdf"]
+    assert [h.path for h in hits] == ["os/VL04_Scheduling.pdf"]
 
     # Phrase and module filters
     assert [h.page for h in await search(session, '"page replacement"')] == [3]
@@ -135,11 +121,11 @@ async def test_extraction_is_incremental(session, tmp_path, pdf):
     assert again.extracted == [] and again.failed == {}  # broken file isn't retried
 
     # a changed file is re-extracted and its old pages replaced
-    path = tmp_path / "ws25" / "os" / "VL04_Scheduling.pdf"
+    path = tmp_path / "os" / "VL04_Scheduling.pdf"
     path.write_bytes(pdf(["Completely new content about deadlocks"]))
     await index_files(session, tmp_path)
     changed = await extract_pending(session, tmp_path)
-    assert changed.extracted == ["ws25/os/VL04_Scheduling.pdf"]
+    assert changed.extracted == ["os/VL04_Scheduling.pdf"]
     assert await search(session, "round robin") == []
     assert len(await search(session, "deadlock")) == 1
 

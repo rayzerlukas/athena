@@ -28,6 +28,8 @@ class DeadlineReport:
     changed: list[str] = field(default_factory=list)
     unmatched: list[str] = field(default_factory=list)
     """ILIAS assignments whose title names no sheet number."""
+    unknown_crawlers: list[str] = field(default_factory=list)
+    """Saved pages of crawlers that belong to no module (e.g. a removed one): ignored."""
 
 
 async def _update(
@@ -35,7 +37,7 @@ async def _update(
 ) -> None:
     if item.due_at == due_at and item.due_source == ILIAS:
         return
-    label = f"{module.semester_id}/{module.key}#{item.number}"
+    label = f"{module.key}#{item.number}"
     session.add(
         Event(
             source=Source.CRAWLER,
@@ -78,21 +80,25 @@ async def _sheet(session: AsyncSession, module: Module, number: int, title: str)
 async def apply_deadlines(
     session: AsyncSession,
     exercise_deadlines: "list[ExerciseDeadline]",
-    crawler_modules: dict[str, tuple[str, str]],
+    crawler_modules: dict[str, str],
 ) -> DeadlineReport:
     """Set sheet deadlines from ILIAS assignments and commit.
 
-    `crawler_modules` maps PFERD crawler names to (semester id, module id). An assignment
+    `crawler_modules` maps PFERD crawler names to module keys. An assignment
     for a sheet athena hasn't indexed yet creates the sheet.
     """
     report = DeadlineReport()
-    modules = {(m.semester_id, m.key): m for m in (await session.scalars(select(Module))).all()}
+    modules = {m.key: m for m in (await session.scalars(select(Module))).all()}
 
     for d in exercise_deadlines:
         key = crawler_modules.get(d.crawler)
         module = modules.get(key) if key else None
+        if module is None:
+            if d.crawler not in report.unknown_crawlers:
+                report.unknown_crawlers.append(d.crawler)
+            continue
         number = sheet_number(d.title)
-        if module is None or number is None:
+        if number is None:
             report.unmatched.append(f"{d.crawler}: {d.title}")
             continue
         item = await _sheet(session, module, number, d.title)

@@ -8,7 +8,8 @@ The owner communicates in German; code, comments, commit messages and docs are i
 
 ## Structure
 - `src/athena/` – study tracker (ILIAS crawler, deadlines, MCP connector, status page).
-  Static semester definitions live in `semesters/*.yaml`; dynamic state goes in the database.
+  Everything lives in the database: modules (key, name, ILIAS refs; no semesters) are managed
+  with `athena modules list|add|remove`, the rest is written by the crawler.
   ILIAS access goes through PFERD (pinned exact version, used as a library via
   `src/athena/ilias/`); keep PFERD-specific code inside that package. Tests must never
   hit the real ILIAS. The MCP connector (`src/athena/connector/`, mcp SDK 2.x `MCPServer`)
@@ -20,8 +21,8 @@ The owner communicates in German; code, comments, commit messages and docs are i
   (#52, #54). Not built, tested or deployed; don't change it except to move it out.
 
 Entry point `python -m athena`; unit and DB tests in `tests/unit/`, E2E in `tests/e2e/`,
-script tests in `tests/scripts/`. `Dockerfile`, `backup/` (backup script) and `semesters/`
-(semester YAML) sit at the root.
+script tests in `tests/scripts/`. `Dockerfile` and `backup/` (backup script) sit at
+the root.
 
 ## Documentation
 `docs/` holds the documentation (index: `docs/README.md`); app READMEs link into it.

@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import create_async_engine
 from athena.db import migrate
 
 BEFORE = "8d2f61a0c3e7"
+AFTER = "60e54644c4ab"
 
 
 async def _execute(url: str, *statements: str) -> list[list[tuple]]:
@@ -41,7 +42,7 @@ def test_migration_drops_guessed_outlines(migrated_db):
                 "(1, 0, 1, 'Prozesse', 1, 1), (3, 0, 1, 'Notizen', 1, 1)",
             )
         )
-        migrate.upgrade(url)
+        command.upgrade(migrate.alembic_config(url), AFTER)
         files, outline, pages = asyncio.run(
             _execute(
                 url,

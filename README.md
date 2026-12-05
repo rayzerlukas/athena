@@ -18,7 +18,7 @@ its own repository. Material for apollo and hephaistos waits in
 
 | Milestone | Status |
 |---|---|
-| 1. Semester files, data model, migrations, YAML → DB sync | done |
+| 1. Data model, migrations, modules managed with the CLI (`athena modules`) | done |
 | 2. ILIAS crawler (KIT login with TOTP via PFERD), file index, sheet detection | done |
 | 3. Text extraction and full-text search (German + English) | done |
 | 4. MCP connector for Claude (search, read, modules, files, open assignments) | done |
@@ -29,6 +29,7 @@ its own repository. Material for apollo and hephaistos waits in
 cp .env.example .env    # ILIAS credentials, connector token
 mkdir -p data
 docker compose up -d --build
+docker compose exec athena-worker athena modules add os 123456 --name Betriebssysteme
 ```
 
 Then follow the first-start checklist in [docs/athena/operations.md](docs/athena/operations.md).
@@ -40,7 +41,6 @@ Then follow the first-start checklist in [docs/athena/operations.md](docs/athena
 | Running, CLI, troubleshooting | [operations.md](docs/athena/operations.md) |
 | Server deployment, update, rollback | [deployment.md](docs/athena/deployment.md) |
 | Settings (`ATHENA_*`) | [configuration.md](docs/athena/configuration.md) |
-| Semester YAML reference | [semester-files.md](docs/athena/semester-files.md) |
 | ILIAS crawler and sheet detection | [ilias-crawler.md](docs/athena/ilias-crawler.md) |
 | Text extraction and search | [search.md](docs/athena/search.md) |
 | MCP connector and adding it to Claude | [connector.md](docs/athena/connector.md) |
@@ -51,17 +51,16 @@ Then follow the first-start checklist in [docs/athena/operations.md](docs/athena
 
 ```
 src/athena/
-├── app.py           CLI (run, migrate, sync-semesters, crawl, extract, search, mcp, status)
+├── app.py           CLI (run, migrate, modules, crawl, extract, search, mcp, status)
 ├── config.py        settings (ATHENA_*)
-├── semester.py      semester YAML schema and schedule expansion
-├── sync.py          YAML → database
+├── modules.py       modules: list, add, remove (key, name, ILIAS refs)
 ├── ilias/           PFERD integration: authenticators, crawler config
 ├── crawl_job.py     one cycle: crawl → index → extract
 ├── indexer.py       files on disk → files table, sheet detection
 ├── extract.py       text per page → document_pages
 ├── search.py        full-text search, page reading
 ├── connector/       MCP server (tools) and HTTP app (auth)
-├── assignments.py   open sheets, submissions, semester status
+├── assignments.py   open sheets
 └── db/              models, sessions, Alembic migrations
 ```
 
@@ -70,7 +69,6 @@ src/athena/
 ```
 ├── src/athena/        # the app (see "Code layout")
 ├── tests/             # unit/ (unit + DB), e2e/ (compose), scripts/
-├── semesters/         # semester YAML files (_example.yaml in the repo)
 ├── backup/            # backup script used by the athena-backup service
 ├── docs/              # documentation
 ├── scripts/           # deploy, docs/settings checks, image cleanup
@@ -107,7 +105,7 @@ Configuration comes from environment variables or a local `.env`
   that needs a green `CI` check. Merge with **squash**.
 - Branch names: `feat/...`, `fix/...`, `chore/...`, `docs/...`.
 - Commit / PR titles follow [Conventional Commits](https://www.conventionalcommits.org/)
-  with the app as scope, e.g. `feat(athena): parse semester yaml`.
+  with the app as scope, e.g. `feat(athena): add exercise sheet model`.
 - The pre-commit hooks block commits on `main`, files > 1 MB, private keys and
   leaked tokens, and run ruff and `uv lock`.
 - Dependabot opens weekly PRs for GitHub Actions, Python and Docker base images.

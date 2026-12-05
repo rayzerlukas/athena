@@ -1,124 +1,65 @@
 import datetime as dt
-from decimal import Decimal
 from zoneinfo import ZoneInfo
 
-import pytest
-from sqlalchemy import select, update
+from sqlalchemy import update
 
-from athena.assignments import (
-    OpenSheet,
-    UnknownModule,
-    current_semester,
-    next_per_module,
-    open_overview,
-    open_sheets,
-    submit_sheet,
-)
-from athena.db.models import Event, Item, ItemKind
+from athena.assignments import open_sheets
+from athena.db.models import Item, ItemKind
 from athena.deadlines import apply_deadlines
 from athena.ilias.exercises import ExerciseDeadline
 from athena.indexer import index_files
-from athena.semester import Semester
-from athena.sync import sync_semesters
 
 TZ = ZoneInfo("Europe/Berlin")
 # Wednesday, 22 Oct 2025, 08:00 local
 NOW = dt.datetime(2025, 10, 22, 8, 0, tzinfo=TZ)
 
 
-def semester() -> Semester:
-    return Semester.model_validate(
-        {
-            "id": "ws25",
-            "label": "WS25/26",
-            "start": "2025-10-13",
-            "end": "2026-02-13",
-            "modules": [
-                {
-                    "id": "os",
-                    "name": "Betriebssysteme",
-                    "ects": 6,
-                    "admission": {"min_points_percent": 50},
-                    "exam": {"date": "2025-11-01T10:00", "registration_deadline": "2025-10-30"},
-                },
-                {"id": "la", "name": "Lineare Algebra", "exam": {"date": "2025-11-03"}},
-            ],
-        }
-    )
-
-
-async def setup(session, tmp_path):
-    sem = semester()
-    await sync_semesters(session, [sem], TZ)
+async def setup(session, tmp_path, add_modules):
+    await add_modules(session, {"os": "Betriebssysteme", "la": "Lineare Algebra"})
     for name in ["Blatt01.pdf", "Blatt02.pdf"]:  # sheets 1 and 2 released on ILIAS
-        path = tmp_path / "ws25" / "os" / name
+        path = tmp_path / "os" / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(name.encode())
-    (tmp_path / "ws25" / "la").mkdir(parents=True)
-    (tmp_path / "ws25" / "la" / "Blatt1.pdf").write_bytes(b"la")
+    (tmp_path / "la").mkdir(parents=True)
+    (tmp_path / "la" / "Blatt1.pdf").write_bytes(b"la")
     await index_files(session, tmp_path)
     # ILIAS gives deadlines for the os sheets only (Wednesdays 23:59)
     ilias = [
-        ExerciseDeadline("ws25-os", "Blatt 1", dt.datetime(2025, 10, 22, 23, 59, tzinfo=TZ)),
-        ExerciseDeadline("ws25-os", "Blatt 2", dt.datetime(2025, 10, 29, 23, 59, tzinfo=TZ)),
+        ExerciseDeadline("os", "Blatt 1", dt.datetime(2025, 10, 22, 23, 59, tzinfo=TZ)),
+        ExerciseDeadline("os", "Blatt 2", dt.datetime(2025, 10, 29, 23, 59, tzinfo=TZ)),
     ]
-    await apply_deadlines(session, ilias, {"ws25-os": ("ws25", "os")})
-    return sem
+    await apply_deadlines(session, ilias, {"os": "os"})
 
 
-async def test_current_semester(session, tmp_path):
-    await setup(session, tmp_path)
-    assert (await current_semester(session, dt.date(2025, 11, 1))).id == "ws25"
-    assert (await current_semester(session, dt.date(2025, 1, 1))).id == "ws25"  # only one
-
-
-async def test_open_overview(session, tmp_path):
-    await setup(session, tmp_path)
-    overview = await open_overview(session, "ws25", NOW)
-
-    # only the next sheet per module; os has one more (sheet 2, due next Wednesday)
-    assert [(s.module, s.number, s.more) for s in overview.open_sheets] == [
-        ("os", 1, 1),  # due today 23:59
-        ("la", 1, 0),  # no deadline known -> last
+async def test_open_sheets_order_and_submitted(session, tmp_path, add_modules):
+    await setup(session, tmp_path, add_modules)
+    sheets = await open_sheets(session, NOW)
+    assert [(s.module, s.number) for s in sheets] == [
+        ("os", 1),  # due today 23:59
+        ("os", 2),
+        ("la", 1),  # no deadline known -> last
     ]
-    assert overview.open_sheets[0].files == 1
-    assert [(d.module, d.what, d.date_only) for d in overview.deadlines] == [
-        ("os", "exam_registration", False),
-        ("os", "exam", False),
-        ("la", "exam", True),  # semester file gives only the day
+    assert sheets[0].files == 1 and sheets[0].module_name == "Betriebssysteme"
+
+    # submitted sheets disappear
+    await session.execute(update(Item).where(Item.number == 2).values(submitted=True))
+    await session.commit()
+    assert [(s.module, s.number) for s in await open_sheets(session, NOW)] == [
+        ("os", 1),
+        ("la", 1),
     ]
 
-    # submitted sheets and sheets past their deadline disappear
-    await submit_sheet(session, "ws25", "os", 2)
-    later = dt.datetime(2025, 10, 23, 8, 0, tzinfo=TZ)
-    overview = await open_overview(session, "ws25", later)
-    assert [(s.module, s.number) for s in overview.open_sheets] == [("la", 1)]
 
-
-async def test_submit_sheet_creates_updates_and_logs(session, tmp_path):
-    await setup(session, tmp_path)
-    module, item = await submit_sheet(session, "ws25", "OS", 1, Decimal("18"), Decimal("20"))
-    assert module.key == "os" and item.submitted and item.points == 18
-
-    _, new = await submit_sheet(session, "ws25", "la", 7)  # not crawled yet
-    assert new.number == 7 and new.submitted
-    events = (await session.scalars(select(Event).where(Event.action == "sheet_submitted"))).all()
-    assert len(events) == 2
-
-    with pytest.raises(UnknownModule, match="Module: la, os"):
-        await submit_sheet(session, "ws25", "xyz", 1)
-
-
-async def test_open_sheets_rules(session, tmp_path):
-    sem = await setup(session, tmp_path)
+async def test_open_sheets_rules(session, tmp_path, add_modules):
+    await setup(session, tmp_path, add_modules)
     # la sheet 1 has no deadline and appeared "now" -> open for max_age_days
     later = NOW + dt.timedelta(days=1)
-    open_now = await open_sheets(session, later, "ws25", max_age_days=14)
+    open_now = await open_sheets(session, later, max_age_days=14)
     assert ("la", 1) in [(s.module, s.number) for s in open_now]
     assert ("os", 1) not in [(s.module, s.number) for s in open_now]  # deadline passed
 
     # overdue sheets only on request, and marked
-    with_overdue = await open_sheets(session, later, "ws25", include_overdue=True)
+    with_overdue = await open_sheets(session, later, include_overdue=True)
     os1 = next(s for s in with_overdue if (s.module, s.number) == ("os", 1))
     assert os1.overdue
 
@@ -129,58 +70,5 @@ async def test_open_sheets_rules(session, tmp_path):
         .values(created_at=NOW - dt.timedelta(days=30))
     )
     await session.commit()
-    stale = await open_sheets(session, later, "ws25", max_age_days=14)
+    stale = await open_sheets(session, later, max_age_days=14)
     assert ("la", 1) not in [(s.module, s.number) for s in stale]
-
-    # modules can opt out of sheet tracking
-    opted_out = sem.model_copy(
-        update={
-            "modules": [
-                m.model_copy(update={"track_sheets": False}) if m.id == "os" else m
-                for m in sem.modules
-            ]
-        }
-    )
-    await sync_semesters(session, [opted_out], TZ)
-    assert [s for s in await open_sheets(session, NOW, "ws25") if s.module == "os"] == []
-    overview = await open_overview(session, "ws25", NOW)
-    assert [s for s in overview.open_sheets if s.module == "os"] == []
-
-
-def test_next_per_module():
-    def sheet(module, number, due_days):
-        due = NOW + dt.timedelta(days=due_days) if due_days is not None else None
-        return OpenSheet(module, module.upper(), number, due, 1)
-
-    picked = next_per_module(
-        [
-            sheet("os", 3, 9),
-            sheet("os", 2, 2),
-            sheet("dt", 5, None),
-            sheet("dt", 11, None),
-            sheet("la", 1, 5),
-        ]
-    )
-    assert [(s.module, s.number, s.more) for s in picked] == [
-        ("os", 2, 1),  # earliest deadline
-        ("la", 1, 0),
-        ("dt", 11, 1),  # no deadline: newest sheet, sorted last
-    ]
-
-
-@pytest.mark.parametrize(
-    ("exam", "expected"),
-    [
-        ({"date": "2027-03-08"}, dt.date(2027, 3, 8)),
-        ({"date": "2027-03-08T10:00:00"}, None),  # has a time
-        ({"registration_deadline": "2027-01-31"}, None),
-        (None, None),
-        ({"date": "not a date"}, None),
-    ],
-)
-def test_exam_day(exam, expected):
-    from athena.assignments import exam_day
-    from athena.db.models import Module
-
-    module = Module(key="os", name="OS", semester_id="ws25", config={"exam": exam} if exam else {})
-    assert exam_day(module) == expected

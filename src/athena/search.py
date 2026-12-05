@@ -37,7 +37,6 @@ class SearchHit:
     path: str
     page: int
     page_count: int | None
-    semester_id: str | None
     module_key: str | None
     module_name: str | None
     rank: float
@@ -114,7 +113,6 @@ class _Candidate:
     path: str
     page: int
     page_count: int | None
-    semester_id: str | None
     module_key: str | None
     module_name: str | None
     sha256: str
@@ -126,15 +124,12 @@ class _Candidate:
 def _filtered(
     stmt: AnySelect,
     module: str | None,
-    semester: str | None,
     include_submissions: bool = False,
 ) -> AnySelect:
     if not include_submissions:  # own uploads are not course material
         stmt = stmt.where(File.path.op("!~*")(SUBMISSION_PATH_SQL))
     if module:
         stmt = stmt.where(or_(Module.key == module, Module.name.ilike(f"%{module}%")))
-    if semester:
-        stmt = stmt.where(Module.semester_id == semester)
     return stmt
 
 
@@ -146,7 +141,6 @@ def _pages_select(*columns: ColumnElement[Any]) -> AnySelect:
             File.path,
             DocumentPage.page,
             File.page_count,
-            Module.semester_id,
             Module.key,
             Module.name,
             File.sha256,
@@ -162,7 +156,6 @@ async def _candidates(
     session: AsyncSession,
     tsq: ColumnElement[Any],
     module: str | None,
-    semester: str | None,
     file_ids: list[int] | None = None,
     include_submissions: bool = False,
 ) -> list[_Candidate]:
@@ -175,8 +168,8 @@ async def _candidates(
     )
     if file_ids is not None:
         stmt = stmt.where(DocumentPage.file_id.in_(file_ids))
-    rows = (await session.execute(_filtered(stmt, module, semester, include_submissions))).all()
-    return [_Candidate(*row[:9], score=score(row[9], row[1], row[3])) for row in rows]
+    rows = (await session.execute(_filtered(stmt, module, include_submissions))).all()
+    return [_Candidate(*row[:8], score=score(row[8], row[1], row[3])) for row in rows]
 
 
 def fold(candidates: list[_Candidate], limit: int, per_file: int) -> list[_Candidate]:
@@ -235,7 +228,6 @@ async def _hits(
             path=c.path,
             page=c.page,
             page_count=c.page_count,
-            semester_id=c.semester_id,
             module_key=c.module_key,
             module_name=c.module_name,
             rank=round(c.score, 6),
@@ -281,7 +273,6 @@ async def _sheet_search(
     number: int,
     rest: str,
     module: str | None,
-    semester: str | None,
     limit: int,
     per_file: int,
     include_submissions: bool = False,
@@ -293,23 +284,20 @@ async def _sheet_search(
         .join(Module, Module.id == Item.module_id)
         .where(Item.kind == ItemKind.EXERCISE_SHEET, Item.number == number)
     )
-    file_ids = list(
-        (await session.scalars(_filtered(stmt, module, semester, include_submissions))).all()
-    )
+    file_ids = list((await session.scalars(_filtered(stmt, module, include_submissions))).all())
     if not file_ids:
         return []
     if rest:
         tsq = tsquery(rest)
-        found = await _candidates(session, tsq, module, semester, file_ids, include_submissions)
+        found = await _candidates(session, tsq, module, file_ids, include_submissions)
         if found:
             return await _hits(session, fold(found, limit, per_file), tsq)
 
     first_pages = _filtered(
         _pages_select().where(DocumentPage.file_id.in_(file_ids), DocumentPage.page == 1),
         module,
-        semester,
         include_submissions,
-    ).order_by(Module.semester_id.desc(), File.path)
+    ).order_by(File.path)
     rows = (await session.execute(first_pages)).all()
     candidates = [_Candidate(*row, score=1.0) for row in rows]
     return await _hits(session, fold(candidates, limit, per_file), None)
@@ -319,7 +307,6 @@ async def search(
     session: AsyncSession,
     query: str,
     module: str | None = None,
-    semester: str | None = None,
     limit: int = 10,
     per_file: int = 2,
     include_submissions: bool = False,
@@ -335,14 +322,12 @@ async def search(
     if (ref := sheet_reference(query)) is not None:
         number, rest = ref
         hits = await _sheet_search(
-            session, number, rest, module, semester, limit, per_file, include_submissions
+            session, number, rest, module, limit, per_file, include_submissions
         )
         if hits:
             return hits
     tsq = tsquery(query)
-    candidates = await _candidates(
-        session, tsq, module, semester, include_submissions=include_submissions
-    )
+    candidates = await _candidates(session, tsq, module, include_submissions=include_submissions)
     return await _hits(session, fold(candidates, limit, max(per_file, 1)), tsq)
 
 

@@ -4,6 +4,7 @@
 # Services: postgres, athena-worker (crawl + index + extract), athena-mcp (connector on :8080),
 # athena-status (status page on :8081), athena-backup (database backups into ./backups).
 # Data lives in ./data (downloads), the postgres-data volume and ./backups.
+# Add modules: docker compose exec athena-worker athena modules add <key> <ilias_ref>
 # See docs/athena/operations.md.
 
 x-athena: &athena
@@ -17,11 +18,9 @@ x-athena: &athena
   environment: &athena-env
     ATHENA_DATABASE_URL: postgresql+asyncpg://athena:athena@postgres:5432/athena
     ATHENA_DATA_DIR: /data/files
-    ATHENA_SEMESTERS_DIR: /config/semesters
     ATHENA_LOG_JSON: "true"
   volumes:
     - ./data:/data/files
-    - ./semesters:/config/semesters:ro
   depends_on:
     postgres:
       condition: service_healthy

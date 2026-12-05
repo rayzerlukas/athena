@@ -114,6 +114,15 @@ async def ilias_page(site: Site, request: Request) -> Response:
     return await page(site, request)
 
 
+def _storable(value: str) -> bool:
+    """Whether the env file can hold `value` (no line breaks, no `${`)."""
+    try:
+        env_file.quote(value)
+    except EnvFileError:
+        return False
+    return True
+
+
 def _value(data: object) -> str:
     return data.strip() if isinstance(data, str) else ""
 
@@ -134,12 +143,13 @@ async def save(site: Site, request: Request) -> Response:
     if USERNAME not in overridden and form.username and form.username != settings.ilias_username:
         if any(c.isspace() for c in form.username):
             form.errors["username"] = "Der Benutzername enthält Leerzeichen."
+        elif not _storable(form.username):
+            form.errors["username"] = "Einen Benutzernamen mit „${“ kann athena nicht speichern."
         else:
             changes[USERNAME] = form.username
-    if PASSWORD not in overridden and password:
-        try:
-            env_file.quote(password)
-        except EnvFileError:
+    # only spaces counts as empty (keep the current password), like an empty field
+    if PASSWORD not in overridden and password.strip():
+        if not _storable(password):
             form.errors["password"] = (
                 "Ein Passwort mit Zeilenumbruch oder „${“ kann athena nicht speichern."
             )

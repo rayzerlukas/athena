@@ -14,7 +14,9 @@
 
 <section aria-labelledby="h-token">
   <h2 id="h-token">Token</h2>
-  {% if fixed %}
+  {% if fixed and too_short %}
+  <p><span class="warn">Token zu kurz.</span> Der Token im <code>environment:</code> der Compose-Datei hat weniger als {{ min_length }} Zeichen; athena lehnt deshalb jede Anfrage an den Connector ab. Bitte dort einen längeren eintragen (oder ihn entfernen und hier einen erzeugen) und die Container neu starten.</p>
+  {% elif fixed %}
   <p>Der Token ist <span class="ok">gesetzt</span> und steht im <code>environment:</code> der Compose-Datei. Er hat Vorrang vor der Einstellungsdatei und lässt sich deshalb nur dort ändern (danach die Container neu starten).</p>
   {% elif token_set %}
   <p>Der Token ist <span class="ok">gesetzt</span>{% if token_tail %} <span class="muted">(endet auf <code>…{{ token_tail }}</code>)</span>{% endif %}. Claude muss ihn bei jeder Anfrage mitschicken.</p>
@@ -23,7 +25,11 @@
   </div>
   <p class="muted small">Erneuern, wenn der Token in falsche Hände geraten sein könnte. Der alte Token ist danach sofort ungültig.</p>
   {% else %}
+  {% if too_short %}
+  <p><span class="warn">Token zu kurz, bitte neu erzeugen.</span> Der eingetragene Token hat weniger als {{ min_length }} Zeichen; athena lehnt deshalb jede Anfrage an den Connector ab.</p>
+  {% else %}
   <p><span class="warn">Noch kein Token gesetzt.</span> Bis es einen gibt, lehnt athena jede Anfrage an den Connector ab.</p>
+  {% endif %}
   {% if not env_file %}
   <p class="warn">Es ist keine Einstellungsdatei eingerichtet (<code>ATHENA_ENV_FILE</code>), daher lässt sich hier kein Token speichern.</p>
   {% endif %}

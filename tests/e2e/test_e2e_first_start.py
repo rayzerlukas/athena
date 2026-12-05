@@ -7,6 +7,7 @@ app's forms only: rotating the token, saving the ILIAS login for the fake ILIAS 
 "Login testen".
 """
 
+import re
 import time
 
 import httpx
@@ -60,15 +61,18 @@ def test_rotate_the_token_in_the_web_app(stack):
             assert unconfirmed.status_code == 400 and new_token_on(unconfirmed.text) is None
             assert mcp_status(f"Bearer {MCP_TOKEN}") == 200
 
-            rotated = http.post(
-                "/connector/token",
-                data={"csrf_token": csrf_token(http, "/connector/rotate"), "confirm": "rotate"},
-                headers={"Origin": WEB_URL},
-            )
+            confirm_page = http.get("/connector/rotate").text
+            match = re.search(r'name="confirm" value="([0-9a-f]{64})"', confirm_page)
+            assert match, confirm_page
+            form = {"csrf_token": csrf_token(http, "/connector/rotate"), "confirm": match[1]}
+            rotated = http.post("/connector/token", data=form, headers={"Origin": WEB_URL})
             assert rotated.status_code == 200
             token = new_token_on(rotated.text)
             assert token and token != MCP_TOKEN
             assert token not in http.get("/connector").text  # shown once
+            # a reload of that page re-sends the form: refused, the token stays valid
+            again = http.post("/connector/token", data=form, headers={"Origin": WEB_URL})
+            assert again.status_code == 400 and new_token_on(again.text) is None
         assert mcp_status(f"Bearer {token}") == 200
         assert mcp_status(f"Bearer {MCP_TOKEN}") == 401
         assert mcp_status(None) == 401

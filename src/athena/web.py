@@ -14,7 +14,8 @@ web app has no authentication of its own, so it must never be reachable from the
 internet (docs/athena/deployment.md); its forms are protected against CSRF.
 
 The process starts without a token (first start: the web app generates one, #89). Until
-one is set, `/mcp*` answers every request with 401, so `/mcp` is never unauthenticated.
+one of at least `live_config.MIN_TOKEN_LENGTH` characters is set, `/mcp*` answers every
+request with 401, so `/mcp` is never unauthenticated.
 """
 
 from pathlib import Path
@@ -25,12 +26,24 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 
 from athena.connector.app import MCP_PATH, BearerAuth, TokenProvider, create_mcp_app
 from athena.connector.server import DEFAULT_TZ
+from athena.live_config import MIN_TOKEN_LENGTH, usable_token
 from athena.webapp import create_site
 
 NO_TOKEN = (
     "no connector token (ATHENA_MCP_TOKEN) is set: /mcp refuses every request until one is "
     "generated in the web app (page Connector) or set in the configuration"
 )
+TOKEN_TOO_SHORT = (
+    f"the connector token (ATHENA_MCP_TOKEN) is shorter than {MIN_TOKEN_LENGTH} characters: "
+    "/mcp refuses every request until a new one is generated in the web app (page Connector)"
+)
+
+
+def token_warning(token: str | None) -> str | None:
+    """What `athena web` warns about at start: no token, or one too short to be used."""
+    if usable_token(token):
+        return None
+    return TOKEN_TOO_SHORT if (token or "").strip() else NO_TOKEN
 
 
 def is_connector_path(path: str) -> bool:

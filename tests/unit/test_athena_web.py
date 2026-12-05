@@ -12,10 +12,10 @@ from athena.config import Settings
 from athena.connector.app import BearerAuth
 from athena.extract import extract_pending
 from athena.indexer import index_files
-from athena.web import NO_TOKEN, create_web_app, is_connector_path
+from athena.web import NO_TOKEN, TOKEN_TOO_SHORT, create_web_app, is_connector_path
 
 TZ = ZoneInfo("Europe/Berlin")
-TOKEN = "test-token-123"
+TOKEN = "test-token-0123456789abcdefghijklmn"
 ACCEPT = {"Accept": "application/json, text/event-stream"}
 AUTH = {**ACCEPT, "Authorization": f"Bearer {TOKEN}"}
 
@@ -114,17 +114,28 @@ NO_TOKEN_HEADERS = [
 
 @pytest.mark.parametrize(
     "token",
-    [None, "", "   ", lambda: None, lambda: "", lambda: "  "],
-    ids=["none", "empty", "blank", "provider-none", "provider-empty", "provider-blank"],
+    [None, "", "   ", "x" * 31, lambda: None, lambda: "", lambda: "  ", lambda: "y" * 31],
+    ids=[
+        "none",
+        "empty",
+        "blank",
+        "short",
+        "provider-none",
+        "provider-empty",
+        "provider-blank",
+        "provider-short",
+    ],
 )
 async def test_without_a_token_every_mcp_request_is_refused(sessions, tmp_path, token):
-    """First start (#89): the web process runs without a token, but `/mcp*` stays
-    closed: no header, an empty bearer or any token gets 401."""
+    """First start (#89): the web process runs without a token (or with one shorter than
+    MIN_TOKEN_LENGTH, set by hand), but `/mcp*` stays closed: no header, an empty bearer
+    or any token gets 401, also the short token itself."""
     async with serving(web_app(sessions, tmp_path, token=token)) as http:
         assert (await http.get("/")).status_code == 200
         assert (await http.get("/health")).status_code == 200
         for path in ("/mcp", "/mcp/", "/mcp/x", "/mcpx"):
-            for headers in NO_TOKEN_HEADERS:
+            same = [{"Authorization": f"Bearer {token}"}] if isinstance(token, str) else []
+            for headers in [*NO_TOKEN_HEADERS, *same]:
                 response = await http.post(path, json=INITIALIZE, headers={**ACCEPT, **headers})
                 assert response.status_code == 401, (path, headers)
             assert (await http.get(path)).status_code == 401, path
@@ -194,6 +205,11 @@ def test_web_command_starts_without_token(monkeypatch, tmp_path):
     app._serve_web(local)
     assert type(served["app"]).__name__ == "WebApp"
     assert recorder.warnings == [NO_TOKEN] and "/mcp refuses every request" in NO_TOKEN
+
+    monkeypatch.setenv("ATHENA_MCP_TOKEN", "too-short")
+    recorder.warnings.clear()
+    app._serve_web(local)
+    assert recorder.warnings == [TOKEN_TOO_SHORT] and "shorter than 32" in TOKEN_TOO_SHORT
 
     monkeypatch.setenv("ATHENA_MCP_TOKEN", TOKEN)
     recorder.warnings.clear()

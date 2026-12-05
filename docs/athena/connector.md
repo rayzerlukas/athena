@@ -108,10 +108,13 @@ With `docker compose up` (see [operations.md](operations.md)) it runs as `athena
 - Claude connects **from Anthropic's cloud**, also when you use the mobile app, so the
   connector must be reachable from the internet over HTTPS.
 - Every request to `/mcp` must carry the bearer token (`Authorization: Bearer <token>`;
-  the scheme is case-insensitive). **`/mcp` is never unauthenticated:** without
-  `ATHENA_MCP_TOKEN` (first start) `athena web` still starts, so the web app can generate
-  a token, but it refuses every `/mcp*` request with 401, with or without a header, and
-  logs a warning at start. A local address protects nothing: Tailscale Funnel and the
+  the scheme is case-insensitive). The token must have **at least 32 characters**
+  (`live_config.MIN_TOKEN_LENGTH`). **`/mcp` is never unauthenticated:** without
+  `ATHENA_MCP_TOKEN` (first start), or with one that is blank or shorter than 32
+  characters (set by hand), `athena web` still starts, so the web app can generate a
+  token, but it refuses every `/mcp*` request with 401, with or without a header, and
+  logs a warning at start. The web app's page "Connector" then says "Token zu kurz,
+  bitte neu erzeugen". A local address protects nothing: Tailscale Funnel and the
   Umbrel's `app_proxy` connect from the same machine.
 - Generate the token in the web app (page "Connector", [web-app.md](web-app.md#connector)):
   43 random characters, shown once, then only "gesetzt" with its last four characters.

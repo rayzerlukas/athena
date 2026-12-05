@@ -92,10 +92,10 @@ async def _search(settings: Settings, query: str, module: str | None, limit: int
 def _serve_web(settings: Settings) -> None:
     import uvicorn
 
-    from athena.web import NO_TOKEN, create_web_app
+    from athena.web import create_web_app, token_warning
 
-    if not live_config.current_token():
-        log.warning(NO_TOKEN)  # starts anyway: /mcp refuses every request until one is set
+    if warning := token_warning(live_config.current_token()):
+        log.warning(warning)  # starts anyway: /mcp refuses every request until one is set
     engine = create_engine(settings.database_url)
     app = create_web_app(
         create_sessionmaker(engine),

@@ -6,9 +6,12 @@ post/redirect/get: a redirect would need the token in the URL or stored for late
 Every other page only says "gesetzt" and the token's last four characters. The web
 process reads the token live (`live_config.current_token`), so the new one applies to
 the next `/mcp` request and the old one stops working at once; replacing an existing
-token therefore needs a confirmation (`/connector/rotate`).
+token therefore needs a confirmation (`/connector/rotate`), bound to the token it
+replaces. A token shorter than `live_config.MIN_TOKEN_LENGTH` (set by hand) counts as
+none: `/mcp` refuses it and the page asks for a new one.
 """
 
+import hmac
 import re
 import secrets
 
@@ -29,7 +32,6 @@ TOKEN_BYTES = 32
 """`secrets.token_urlsafe(32)`: 43 characters, above `live_config.MIN_TOKEN_LENGTH`."""
 PLACEHOLDER_URL = f"https://<dein-gerät>.<tailnet>.ts.net{MCP_PATH}"
 _TS_NET = re.compile(r"(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+ts\.net")
-CONFIRM = "rotate"
 
 
 def new_token() -> str:
@@ -47,11 +49,24 @@ def connector_url(request: Request) -> tuple[str, bool]:
     return PLACEHOLDER_URL, False
 
 
-def _state(site: Site) -> tuple[str | None, str | None]:
-    """The current token (never rendered) and an error if the settings can't be read."""
-    settings, error = current(site)
-    token = settings.mcp_token.get_secret_value() if settings and settings.mcp_token else None
-    return token or None, error
+class State:
+    """The token as the page sees it; its value is never rendered."""
+
+    def __init__(self, site: Site) -> None:
+        settings, self.error = current(site)
+        secret = settings.mcp_token if settings else None
+        raw = secret.get_secret_value() if secret else ""
+        self.token = live_config.usable_token(raw)
+        """The token `/mcp` accepts, or None."""
+        self.too_short = self.token is None and bool(raw.strip())
+        """A token is set (by hand) but shorter than `MIN_TOKEN_LENGTH`: `/mcp` refuses it."""
+
+
+def confirmation(site: Site, token: str) -> str:
+    """The `confirm` value of the rotation form: bound to the token it replaces (an HMAC
+    with the process's secret), so re-sending the form after the rotation (reload of the
+    page showing the new token) is refused instead of rotating again."""
+    return site.csrf.token(f"rotate:{token}")
 
 
 async def page(
@@ -60,25 +75,26 @@ async def page(
     *,
     created: str | None = None,
     error: str | None = None,
-    status_code: int = 200,
 ) -> Response:
-    token, load_error = _state(site)
+    state = State(site)
     url, derived = connector_url(request)
     return site.render(
         request,
         "connector.html",
         {
             "active": "connector",
-            "token_set": token is not None,
-            "token_tail": token[-4:] if token and not created else "",
+            "token_set": state.token is not None,
+            "token_tail": state.token[-4:] if state.token and not created else "",
+            "too_short": state.too_short,
+            "min_length": live_config.MIN_TOKEN_LENGTH,
             "created": created,
             "fixed": TOKEN_KEY in live_config.overridden(),
             "env_file": env_file.path(),
-            "error": error or load_error,
+            "error": error or state.error,
             "url": url,
             "url_derived": derived,
         },
-        status_code=400 if error and status_code == 200 else status_code,
+        status_code=400 if error else 200,
     )
 
 
@@ -87,30 +103,39 @@ async def connector_page(site: Site, request: Request) -> Response:
 
 
 async def confirm_rotate(site: Site, request: Request) -> Response:
-    token, error = _state(site)
-    if token is None or error:
+    state = State(site)
+    if state.token is None or state.error:
         return redirect("/connector")
     return site.render(
         request,
         "connector_rotate.html",
-        {"active": "connector", "token_tail": token[-4:], "confirm": CONFIRM},
+        {
+            "active": "connector",
+            "token_tail": state.token[-4:],
+            "confirm": confirmation(site, state.token),
+        },
     )
 
 
+NOT_CONFIRMED = (
+    "Nicht bestätigt: Ein vorhandener Token wird nur über „Token erneuern“ ersetzt, weil der "
+    "alte dann sofort ungültig ist. Wurde die Seite mit dem neuen Token neu geladen, gilt "
+    "weiterhin der dort angezeigte Token."
+)
+
+
 async def generate(site: Site, request: Request) -> Response:
-    """Generate a token (first one) or replace the current one (with `confirm=rotate`
-    from the confirmation page) and show it once, in this response."""
+    """Generate a token (none usable yet) or replace the current one (with the `confirm`
+    value of the confirmation page for exactly that token) and show it once, here."""
     data = await site.form(request)
-    token, load_error = _state(site)
-    if load_error:
-        return await page(site, request, error=load_error)
-    if token is not None and data.get("confirm") != CONFIRM:
-        return await page(
-            site,
-            request,
-            error="Nicht bestätigt: Ein vorhandener Token wird nur über „Token erneuern“ "
-            "ersetzt, weil der alte dann sofort ungültig ist.",
-        )
+    state = State(site)
+    if state.error:
+        return await page(site, request, error=state.error)
+    if state.token is not None:
+        given = data.get("confirm")
+        expected = confirmation(site, state.token)
+        if not isinstance(given, str) or not hmac.compare_digest(given, expected):
+            return await page(site, request, error=NOT_CONFIRMED)
     created = new_token()
     async with site.sessions() as session:
         try:
@@ -125,5 +150,5 @@ async def generate(site: Site, request: Request) -> Response:
             )
         except ConfigError as e:
             return await page(site, request, error=f"Konnte nicht speichern: {e}")
-    log.info("connector token generated", rotated=token is not None)
+    log.info("connector token generated", rotated=state.token is not None)
     return await page(site, request, created=created)

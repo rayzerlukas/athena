@@ -73,8 +73,9 @@ async def test_ilias_save_and_keep_empty_fields(sessions, client, env):
     assert "neues $pass" not in html and TOTP_SECRET not in html
     assert "clear_totp" in html
 
-    # empty fields keep the current values
-    unchanged = post(http, "/ilias", {"username": "", "password": "", "totp": ""}, page="/ilias")
+    # empty fields keep the current values; a password of spaces only counts as empty
+    blank = {"username": "", "password": "   ", "totp": ""}
+    unchanged = post(http, "/ilias", blank, page="/ilias")
     assert unchanged.headers["location"] == "/ilias?done=settings_unchanged"
     assert env_file.read(env) == saved
     assert len(await web_events(sessions)) == 1
@@ -99,6 +100,7 @@ async def test_ilias_save_and_keep_empty_fields(sessions, client, env):
         ({"totp": TOTP_SECRET, "clear_totp": "on"}, "totp", "Entweder ein neues Secret"),
         ({"username": "u abc"}, "username", "Leerzeichen"),
         ({"password": "a${HOME}b"}, "password", "kann athena nicht speichern"),
+        ({"username": "u${HOME}"}, "username", "Einen Benutzernamen mit „${“"),
     ],
 )
 async def test_ilias_validation(sessions, client, env, form, field, text):
@@ -283,13 +285,63 @@ async def test_rotation_needs_confirmation(sessions, client, env):
 
     confirm = http.get("/connector/rotate")
     assert confirm.status_code == 200 and "sofort ungültig" in confirm.text
-    assert 'name="confirm" value="rotate"' in confirm.text and TOKEN not in confirm.text
-    rotated = post(http, "/connector/token", {"confirm": "rotate"}, page="/connector/rotate")
+    assert TOKEN not in confirm.text
+    form = {FIELD: token(http, "/connector/rotate"), "confirm": confirm_value(http)}
+    rotated = http.post("/connector/token", data=form, headers={"Origin": ORIGIN})
     assert rotated.status_code == 200
     created = new_token_on(rotated.text)
     assert created != TOKEN and TOKEN not in rotated.text
     assert env_file.read(env)["ATHENA_MCP_TOKEN"] == created
     assert live_config.current_token() == created
+
+    # reloading the page with the new token re-sends the same form: refused, no new
+    # rotation, the token shown stays valid
+    again = http.post("/connector/token", data=form, headers={"Origin": ORIGIN})
+    assert again.status_code == 400 and "Nicht bestätigt" in again.text
+    assert 'id="new-token"' not in again.text and created not in again.text
+    assert env_file.read(env)["ATHENA_MCP_TOKEN"] == created
+    assert live_config.current_token() == created
+    # the confirmation of an old token never fits the current one
+    assert confirm_value(http) != form["confirm"]
+
+
+def confirm_value(http: TestClient) -> str:
+    page = http.get("/connector/rotate").text
+    match = re.search(r'name="confirm" value="([0-9a-f]{64})"', page)
+    assert match, page
+    return match.group(1)
+
+
+async def test_short_or_blank_token_counts_as_none(sessions, client, env, monkeypatch):
+    """A token set by hand that is blank or shorter than MIN_TOKEN_LENGTH: `/mcp` refuses
+    it (BearerAuth), so the page and the checklist treat it as missing."""
+    async with sessions() as session:
+        await add_module(session, "os", [1])
+    http = client()
+    short = "kurz-" + "x" * (live_config.MIN_TOKEN_LENGTH - 6)
+    for value, hint in (("   ", "Noch kein Token gesetzt"), (short, "Token zu kurz")):
+        env_file.update({"ATHENA_MCP_TOKEN": value}, env, allowed={"ATHENA_MCP_TOKEN"})
+        page = http.get("/connector").text
+        assert hint in page and ">Token erzeugen</button>" in page, value
+        assert short not in page and "endet auf" not in page
+        assert http.get("/connector/rotate").headers["location"] == "/connector"
+        assert ("/connector", "todo") in checklist(http), value
+    # replaced without a confirmation: there is nothing usable to lose
+    response = post(http, "/connector/token", page="/connector")
+    assert response.status_code == 200 and new_token_on(response.text)
+    assert checklist(http) == []
+
+    monkeypatch.setenv("ATHENA_MCP_TOKEN", short)
+    page = http.get("/connector").text
+    assert "Token zu kurz." in page and "environment:" in page and short not in page
+
+
+def checklist(http: TestClient) -> list[tuple[str, str]]:
+    html = http.get("/").text
+    if "Einrichtung" not in html:
+        return []
+    found = re.findall(r'<li class="(done|todo)">.*?<a href="([^"]+)">', html, re.S)
+    return [(href, state) for state, href in found]
 
 
 async def test_connector_page_states(sessions, client, env, monkeypatch):
@@ -307,7 +359,11 @@ async def test_connector_page_states(sessions, client, env, monkeypatch):
     assert "steht im <code>environment:</code>" in page and "compose-token" not in page
     assert 'href="/connector/rotate"' not in page
     refused = post(http, "/connector/token", {"confirm": "rotate"})
-    assert refused.status_code == 400 and "set in the Compose environment" in refused.text
+    assert refused.status_code == 400 and "Nicht bestätigt" in refused.text
+    confirmed = post(
+        http, "/connector/token", {"confirm": confirm_value(http)}, page="/connector/rotate"
+    )
+    assert confirmed.status_code == 400 and "set in the Compose environment" in confirmed.text
     monkeypatch.delenv("ATHENA_MCP_TOKEN")
 
     remove(env, "ATHENA_MCP_TOKEN")

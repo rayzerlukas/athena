@@ -113,7 +113,9 @@ Who decides whether a sheet is submitted (`src/athena/submissions.py`):
   env file (`config_changed` event with the key names only); the worker uses them from its
   next crawl or job, without a restart.
 - Secrets are never sent back: password and TOTP secret only show `gesetzt` or `nicht
-  gesetzt`, also after an invalid submission. An **empty field keeps** the current value.
+  gesetzt`, also after an invalid submission. An **empty field keeps** the current value
+  (a password of spaces only counts as empty). Values with a line break or `${` can't be
+  stored in the env file and are refused next to the field, also for the username.
   The TOTP secret is removed with its own checkbox (`TOTP-Secret entfernen`); the password
   can only be replaced. The username is not a secret and is shown.
 - The **TOTP secret** is checked before it is saved: spaces, dashes and lower case are
@@ -141,8 +143,14 @@ Who decides whether a sheet is submitted (`src/athena/submissions.py`):
   in a URL and never stored anywhere but the env file. Every other page shows only
   `gesetzt` and the last four characters.
 - **Rotating** an existing token needs the confirmation page `/connector/rotate` (the old
-  token stops working at once, Claude is locked out until the new one is entered there);
-  a POST without its `confirm` field is refused (400).
+  token stops working at once, Claude is locked out until the new one is entered there).
+  Its `confirm` field is bound to the token it replaces (an HMAC with the web process's
+  secret): a POST without it, or with the confirmation of an earlier token, is refused
+  (400). So reloading the page that shows the new token (the browser re-sends the form)
+  doesn't rotate again; the token shown stays valid.
+- A token **shorter than 32 characters** or blank (set by hand) counts as none: `/mcp`
+  refuses it, the page says "Token zu kurz, bitte neu erzeugen" and offers `Token
+  erzeugen` without a confirmation; the checklist shows the step as open.
 - The web process reads the token live (`live_config.current_token`): the new one applies
   to the next `/mcp` request, without a restart.
 - **URL:** if the page was opened through a Tailscale name (`<machine>.<tailnet>.ts.net`,

@@ -30,6 +30,7 @@ from athena.health import (
     problem,
     worker_interval,
 )
+from athena.live_config import usable_token
 from athena.timefmt import fmt_date, relative_days
 from athena.webapp.site import Site, not_found, path_id, redirect
 
@@ -295,7 +296,8 @@ def setup_steps(settings: Settings | None, n_modules: int) -> list[Step]:
             "/connector",
             "Connector",
             "Einen Token erzeugen und athena in Claude als Connector hinzufügen.",
-            settings.mcp_token is not None and bool(settings.mcp_token.get_secret_value()),
+            settings.mcp_token is not None
+            and usable_token(settings.mcp_token.get_secret_value()) is not None,
         ),
     ]
     return [] if all(step.done for step in steps) else steps

@@ -52,7 +52,7 @@ one port ([web-app.md](web-app.md), [connector.md](connector.md)).
 |---|---|---|
 | `ATHENA_WEB_HOST` | `127.0.0.1` | Listen address. The web app at `/` has no authentication: never expose it publicly ([deployment.md](deployment.md#tailscale)) |
 | `ATHENA_WEB_PORT` | `8080` | Listen port |
-| `ATHENA_MCP_TOKEN` 🔒 | – | Bearer token Claude must send for `/mcp`; the scheme `Bearer` is case-insensitive. **Without it every `/mcp` request is refused** (401), whatever `ATHENA_WEB_HOST` is (a proxy such as Tailscale Funnel connects from localhost); `athena web` still starts and logs a warning, so the web app can generate one (page "Connector", [web-app.md](web-app.md#connector)). Or generate it with `python -c "import secrets; print(secrets.token_urlsafe(32))"` |
+| `ATHENA_MCP_TOKEN` 🔒 | – | Bearer token Claude must send for `/mcp`; the scheme `Bearer` is case-insensitive. **At least 32 characters**; a shorter (or blank) one counts as no token. **Without it every `/mcp` request is refused** (401), whatever `ATHENA_WEB_HOST` is (a proxy such as Tailscale Funnel connects from localhost); `athena web` still starts and logs a warning, so the web app can generate one (page "Connector", [web-app.md](web-app.md#connector)). Or generate it with `python -c "import secrets; print(secrets.token_urlsafe(32))"` |
 | `ATHENA_MCP_MAX_PAGES` | `20` | Maximum pages per `read_document` call |
 
 Renamed in 0.2.0 (old names are ignored): `ATHENA_WEB_HOST` and `ATHENA_WEB_PORT` replace

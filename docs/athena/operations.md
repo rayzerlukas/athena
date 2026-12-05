@@ -221,6 +221,6 @@ PFERD prints its own progress and a summary of added/changed files.
 | `saved pages of an unknown crawler, ignored` | `.pferd-pages/<crawler>/` holds pages of a crawler that belongs to no module (a removed module, or crawler names from before #72 such as `ws25-os`): delete that folder. After the upgrade to #72, delete the whole `<data_dir>/.pferd-pages/`; the next crawl saves the pages again |
 | `no text found (scanned document?)` | PDF contains images only; not searchable until OCR exists |
 | Connector returns 401 | Missing/wrong `Authorization: Bearer` header in the client |
-| `no connector token (ATHENA_MCP_TOKEN) is set` at the start of `athena web`, connector always 401 | generate a token in the web app (page "Connector") or set `ATHENA_MCP_TOKEN`; until then `/mcp` refuses every request |
+| `no connector token (ATHENA_MCP_TOKEN) is set` or `… is shorter than 32 characters` at the start of `athena web`, connector always 401 | generate a token in the web app (page "Connector") or set `ATHENA_MCP_TOKEN` to at least 32 characters; until then `/mcp` refuses every request |
 | Permission denied writing `/data/files` | Host directory not writable by uid 1000: `sudo chown 1000:1000 data` |
 | Open sheets have no deadlines | Deadlines come only from ILIAS ([sheet deadlines](ilias-crawler.md#sheet-deadlines)): the exercise assignment has none, or its title names no sheet number (warning `ILIAS assignment without a sheet number`); `.pferd-pages/` shows what ILIAS delivered |

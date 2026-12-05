@@ -19,7 +19,7 @@ from sqlalchemy import delete, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from athena.db.models import DocumentPage, File, OutlineEntry
-from athena.outline import build_outline
+from athena.outline import from_bookmarks
 
 TEXT_SUFFIXES = {".txt", ".md", ".tex", ".csv", ".py", ".java", ".c", ".h", ".hs", ".sql"}
 PDF_SUFFIXES = {".pdf"}
@@ -157,7 +157,7 @@ async def extract_pending(
         session.add_all(
             DocumentPage(file_id=file.id, page=i, text=text) for i, text in enumerate(pages, 1)
         )
-        outline = build_outline(pages, bookmarks, Path(file.path).suffix.lower())
+        outline = from_bookmarks(bookmarks, len(pages))
         session.add_all(
             OutlineEntry(
                 file_id=file.id,

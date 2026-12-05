@@ -27,23 +27,22 @@ After indexing, every new or changed file is processed (`src/athena/extract.py`)
 
 ## Outline
 
-During extraction athena also builds an outline per document (`outline_entries`,
-`src/athena/outline.py`), rule-based:
+During extraction athena stores the **PDF bookmarks** of each document as its outline
+(`outline_entries`, `src/athena/outline.py`), with their levels. Bookmarks are structured
+data written by the author; LaTeX beamer and most scripts have them. athena does not guess
+an outline from the text (no slide titles, no Markdown/LaTeX headings): documents without
+bookmarks, including all text files, have no outline.
 
-1. **PDF bookmarks**, with their levels (LaTeX beamer and most scripts have them),
-2. otherwise **slide titles**: the first meaningful line of each page. Lines that start
-   at least 30 % of the pages (course name, running headers) and page numbers are skipped;
-   consecutive pages with the same title (animation steps) become one entry. Not used for
-   documents over 200 pages without bookmarks (books, manuals),
-3. Markdown (`#`) and LaTeX (`\section`, …) headings for text files.
+Each entry covers a page range: it lasts until the next entry of the same or a higher level
+starts. Search hits name the deepest entry containing their page (`chapter`), and the
+connector's `outline` tool returns the whole outline, so Claude can go to the right section
+before reading pages. Without bookmarks, `chapter` is empty and `outline` returns no entries
+with a `note` saying why (no bookmarks, not a PDF, or no extracted text).
 
-Each entry covers a page range. Search hits name the deepest entry containing their page
-(`chapter`), and the connector's `outline` tool returns the whole outline, so Claude can
-go to the right section before reading pages.
-
-The migration that introduced outlines marks all documents for re-extraction; the next
-crawl rebuilds text and outlines (this also applies the umlaut normalisation to older
-documents).
+Older versions guessed outlines from slide titles and headings. The migration that removed
+them (#75) deletes all outline entries and marks the PDFs that had one for re-extraction;
+the next crawl rebuilds their outline from bookmarks. A PDF that is missing on disk then
+shows an extraction error.
 
 ## Past exams
 

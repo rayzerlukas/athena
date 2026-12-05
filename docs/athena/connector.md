@@ -10,9 +10,9 @@ All tools are read-only (`readOnlyHint`).
 
 | Tool | Arguments | Returns |
 |---|---|---|
-| `search_documents` | `query`, `module?`, `semester?`, `limit?` (1-50, default 10), `include_submissions?` (own uploads, default no) | Ranked page hits: `file_id`, `path`, `page`, `page_count`, `module`, `snippet`, `other_pages` (further matching pages of the same file), `chapter` (outline entry of the page); see [ranking](search.md#ranking) |
-| `read_document` | `file_id`, `first_page?` (default 1), `last_page?` | Page texts, at most `ATHENA_MCP_MAX_PAGES` per call, plus a `note` telling Claude how to continue |
-| `outline` | `file_id` | Chapters or slide titles with page ranges (from PDF bookmarks, else slide titles; see [outline](search.md#outline)) |
+| `search_documents` | `query`, `module?`, `semester?`, `limit?` (1-50, default 10), `include_submissions?` (own uploads, default no) | Ranked page hits: `file_id`, `path`, `page`, `page_count`, `module`, `snippet`, `other_pages` (further matching pages of the same file), `chapter` (outline entry of the page; empty without PDF bookmarks); see [ranking](search.md#ranking) |
+| `read_document` | `file_id`, `first_page?` (default 1), `last_page?` | Page texts, at most `ATHENA_MCP_MAX_PAGES` per call, plus a `note` telling Claude how to continue, or why there is no text (not extracted yet, extraction failed, or a file type athena does not extract, such as images, archives or slides in `.pptx`) |
+| `outline` | `file_id` | Chapters with page ranges, from the PDF's bookmarks (see [outline](search.md#outline)); without entries a `note` says why: no bookmarks, not a PDF (outlines exist only for PDFs with bookmarks), or no text (as for `read_document`) |
 | `list_modules` | `semester?` | Modules with ECTS, number of files and open exercise sheets |
 | `list_files` | `module`, `semester?`, `path_contains?` | Documents of a module (newest first) with `file_id`, page count, sheet number |
 | `open_assignments` | `semester?`, `include_overdue?` | [Open exercise sheets](#open-sheets) and upcoming exams; overdue sheets only with `include_overdue`, marked `overdue`. `due_source` says where a deadline comes from: `ilias`, `text` (sheet PDF) or `rhythm` (estimated) An exam's `starts_at` is a plain date (`2027-03-08`) if the semester file gives no time |

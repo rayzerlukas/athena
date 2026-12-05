@@ -141,16 +141,20 @@ API, no pytest plugin) in headless Chromium, against the stack the other E2E tes
 marked `browser` (`pyproject.toml`), so `-m browser` or `-m "not browser"` selects them.
 
 - **Chromium:** `ATHENA_E2E_CHROMIUM=/path/to/chrome` if set; else
-  `/opt/pw-browsers/chromium` if it exists (preinstalled in some dev containers); else the
-  browser Playwright installed: `uv run playwright install chromium` once per Playwright
-  version (CI: `uv run playwright install --with-deps --only-shell chromium`).
+  `/opt/pw-browsers/chromium` if it exists (preinstalled in some dev containers); else
+  Playwright's own full Chromium (`channel="chromium"`, new headless mode):
+  `uv run playwright install chromium` once per Playwright version (CI:
+  `uv run playwright install --with-deps chromium`). Not the headless shell: it skips
+  things a real browser does, e.g. it never asks for a favicon, so a missing icon would
+  go unnoticed.
 - **No fixed sleeps:** every wait is Playwright's auto-waiting or `expect(...)`; jobs get
   up to 2 minutes (`JOB_TIMEOUT_MS`), since a job may queue behind a scheduled crawl.
 - **Never the real ILIAS:** the crawl runs without credentials (it indexes the fixture
   files written into the new module's folder); the ILIAS login is saved only after the
   settings page switched crawling off and the worker took that up, and it is removed
-  afterwards. The tests that change the connector token or the login put the stack's
-  state back in `finally`.
+  afterwards. The module test switches scheduled crawls off as well, so none runs while
+  it opens the delete page. Every test that changes the stack (token, login, crawl
+  interval, the added module) puts it back in `finally`.
 - **Debugging:** `E2E_KEEP=1` keeps the stack; open <http://127.0.0.1:18080> in a browser.
   For a trace, wrap a test's context in `context.tracing.start(screenshots=True,
   snapshots=True)` / `context.tracing.stop(path="trace.zip")` and open it with

@@ -11,8 +11,9 @@ which exercise sheets are open.
 - **Connector:** a read-only MCP server for Claude, protected by a bearer token.
 - **Admin web app** (German, works on a phone): what is due, whether athena is working,
   and setup without SSH: ILIAS login with "Login testen", modules, sheet marks, connector
-  token, settings ([web-app.md](docs/athena/web-app.md)). athena runs as Docker containers, locally or on the Umbrel
-home server; images are built by GitHub Actions and published to GHCR.
+  token, settings ([web-app.md](docs/athena/web-app.md)).
+
+athena runs as Docker containers, locally or on the Umbrel home server; images are built by GitHub Actions and published to GHCR.
 
 athena is one of the owner's self-hosted apps, collectively called "olymp"; each lives in
 its own repository. Material for apollo and hephaistos waits in

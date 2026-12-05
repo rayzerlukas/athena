@@ -15,6 +15,7 @@ else `/opt/pw-browsers/chromium` if it exists, else Playwright's own
 
 import os
 import re
+import shutil
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -25,6 +26,7 @@ from conftest import (
     ILIAS_USER,
     MCP_TOKEN,
     WEB_URL,
+    athena_cli,
     mcp_status,
     remove_token,
     save_config,
@@ -56,7 +58,14 @@ def playwright() -> Iterator[Playwright]:
 
 @pytest.fixture(scope="module")
 def browser(playwright: Playwright) -> Iterator[Browser]:
-    browser = playwright.chromium.launch(executable_path=chromium_path())
+    path = chromium_path()
+    # full Chromium in new headless mode, not Playwright's headless shell: the shell
+    # skips things a real browser does (e.g. it never asks for a favicon)
+    browser = (
+        playwright.chromium.launch(executable_path=path)
+        if path
+        else playwright.chromium.launch(channel="chromium")
+    )
     yield browser
     browser.close()
 
@@ -143,7 +152,10 @@ def test_module_crawl_sheets_and_delete(page: Page, indexed):
     """A module added in the page, "Jetzt crawlen" until the job has finished in the
     page, its sheet open on the dashboard, marked as submitted, then the module deleted
     through its confirmation page. Crawls run without ILIAS credentials: they index what
-    is in the module's folder (the fixture files written here)."""
+    is in the module's folder (the fixture files written here). Scheduled crawls are
+    switched off, so none starts between the crawl and the delete page (which warns
+    while the worker crawls)."""
+    env = indexed["env"]
     folder: Path = indexed["workdir"] / "data" / "bt"
     folder.mkdir(mode=0o777)
     folder.chmod(0o777)  # container user is uid 1000
@@ -151,49 +163,59 @@ def test_module_crawl_sheets_and_delete(page: Page, indexed):
         (folder / name).write_bytes(make_pdf([text]))
         (folder / name).chmod(0o666)
 
-    page.goto("/modules")
-    page.get_by_label("Schlüssel").fill("bt")
-    page.get_by_label("Name").fill("Browsertest")
-    page.get_by_label("ILIAS-Refs").fill("https://ilias.invalid/goto.php?target=crs_34567")
-    page.get_by_role("button", name="Hinzufügen").click()
-    expect(message(page)).to_have_text("Modul bt angelegt. Der nächste Crawl lädt es herunter.")
-    row = page.locator("ul.rows li", has_text="Browsertest")
-    expect(row).to_contain_text("ILIAS 34567")
+    save_config({"ATHENA_CRAWL_INTERVAL_MINUTES": "0"}, env)
+    try:
+        wait_for_interval(env, "0")
+        page.goto("/modules")
+        page.get_by_label("Schlüssel").fill("bt")
+        page.get_by_label("Name").fill("Browsertest")
+        page.get_by_label("ILIAS-Refs").fill("https://ilias.invalid/goto.php?target=crs_34567")
+        page.get_by_role("button", name="Hinzufügen").click()
+        expect(message(page)).to_have_text("Modul bt angelegt. Der nächste Crawl lädt es herunter.")
+        row = page.locator("ul.rows li", has_text="Browsertest")
+        expect(row).to_contain_text("ILIAS 34567")
 
-    nav(page, "Übersicht").click()
-    page.get_by_role("button", name="Jetzt crawlen").click()
-    expect(message(page)).to_contain_text("Crawl angefordert")
-    # the box polls /jobs/<id> (app.js), then the page reloads itself without the message
-    expect(job_box(page)).to_contain_text("Crawl abgeschlossen", timeout=JOB_TIMEOUT_MS)
-    expect(job_box(page)).not_to_have_attribute("data-poll", re.compile(".*"))
-    expect(page).to_have_url(f"{WEB_URL}/")
-    expect(page.get_by_role("button", name="Jetzt crawlen")).to_be_enabled()
+        nav(page, "Übersicht").click()
+        page.get_by_role("button", name="Jetzt crawlen").click()
+        expect(message(page)).to_contain_text("Crawl angefordert")
+        # the box polls /jobs/<id> (app.js), then the page reloads itself without the message
+        expect(job_box(page)).to_contain_text("Crawl abgeschlossen", timeout=JOB_TIMEOUT_MS)
+        expect(job_box(page)).not_to_have_attribute("data-poll", re.compile(".*"))
+        expect(page).to_have_url(f"{WEB_URL}/")
+        expect(page.get_by_role("button", name="Jetzt crawlen")).to_be_enabled()
 
-    open_sheets = page.locator("section[aria-labelledby=h-open]")
-    sheet = open_sheets.locator("li", has_text="Browsertest")
-    expect(sheet).to_contain_text("Blatt 1")
-    expect(sheet).to_contain_text("Abgabe unbekannt")  # no deadline from ILIAS
+        open_sheets = page.locator("section[aria-labelledby=h-open]")
+        sheet = open_sheets.locator("li", has_text="Browsertest")
+        expect(sheet).to_contain_text("Blatt 1")
+        expect(sheet).to_contain_text("Abgabe unbekannt")  # no deadline from ILIAS
 
-    open_sheets.get_by_role("link", name="Alle Blätter").click()
-    item = page.locator("section[aria-labelledby=h-bt] li", has_text="Blatt 1")
-    expect(item).to_contain_text("offen")
-    item.get_by_role("button", name="Abgegeben").click()
-    item = page.locator("section[aria-labelledby=h-bt] li", has_text="Blatt 1")
-    expect(item).to_contain_text("abgegeben (manuell)")
-    expect(item.get_by_role("button", name="Nicht abgegeben")).to_be_visible()
-    nav(page, "Übersicht").click()
-    still_open = page.locator("section[aria-labelledby=h-open] li", has_text="Browsertest")
-    expect(still_open).to_have_count(0)
+        open_sheets.get_by_role("link", name="Alle Blätter").click()
+        item = page.locator("section[aria-labelledby=h-bt] li", has_text="Blatt 1")
+        expect(item).to_contain_text("offen")
+        item.get_by_role("button", name="Abgegeben").click()
+        item = page.locator("section[aria-labelledby=h-bt] li", has_text="Blatt 1")
+        expect(item).to_contain_text("abgegeben (manuell)")
+        expect(item.get_by_role("button", name="Nicht abgegeben")).to_be_visible()
+        nav(page, "Übersicht").click()
+        still_open = page.locator("section[aria-labelledby=h-open] li", has_text="Browsertest")
+        expect(still_open).to_have_count(0)
 
-    nav(page, "Module").click()
-    page.locator("ul.rows li", has_text="Browsertest").get_by_role("link", name="Löschen").click()
-    expect(page.get_by_role("heading", name="Modul bt löschen?")).to_be_visible()
-    expect(page.locator("main li", has_text="Dateien")).to_contain_text("2 Dateien")
-    expect(page.locator("main li", has_text="Blättern")).to_contain_text("1 Blättern")
-    page.get_by_role("button", name="Endgültig löschen").click()
-    expect(message(page)).to_have_text("Modul bt gelöscht.")
-    expect(page.locator("ul.rows li", has_text="Browsertest")).to_have_count(0)
-    assert not folder.exists()
+        nav(page, "Module").click()
+        row = page.locator("ul.rows li", has_text="Browsertest")
+        row.get_by_role("link", name="Löschen").click()
+        expect(page.get_by_role("heading", name="Modul bt löschen?")).to_be_visible()
+        expect(page.locator("main li", has_text="Dateien")).to_contain_text("2 Dateien")
+        expect(page.locator("main li", has_text="Blättern")).to_contain_text("1 Blättern")
+        page.get_by_role("button", name="Endgültig löschen").click()
+        expect(message(page)).to_have_text("Modul bt gelöscht.")
+        expect(page.locator("ul.rows li", has_text="Browsertest")).to_have_count(0)
+        assert not folder.exists()
+    finally:
+        # the test failed before the delete: remove the module (a no-op if it is gone)
+        athena_cli("modules", "remove", "bt", "--yes", env=env)
+        shutil.rmtree(folder, ignore_errors=True)
+        save_config({"ATHENA_CRAWL_INTERVAL_MINUTES": "1"}, env)
+        wait_for_interval(env, "1")
 
 
 def test_ilias_login_and_login_test(page: Page, indexed):

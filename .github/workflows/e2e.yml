@@ -29,9 +29,9 @@ jobs:
           version: "0.11.32"
           enable-cache: true
       - run: uv sync --locked
-      # headless Chromium for the browser tests (tests/e2e/test_e2e_webapp_browser.py),
-      # the version that matches the locked playwright
-      - run: uv run playwright install --with-deps --only-shell chromium
+      # full Chromium (new headless, not the headless shell) for the browser tests
+      # (tests/e2e/test_e2e_webapp_browser.py), the build of the locked playwright
+      - run: uv run playwright install --with-deps chromium
       # one stack for all: the HTTP tests, then the browser tests
       - run: uv run pytest tests/e2e -v
       - name: Container logs

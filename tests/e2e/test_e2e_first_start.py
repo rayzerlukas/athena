@@ -98,7 +98,8 @@ def test_ilias_login_and_login_test_in_the_web_app(indexed):
             wait_for_interval(env, "0")
 
             page = http.get("/ilias").text
-            assert '<button type="submit" disabled>Login testen</button>' in page
+            disabled = '<button type="submit" aria-describedby="login-test-hint" disabled>'
+            assert f"{disabled}Login testen</button>" in page
             saved = http.post(
                 "/ilias",
                 data={

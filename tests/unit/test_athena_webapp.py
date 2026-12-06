@@ -89,6 +89,11 @@ async def sheet_id(sessions, number: int) -> int:
     return found
 
 
+async def a_module(sessions) -> None:
+    async with sessions() as session:
+        await add_module(session, "os", [1], "Betriebssysteme")
+
+
 async def web_events(sessions) -> list[Event]:
     async with sessions() as session:
         rows = await session.scalars(select(Event).where(Event.source == "web").order_by(Event.id))
@@ -121,11 +126,61 @@ async def test_dashboard(sessions, client, data_dir, pdf):
 
 
 async def test_dashboard_empty_database(client):
+    """First start: nothing set up, nothing crawled. Nothing says all is fine (green),
+    and "Jetzt crawlen" is disabled until there is a module."""
     html = client().get("/").text
-    assert "Keine offenen Blätter" in html
+    assert '<p class="muted">Noch keine Blätter: Es sind keine Module angelegt.</p>' in html
     assert "Noch kein Crawl aufgezeichnet" in html
-    assert "Alle Dokumente haben Text" in html
+    assert '<p class="muted">Noch keine Dokumente.' in html
+    assert "Keine offenen Blätter" not in html and "Alle Dokumente haben Text" not in html
+    assert (
+        '<button type="submit" aria-describedby="crawl-hint" disabled>Jetzt crawlen</button>'
+        in html
+    )
+    assert (
+        '<p id="crawl-hint" class="muted small">Erst <a href="/modules">Module anlegen</a>' in html
+    )
     assert "Worker läuft nicht" in html  # no heartbeat yet
+
+
+async def test_dashboard_with_modules_before_the_first_crawl(sessions, client, env):
+    await a_module(sessions)
+    env_file.update(
+        dict.fromkeys(("ATHENA_ILIAS_USERNAME", "ATHENA_ILIAS_PASSWORD")),
+        env,
+        allowed=live_config.LIVE_KEYS,
+    )
+    html = client().get("/").text
+    assert '<p class="muted">Noch keine Blätter: Es gab noch keinen Crawl.</p>' in html
+    assert '<button type="submit">Jetzt crawlen</button>' in html
+    # without a login a crawl still indexes the files already there: allowed, with a hint
+    assert 'Ohne <a href="/ilias">ILIAS-Login</a> lädt ein Crawl nichts herunter' in html
+
+
+async def test_dashboard_all_fine_after_a_crawl(sessions, client, data_dir, pdf):
+    """Module, login, a crawl, a document with text, no open sheet: now green."""
+    (data_dir / "os").mkdir()
+    (data_dir / "os" / "Skript.pdf").write_bytes(pdf(["Kapitel 1"]))
+    await a_module(sessions)
+    async with sessions() as session:
+        await index_files(session, data_dir)
+        await extract_pending(session, data_dir)
+        session.add(Event(source="crawler", action="crawl", data={"status": "ok"}))
+        await session.commit()
+    html = client().get("/").text
+    assert '<p class="ok">Keine offenen Blätter.</p>' in html
+    assert '<p class="ok">Alle Dokumente haben Text.</p>' in html
+    assert '<button type="submit">Jetzt crawlen</button>' in html
+    assert 'Ohne <a href="/ilias">ILIAS-Login</a>' not in html  # credentials are set
+    assert 'id="crawl-hint"' not in html
+
+
+async def test_crawl_now_without_modules_is_refused(sessions, client):
+    response = post(client(), "/crawl")
+    assert response.status_code == 400 and "<h1>Nicht möglich</h1>" in response.text
+    assert "Es sind keine Module angelegt, also gibt es nichts zu crawlen" in response.text
+    async with sessions() as session:
+        assert await jobs.latest_jobs(session) == []
 
 
 async def test_dashboard_banner_for_a_failed_crawl(sessions, client):
@@ -142,6 +197,7 @@ async def test_dashboard_banner_for_a_failed_crawl(sessions, client):
 
 
 async def test_crawl_now(sessions, client):
+    await a_module(sessions)
     http = client()
     response = post(http, "/crawl")
     assert response.status_code == 303
@@ -202,6 +258,7 @@ async def test_crawl_now_when_the_job_cannot_be_queued(sessions, client, monkeyp
     async def refuse(*_args, **_kwargs):
         raise jobs.JobError("could not queue a crawl job")
 
+    await a_module(sessions)
     monkeypatch.setattr(jobs, "request_job", refuse)
     response = post(client(), "/crawl")
     assert response.status_code == 503
@@ -237,7 +294,8 @@ async def test_csrf_rejections(sessions, client):
         assert http.post(path, data={}).status_code == 403, path
 
 
-async def test_csrf_accepts_referer_and_forwarded_host(client):
+async def test_csrf_accepts_referer_and_forwarded_host(sessions, client):
+    await a_module(sessions)
     http = client()
     assert post(http, "/crawl", headers={"Origin": ""}).status_code == 403
     with_referer = http.post("/crawl", data={FIELD: token(http)}, headers={"Referer": f"{ORIGIN}/"})
@@ -399,12 +457,14 @@ async def test_sheets_page_and_manual_marks(sessions, client, data_dir, pdf):
     assert re.search(rf'id="sheet-{first}">.*?in ILIAS abgegeben.*?</li>', html, re.S)
     assert f'action="/sheets/{first}"' not in html  # nothing to mark: ILIAS wins
     assert f'action="/sheets/{second}"' in html and "offen" in html
+    assert 'aria-label="Blatt 2 als abgegeben markieren">Als abgegeben markieren</button>' in html
+    assert re.search(r"<b>Blatt 3</b> <span[^>]*>· Abgabe unbekannt</span>", html)
 
     response = post(http, f"/sheets/{second}", {"submitted": "1"}, page="/sheets")
     assert response.status_code == 303
     assert response.headers["location"] == f"/sheets#sheet-{second}"
     html = http.get("/sheets").text
-    assert "abgegeben (manuell)" in html and ">Nicht abgegeben</button>" in html
+    assert "abgegeben (manuell)" in html and ">Als nicht abgegeben markieren</button>" in html
     assert "Blatt 2" not in http.get("/").text  # no longer open
 
     assert post(http, f"/sheets/{second}", {"submitted": "0"}, page="/sheets").status_code == 303

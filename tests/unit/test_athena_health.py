@@ -248,14 +248,14 @@ def test_worker_line():
         {"state": "idle", "next_crawl_at": "2026-11-11T15:00:00+00:00"},
     )
     assert worker_line(beat, 180, NOW, TZ) == Line(
-        "Worker", "ok", "läuft", "vor 20 s · nächster Crawl Mi 11.11. 15:00"
+        "Worker", "ok", "läuft", ("vor 20 s", "nächster Crawl Mi 11.11. 15:00")
     )
     stale = Beat(NOW - dt.timedelta(minutes=30), {})
     assert worker_line(stale, 180, NOW, TZ).text == "meldet sich seit 30 min nicht"
     assert "crawlt gerade" in worker_line(Beat(NOW, {"state": "crawling"}), 180, NOW, TZ).detail
     off = worker_line(Beat(NOW, {"next_crawl_at": "x"}), 0, NOW, TZ)
     assert "automatisches Crawlen ist aus" in off.detail
-    assert worker_line(Beat(NOW, {"next_crawl_at": "kaputt"}), 180, NOW, TZ).detail == "vor 0 s"
+    assert worker_line(Beat(NOW, {"next_crawl_at": "kaputt"}), 180, NOW, TZ).detail == ("vor 0 s",)
     assert worker_line(None, 180, NOW, TZ).text == "noch kein Lebenszeichen"
 
 
@@ -370,12 +370,12 @@ def test_backup_problem():
 
 def test_backup_line():
     assert backup_line(backup(), NOW, TZ) == Line(
-        "Backup", "ok", "ok", "letztes Mi 11.11. 10:00, athena-2026-11-11.dump"
+        "Backup", "ok", "ok", ("letztes Mi 11.11. 10:00", "athena-2026-11-11.dump")
     )
-    assert backup_line(backup(file=None), NOW, TZ).detail == "letztes Mi 11.11. 10:00"
+    assert backup_line(backup(file=None), NOW, TZ).detail == ("letztes Mi 11.11. 10:00",)
     failed = backup_line(backup(ok=False, error="<boom>"), NOW, TZ)
-    assert (failed.state, failed.text, failed.detail) == ("warn", "fehlgeschlagen", "<boom>")
+    assert (failed.state, failed.text, failed.note) == ("warn", "fehlgeschlagen", "<boom>")
     late = backup_line(backup(hours_since_success=50), NOW, TZ)
-    assert (late.text, late.detail) == ("überfällig", "letztes Mo 09.11. 10:00")
+    assert (late.text, late.detail) == ("überfällig", ("letztes Mo 09.11. 10:00",))
     assert backup_line(Beat(NOW, {"ok": False, "error": "x"}), NOW, TZ).text == "fehlgeschlagen"
     assert backup_line(None, NOW, TZ).text == "nicht eingerichtet"

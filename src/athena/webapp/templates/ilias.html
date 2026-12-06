@@ -35,17 +35,17 @@
 
 <section aria-labelledby="h-test">
   <div class="section-head">
-    <h2 id="h-test">Login testen</h2>
+    <h2 id="h-test">Verbindung prüfen</h2>
     <form method="post" action="/ilias/test">
       <input type="hidden" name="{{ csrf_field }}" value="{{ csrf_token }}">
-      <button type="submit"{% if not configured or (job and job.active) %} disabled{% endif %}>Login testen</button>
+      <button type="submit"{% if not configured %} aria-describedby="login-test-hint"{% endif %}{% if not configured or (job and job.active) %} disabled{% endif %}>Login testen</button>
     </form>
   </div>
   {% if job %}{% include "_job.html" %}{% endif %}
   {% if configured %}
   <p class="muted">Der Worker meldet sich einmal bei ILIAS an, ohne etwas herunterzuladen, und zeigt das Ergebnis hier.</p>
   {% else %}
-  <p class="muted">Erst Benutzername und Passwort speichern, dann lässt sich der Login testen.</p>
+  <p id="login-test-hint" class="muted">Erst Benutzername und Passwort speichern, dann lässt sich der Login testen.</p>
   {% endif %}
 </section>
 

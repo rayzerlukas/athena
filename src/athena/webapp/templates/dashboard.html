@@ -30,9 +30,14 @@
     <h2 id="h-crawl">Letzter Crawl</h2>
     <form method="post" action="/crawl">
       <input type="hidden" name="{{ csrf_field }}" value="{{ csrf_token }}">
-      <button type="submit"{% if job and job.active %} disabled{% endif %}>Jetzt crawlen</button>
+      <button type="submit"{% if not n_modules %} aria-describedby="crawl-hint"{% endif %}{% if not n_modules or (job and job.active) %} disabled{% endif %}>Jetzt crawlen</button>
     </form>
   </div>
+  {% if not n_modules %}
+  <p id="crawl-hint" class="muted small">Erst <a href="/modules">Module anlegen</a>, dann lässt sich crawlen.</p>
+  {% elif no_login %}
+  <p class="muted small">Ohne <a href="/ilias">ILIAS-Login</a> lädt ein Crawl nichts herunter; er erfasst nur Dateien, die schon da sind.</p>
+  {% endif %}
   {% if job %}{% include "_job.html" %}{% endif %}
   {% if crawl %}
   <p>{{ crawl.when }}: <span class="{{ crawl.state }}">{{ crawl.label }}</span>{% if crawl.without_download %} <span class="muted">· ohne ILIAS-Download</span>{% endif %}</p>
@@ -57,12 +62,16 @@
     <a href="/sheets">Alle Blätter</a>
   </div>
   {% if sheets %}
-  <ul class="rows">
+  <ul class="rows sheets">
     {% for s in sheets %}
     <li><span><b>{{ s.module }}</b> {{ s.sheet }}</span>
       {% if s.due %}<span class="{{ 'warn' if s.urgent else 'muted' }}">Abgabe {{ s.due }}</span>{% else %}<span class="muted">Abgabe unbekannt</span>{% endif %}</li>
     {% endfor %}
   </ul>
+  {% elif not n_modules %}
+  <p class="muted">Noch keine Blätter: Es sind keine Module angelegt.</p>
+  {% elif not crawl %}
+  <p class="muted">Noch keine Blätter: Es gab noch keinen Crawl.</p>
   {% else %}
   <p class="ok">Keine offenen Blätter.</p>
   {% endif %}
@@ -72,14 +81,16 @@
   <h2 id="h-proc">Prozesse</h2>
   <ul class="rows">
     {% for line in processes %}
-    <li><span>{{ line.label }}</span><span><span class="{{ line.state }}">{{ line.text }}</span>{% if line.detail %} <span class="muted">({{ line.detail }})</span>{% endif %}</span></li>
+    <li><span>{{ line.label }}</span><span><span class="{{ line.state }}">{{ line.text }}</span>{% if line.detail %} <span class="muted">({% for part in line.detail %}<span class="nowrap">{{ part }}</span>{% if not loop.last %} · {% endif %}{% endfor %})</span>{% endif %}{% if line.note %} <span class="muted">({{ line.note }})</span>{% endif %}</span></li>
     {% endfor %}
   </ul>
 </section>
 
 <section aria-labelledby="h-docs">
   <h2 id="h-docs">Dokumente <span class="muted">({{ n_files }})</span></h2>
-  {% if not n_empty and not n_failed %}
+  {% if not n_files %}
+  <p class="muted">Noch keine Dokumente. Ein Crawl lädt sie herunter.</p>
+  {% elif not n_empty and not n_failed %}
   <p class="ok">Alle Dokumente haben Text.</p>
   {% endif %}
   {% if n_empty %}

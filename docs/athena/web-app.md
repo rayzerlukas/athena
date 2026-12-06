@@ -67,16 +67,23 @@ From top to bottom:
   job the script polls every 15 seconds, after errors it waits longer, and it stops when
   the job is gone (404). The result (counts, or the error in plain
   words; a note when there are no ILIAS credentials or no modules) stays for an hour. If
-  the job can't be queued (database busy), the page says so (503).
+  the job can't be queued (database busy), the page says so (503). Without modules the
+  button is disabled with a link to the modules page, and a crawl request is refused
+  (400): there is nothing to crawl. Without an ILIAS login a crawl is still possible (it
+  indexes the files already there, as the E2E tests do); a hint links to the login page.
 - **Offene Blätter**: all [open sheets](connector.md#open-sheets) (without an ILIAS
   deadline as "Abgabe unbekannt"; due within a day in red), with a link to the sheets page.
+  On a phone, module and deadline always take a line each. With none open, the page says
+  so in green only once there are modules and a crawl; before, in grey, what is missing.
 - **Prozesse**: worker (running with heartbeat age, crawling now or the next planned
   crawl, or "automatisches Crawlen ist aus"; or not responding) and the last database
-  backup (ok, failed, overdue, not set up).
+  backup (ok, failed, overdue, not set up). Dates, times and the backup file name never
+  break inside; on a phone a line breaks between them.
 - **Dokumente**: number of documents; documents without text (extracted, but no page has
   text: usually scans Claude can't read) and documents with an extraction error, as
   counts with up to 20 of each listed. Each links to the file. This is the current state
-  of the `files` table, not only the last crawl.
+  of the `files` table, not only the last crawl. Without any documents it says so in
+  grey (not "Alle Dokumente haben Text" in green).
 - **Version** in the footer (`APP_VERSION`).
 
 ### Modules
@@ -99,9 +106,10 @@ The same functions as `athena modules` (`src/athena/modules.py`); the events
 
 ### Sheets
 
-Every exercise sheet, by module: deadline and state (`offen`, `nicht abgegeben, Frist
-vorbei`, `abgegeben (manuell)`, `in ILIAS abgegeben`), with a button to mark it as
-submitted or not submitted (event `sheet_marked`, source `web`).
+Every exercise sheet, by module: deadline ("Abgabe unbekannt" without one, as on the
+dashboard) and state (`offen`, `nicht abgegeben, Frist vorbei`, `abgegeben (manuell)`,
+`in ILIAS abgegeben`), with an outlined button `Als abgegeben markieren` or `Als nicht
+abgegeben markieren` (event `sheet_marked`, source `web`).
 
 Who decides whether a sheet is submitted (`src/athena/submissions.py`):
 
@@ -133,8 +141,8 @@ Who decides whether a sheet is submitted (`src/athena/submissions.py`):
   self-service, add a new TOTP token, copy its secret (the text below the QR code), save
   it here. It is independent of the phone's token and can be revoked on its own
   ([ilias-crawler.md](ilias-crawler.md#kit-2fa-totp)).
-- **Login testen** (only with username and password) queues a `test_login` job
-  ([operations.md](operations.md#jobs)): the worker logs in to ILIAS once without
+- **Verbindung prüfen**: its button **Login testen** (only with username and password)
+  queues a `test_login` job ([operations.md](operations.md#jobs)): the worker logs in to ILIAS once without
   downloading anything. The box shows its state like the crawl job on the dashboard
   (waiting, `Anmeldung bei ILIAS …`, `Login erfolgreich` or `Login fehlgeschlagen` with
   the reason in plain words), polled the same way, for an hour after it finished.
@@ -147,7 +155,7 @@ Who decides whether a sheet is submitted (`src/athena/submissions.py`):
   characters) and saves it with `live_config.save`. It is shown **once**: in the answer to
   that POST itself (200, `Cache-Control: no-store`), not after a redirect, so it is never
   in a URL and never stored anywhere but the env file. Every other page shows only
-  `gesetzt` and the last four characters.
+  `gesetzt` and the last four characters (the token card of that answer says the same).
 - **Rotating** an existing token needs the confirmation page `/connector/rotate` (the old
   token stops working at once, Claude is locked out until the new one is entered there).
   Its `confirm` field is bound to the token it replaces (an HMAC with the web process's

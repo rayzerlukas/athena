@@ -84,7 +84,7 @@ async def page(
         {
             "active": "connector",
             "token_set": state.token is not None,
-            "token_tail": state.token[-4:] if state.token and not created else "",
+            "token_tail": state.token[-4:] if state.token else "",
             "too_short": state.too_short,
             "min_length": live_config.MIN_TOKEN_LENGTH,
             "created": created,

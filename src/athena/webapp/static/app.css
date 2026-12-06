@@ -63,6 +63,7 @@ li { margin: 3px 0; overflow-wrap: anywhere; }
 .warn { color: var(--warn); }
 .ok { color: var(--ok); }
 .small { font-size: 13px; }
+.nowrap { white-space: nowrap; }
 .visually-hidden {
   position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);
 }
@@ -128,6 +129,7 @@ button.secondary, .button.secondary {
   background: transparent; color: var(--fg); border-color: var(--line);
 }
 button.secondary:hover, .button.secondary:hover { background: var(--bg); }
+button.small { padding: 5px 10px; font-size: 14px; font-weight: 500; }
 button.danger { background: var(--warn); color: var(--card); }
 button.danger:hover { filter: brightness(0.92); background: var(--warn); }
 .button.danger-outline { background: transparent; color: var(--warn); border-color: var(--warn-line); }
@@ -178,4 +180,7 @@ ol > li { margin: 4px 0; }
   main { padding: 10px 12px 24px; }
   section { padding: 12px; }
   h1 { font-size: 21px; }
+  /* open sheets: module and deadline always on two lines, with or without a deadline */
+  ul.rows.sheets > li { flex-direction: column; align-items: flex-start; gap: 0; }
+  ul.rows.sheets > li > span:first-child { flex: none; }
 }

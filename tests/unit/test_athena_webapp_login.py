@@ -47,6 +47,8 @@ async def test_ilias_page_shows_state_not_secrets(sessions, client, env):
     assert SECRET not in html
     assert "neuen TOTP-Token" in html and "unabhängig von dem auf deinem Handy" in html
     assert re.search(r'<button type="submit">Login testen</button>', html)
+    # the card is named for what it checks; only its button says "Login testen"
+    assert '<h2 id="h-test">Verbindung prüfen</h2>' in html and ">Login testen</h2>" not in html
 
 
 async def test_ilias_save_and_keep_empty_fields(sessions, client, env):
@@ -228,8 +230,9 @@ async def test_login_test_needs_credentials_and_a_queue(sessions, client, env, m
     remove(env, "ATHENA_ILIAS_PASSWORD")
     http = client()
     html = http.get("/ilias").text
-    assert '<button type="submit" disabled>Login testen</button>' in html
-    assert "Erst Benutzername und Passwort speichern" in html
+    disabled = '<button type="submit" aria-describedby="login-test-hint" disabled>'
+    assert f"{disabled}Login testen</button>" in html
+    assert '<p id="login-test-hint" class="muted">Erst Benutzername und Passwort' in html
 
     async def refuse(*_args, **_kwargs):
         raise jobs.JobError("could not queue")
@@ -256,6 +259,8 @@ async def test_generate_the_first_token_shown_once(sessions, client, env):
     created = new_token_on(response.text)
     assert len(created) >= live_config.MIN_TOKEN_LENGTH
     assert "nur dieses eine Mal" in response.text
+    # the token card says what every later page says: set, ending in …
+    assert f"(endet auf <code>…{created[-4:]}</code>)" in response.text
     assert response.headers["cache-control"] == "no-store"
     assert env_file.read(env)["ATHENA_MCP_TOKEN"] == created
     assert live_config.current_token() == created  # the web process uses it at once

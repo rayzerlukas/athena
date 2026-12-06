@@ -10,16 +10,16 @@
   <ul class="rows">
     {% for s in m.sheets %}
     <li id="sheet-{{ s.id }}">
-      <span><b>{{ s.label }}</b>{% if s.due %} <span class="muted small">· Abgabe {{ s.due }}</span>{% endif %}<br><span class="{{ s.state }} small">{{ s.status }}</span></span>
+      <span><b>{{ s.label }}</b> <span class="muted small">· {% if s.due %}Abgabe {{ s.due }}{% else %}Abgabe unbekannt{% endif %}</span><br><span class="{{ s.state }} small">{{ s.status }}</span></span>
       {% if not s.from_ilias %}
       <form method="post" action="/sheets/{{ s.id }}">
         <input type="hidden" name="{{ csrf_field }}" value="{{ csrf_token }}">
         {% if s.submitted %}
         <input type="hidden" name="submitted" value="0">
-        <button type="submit" class="secondary">Nicht abgegeben</button>
+        <button type="submit" class="secondary small" aria-label="{{ s.label }} als nicht abgegeben markieren">Als nicht abgegeben markieren</button>
         {% else %}
         <input type="hidden" name="submitted" value="1">
-        <button type="submit">Abgegeben</button>
+        <button type="submit" class="secondary small" aria-label="{{ s.label }} als abgegeben markieren">Als abgegeben markieren</button>
         {% endif %}
       </form>
       {% endif %}

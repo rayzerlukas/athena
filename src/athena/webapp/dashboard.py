@@ -121,7 +121,11 @@ class Line:
     label: str
     state: str
     text: str
-    detail: str = ""
+    detail: tuple[str, ...] = ()
+    """Short parts (an age, a date, a file name), each kept on one line, shown
+    separated by " · "; on a phone the line breaks between parts only."""
+    note: str = ""
+    """Free text that may wrap, e.g. an error."""
 
 
 def worker_line(worker: Beat | None, interval: int, now: dt.datetime, tz: ZoneInfo) -> Line:
@@ -130,15 +134,15 @@ def worker_line(worker: Beat | None, interval: int, now: dt.datetime, tz: ZoneIn
     age = fmt_age(worker.age(now))
     if not worker.alive(now):
         return Line("Worker", "warn", f"meldet sich seit {age} nicht")
-    detail = f"vor {age}"
+    detail = [f"vor {age}"]
     if worker.data.get("state") == "crawling":
-        detail += " · crawlt gerade"
+        detail.append("crawlt gerade")
     elif interval <= 0:
-        detail += " · automatisches Crawlen ist aus"
+        detail.append("automatisches Crawlen ist aus")
     elif next_at := worker.data.get("next_crawl_at"):
         with contextlib.suppress(ValueError):
-            detail += f" · nächster Crawl {fmt_date(dt.datetime.fromisoformat(next_at), tz)}"
-    return Line("Worker", "ok", "läuft", detail)
+            detail.append(f"nächster Crawl {fmt_date(dt.datetime.fromisoformat(next_at), tz)}")
+    return Line("Worker", "ok", "läuft", tuple(detail))
 
 
 def backup_line(backup: Beat | None, now: dt.datetime, tz: ZoneInfo) -> Line:
@@ -149,9 +153,11 @@ def backup_line(backup: Beat | None, now: dt.datetime, tz: ZoneInfo) -> Line:
     when = f"letztes {fmt_date(last, tz)}" if last else "noch keins erfolgreich"
     if trouble is None:
         file = str(backup.data.get("file") or "")
-        return Line("Backup", "ok", "ok", f"{when}, {file}" if file else when)
+        return Line("Backup", "ok", "ok", (when, file) if file else (when,))
     what = "fehlgeschlagen" if trouble.kind == "backup_failed" else "überfällig"
-    return Line("Backup", "warn", what, str(backup.data.get("error") or when))
+    if error := backup.data.get("error"):
+        return Line("Backup", "warn", what, note=str(error))
+    return Line("Backup", "warn", what, (when,))
 
 
 @dataclass(frozen=True)
@@ -303,6 +309,12 @@ def setup_steps(settings: Settings | None, n_modules: int) -> list[Step]:
     return [] if all(step.done for step in steps) else steps
 
 
+NO_MODULES = (
+    "Es sind keine Module angelegt, also gibt es nichts zu crawlen. Lege zuerst unter "
+    "„Module“ die Kurse an, die athena aus ILIAS herunterladen soll."
+)
+
+
 def current_settings(site: Site) -> Settings | None:
     try:
         return site.load_settings()
@@ -361,6 +373,7 @@ async def dashboard(site: Site, request: Request) -> Response:
         failed, n_failed = await documents_with_errors(session)
         n_files = await session.scalar(select(func.count(File.id))) or 0
         n_modules = await session.scalar(select(func.count(Module.key))) or 0
+    settings = current_settings(site)
     worker = beats.get("worker")
     interval = worker_interval(worker, site.crawl_interval_minutes)
     job = job_view(latest, now, site.tz) if latest and shown_job(latest, now) else None
@@ -370,8 +383,12 @@ async def dashboard(site: Site, request: Request) -> Response:
         {
             "active": "dashboard",
             "alerts": alerts(now, site.tz, beats, last, success_at, interval),
-            "setup": setup_steps(current_settings(site), n_modules),
+            "setup": setup_steps(settings, n_modules),
             "crawl": crawl_view(event, now, site.tz),
+            # without modules a crawl has nothing to do: the button is disabled (and the
+            # POST refused); without a login it still indexes files already there
+            "n_modules": n_modules,
+            "no_login": settings is not None and not settings.ilias_configured,
             "job": job,
             "poll_seconds": POLL_SECONDS,
             "head_refresh": POLL_SECONDS * 2 if job and job.poll else None,
@@ -393,6 +410,10 @@ async def dashboard(site: Site, request: Request) -> Response:
 async def crawl_now(site: Site, request: Request) -> Response:
     await site.form(request)
     async with site.sessions() as session:
+        if not await session.scalar(select(func.count(Module.key))):
+            return site.render(
+                request, "error.html", {"status": 400, "detail": NO_MODULES}, status_code=400
+            )
         try:
             await jobs.request_job(session, JobKind.CRAWL)
         except jobs.JobError:

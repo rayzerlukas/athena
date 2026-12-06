@@ -1,58 +1,32 @@
 # athena
 
-Study tracker for KIT and, above all, **a source for Claude**: athena downloads course
-material from ILIAS, makes it searchable page by page and exposes it to Claude as a
-custom connector (MCP), so you can ask questions about your lectures and exercise sheets
-in any Claude app, on your own subscription. Claude is the interface: it also tells you
-which exercise sheets are open.
+athena is a study tracker for KIT that gives Claude read-only access to your course
+material.
 
-- **Crawler:** ILIAS courses (KIT login with TOTP), exercise sheets, their deadlines and
-  your own submissions.
-- **Search:** full text of every page (German and English), for Claude to read.
-- **Connector:** a read-only MCP server for Claude, protected by a bearer token.
-- **Admin web app** (German, works on a phone): what is due, whether athena is working,
-  and setup without SSH: ILIAS login with "Login testen", modules, sheet marks, connector
-  token, settings.
+- **Crawler:** downloads your ILIAS courses (KIT login with TOTP), exercise sheets, their
+  deadlines and your own submissions.
+- **Search:** extracts the text of every page and the outline of every PDF, searchable in
+  German and English.
+- **Connector:** a read-only MCP server, protected by a bearer token. Claude searches and
+  reads your material and lists open exercise sheets, in any Claude app.
+- **Web app:** shows what is due and whether athena is working, and manages the ILIAS
+  login, modules, sheet marks, the connector token and settings.
 
-athena runs as Docker containers, locally or on an Umbrel home server; images are built
-by GitHub Actions and published to GHCR (`ghcr.io/rayzerlukas/athena`). It is one of the
-self-hosted apps collectively called "olymp", each in its own repository. Material for
-apollo and hephaistos waits in [`_migrate/`](_migrate/README.md) until it has moved.
+## Install
 
-📖 **Documentation:** [docs/](docs/README.md).
+athena runs as an [Umbrel](https://umbrel.com) app from the community app store
+[rayzerlukas/olymp](https://github.com/rayzerlukas/olymp):
 
-## Quick start
+1. In umbrelOS, open **App Store → ⋯ → Community App Stores** and add
+   `https://github.com/rayzerlukas/olymp`.
+2. Open the store and install **athena**.
+3. Continue with [docs/setup.md](docs/setup.md).
 
-```bash
-cp .env.example .env    # ILIAS credentials, ATHENA_MCP_TOKEN (else /mcp refuses all)
-mkdir -p data
-docker compose up -d --build
-docker compose exec athena-worker athena modules add os 123456 --name Betriebssysteme
-```
+## Documentation
 
-`athena-web` then serves the web app at <http://127.0.0.1:8080> and the connector at
-`http://127.0.0.1:8080/mcp`. Continue with the first-start checklist in
-[operations.md](docs/athena/operations.md#first-start-checklist); on a server, follow
-[deployment.md](docs/athena/deployment.md).
-
-## Development
-
-Requires [uv](https://docs.astral.sh/uv/); database tests need Postgres
-(`docker compose -f docker-compose.dev.yml up -d`).
-
-```bash
-uv sync                       # install athena + dev tools into .venv
-uv run pre-commit install     # once per clone: enables the git hooks
-uv run pytest
-uv run ruff check . && uv run ruff format --check .
-uv run pyright
-```
-
-Setup, git workflow and releases: [development.md](docs/development.md); checks:
-[quality.md](docs/quality.md); code layout:
-[architecture.md](docs/architecture.md#code-layout).
-
-## Rules
-
-- No secrets in git: use `.env` (ignored) and GitHub secrets.
-- No data in git: PDFs, databases and crawler output live on the server.
+| Document | Contents |
+|---|---|
+| [setup.md](docs/setup.md) | First start, connecting Claude, updates, backups, troubleshooting |
+| [reference.md](docs/reference.md) | Settings, connector tools, CLI, HTTP endpoints |
+| [how-it-works.md](docs/how-it-works.md) | Processes, crawler, extraction and search, deadlines, jobs |
+| [development.md](docs/development.md) | Local setup, tests, checks, releases |

@@ -1,5 +1,6 @@
 #!/bin/sh
-# Database backups for athena (Compose service athena-backup, image postgres:17-alpine).
+# Database backups for athena (backup service: athena-backup locally, backup on Umbrel;
+# image postgres:17-alpine).
 #
 #   backup.sh loop     back up now, then every BACKUP_INTERVAL_HOURS (default 24)
 #   backup.sh once [label]  one backup + rotation; a label (e.g. pre-0.2.0) gives its own file
@@ -10,7 +11,7 @@
 # Sunday backups of the last 35 days. Each run records its outcome as the heartbeat
 # `backup` in the database, which the status page reads.
 # Connection: the usual libpq variables (PGHOST, PGUSER, PGPASSWORD, PGDATABASE).
-# Restore: see docs/athena/operations.md#backups-and-restore.
+# Restore: see docs/setup.md#backups-and-restore.
 set -u
 
 BACKUP_DIR="${BACKUP_DIR:-/backups}"

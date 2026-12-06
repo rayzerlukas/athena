@@ -74,7 +74,7 @@ class TimestampMixin:
 
 
 class Module(TimestampMixin, Base):
-    """A course, managed with `athena modules add/remove` (see docs/athena/operations.md)."""
+    """A course, managed with `athena modules add/remove` (see docs/reference.md#cli)."""
 
     __tablename__ = "modules"
 

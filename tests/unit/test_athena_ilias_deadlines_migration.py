@@ -1,4 +1,4 @@
-"""Data migration of #73: sheet deadlines that did not come from ILIAS are reset."""
+"""Data migration: sheet deadlines that did not come from ILIAS are reset."""
 
 import asyncio
 

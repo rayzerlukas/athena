@@ -144,7 +144,7 @@ async def test_modules_files_and_assignments(sessions, tmp_path, pdf, add_module
             ("os", "exercise_sheet", 3),  # no deadline in ILIAS: deadline unknown, last
         ]
         assert open_items[0]["file_ids"]
-        # Found in real use (#73): times in UTC ("Z") were passed on as UTC; now local
+        # times are local with their UTC offset, not UTC ("Z")
         assert open_items[0]["due_at"] == "2099-01-01T23:59:00+01:00"
         assert "due_source" not in open_items[0]
         assert open_items[1]["due_at"] is None  # the sheet text is not read
@@ -171,7 +171,7 @@ async def crawl_of(client, tool: str) -> dict:
 
 
 async def test_crawl_health_in_open_assignments_and_modules(sessions):
-    """#76: Claude must notice stale data; there are no notifications."""
+    """Claude must notice stale data; there are no notifications."""
     async with sessions() as session:
         await health.beat(session, "worker", {"started_at": "2026-01-01T00:00:00+00:00"})
     server = build_server(sessions, crawl_interval_minutes=60)

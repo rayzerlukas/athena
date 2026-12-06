@@ -1,4 +1,4 @@
-"""The worker loop with jobs of the web app (#87): crawl and test_login jobs, waking up
+"""The worker loop with jobs of the web app: crawl and test_login jobs, waking up
 early, stale jobs, live settings. ILIAS is a fake; crawls are faked."""
 
 import asyncio

@@ -1,5 +1,5 @@
 """Web app pages for the ILIAS login and the connector token, the setup checklist and
-the first start without a token (#89)."""
+the first start without a token."""
 
 import datetime as dt
 import re

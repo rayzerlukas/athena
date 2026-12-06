@@ -113,7 +113,7 @@ async def test_outline_is_stored_searchable_and_served(sessions, tmp_path, pdf):
 
 
 async def test_documents_without_bookmarks_have_no_outline(sessions, tmp_path, pdf):
-    """No outline is guessed from slide titles or Markdown/LaTeX headings (#75)."""
+    """No outline is guessed from slide titles or Markdown/LaTeX headings."""
     os_dir = tmp_path / "os"
     os_dir.mkdir(parents=True)
     (os_dir / "VL04.pdf").write_bytes(

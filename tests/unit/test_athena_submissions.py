@@ -99,7 +99,7 @@ async def test_search_leaves_out_own_submissions(session, tmp_path, pdf):
 
 
 async def test_manual_mark_holds_until_an_ilias_submission_wins(session, tmp_path, pdf):
-    """Precedence (#88): a manual mark holds; an ILIAS submission found by a crawl wins."""
+    """Precedence: a manual mark holds; an ILIAS submission found by a crawl wins."""
     await setup(session, tmp_path, pdf)
     by_number = await sheets(session)
     first, second = by_number[1].id, by_number[2].id

@@ -60,7 +60,7 @@ def test_broken_start_time_is_ignored():
     assert health.problem(NOW, beat, None, 180) is None
 
 
-# --- crawl_health (connector, #76) -------------------------------------------
+# --- crawl_health (connector) ------------------------------------------------
 
 
 def crawled(hours: float, status: str = "ok", error: str | None = None) -> health.CrawlRecord:
@@ -113,7 +113,7 @@ def test_crawl_health_disabled():
 
 
 def test_crawl_health_uses_the_workers_interval():
-    """The interval can change live (#87): the worker publishes it in its heartbeat; the
+    """The interval can change live: the worker publishes it in its heartbeat; the
     web process's own setting is only the fallback."""
     # web process started with 180 min; the worker now crawls every 60 min
     found = health.crawl_health(NOW, worker(0.5, crawl_interval_minutes=60), None, ago(2.5), 180)

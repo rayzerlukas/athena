@@ -32,6 +32,6 @@ def test_cli_commands():
 
 
 def test_migrations_downgrade_and_upgrade_again(migrated_db):
-    """Every migration can be rolled back (deploy.md: rollback) and applied again."""
+    """Every migration can be rolled back (rollback to an older release) and applied again."""
     command.downgrade(migrate.alembic_config(migrated_db), "base")
     migrate.upgrade(migrated_db)

@@ -184,7 +184,7 @@ async def test_deadlines_only_from_ilias(session, tmp_path, pdf, add_modules):
     await add_modules(session, {"os": "Betriebssysteme"})
     os_dir = tmp_path / "os"
     os_dir.mkdir(parents=True)
-    # the sheet text announces a deadline; athena no longer reads it (#73)
+    # the sheet text announces a deadline; athena must not read it
     (os_dir / "Blatt01.pdf").write_bytes(pdf(["Übungsblatt 1\nAbgabe bis 28.10.2026, 12:00 Uhr"]))
     (os_dir / "Blatt03.pdf").write_bytes(pdf(["Übungsblatt 3\nAbgabe bis 11.11.2026 10:00"]))
     await index_files(session, tmp_path)

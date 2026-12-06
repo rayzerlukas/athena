@@ -1,4 +1,4 @@
-"""End-to-end in a real browser: the web app clicked through with Chromium (#90).
+"""End-to-end in a real browser: the web app clicked through with Chromium.
 
 Playwright (Python) against the running compose stack of conftest.py, with the fake
 ILIAS: first start, connector token (generate, rotate), modules (add, delete with the

@@ -1,4 +1,4 @@
-"""End-to-end: the first start without SSH (#89).
+"""End-to-end: the first start without SSH.
 
 The stack starts without a connector token (empty `ATHENA_MCP_TOKEN` in the env file
 of the containers, none in `athena.env`); `conftest.first_start` probes `/mcp` and

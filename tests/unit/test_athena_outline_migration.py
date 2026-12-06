@@ -1,4 +1,4 @@
-"""Data migration of #75: guessed outlines are dropped, PDFs that had one are re-extracted."""
+"""Data migration: guessed outlines are dropped, PDFs that had one are re-extracted."""
 
 import asyncio
 

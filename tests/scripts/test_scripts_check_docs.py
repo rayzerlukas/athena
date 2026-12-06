@@ -80,20 +80,20 @@ def test_settings_missing_and_stale_names(tmp_path, monkeypatch):
     monkeypatch.setattr(settings_docs, "load_class", lambda _: FakeSettings)
     env = tmp_path / ".env.example"
     env.write_text("FAKE_PORT=2\n# FAKE_TOKEN=\nFAKE_LOG_LEVEL=INFO\nFAKE_OLD=1\n")
-    docs = tmp_path / "docs"
-    (docs / "fake").mkdir(parents=True)
-    (docs / "fake" / "configuration.md").write_text(
+    (tmp_path / "docs").mkdir()
+    doc = tmp_path / "docs" / "reference.md"
+    doc.write_text(
         "| `FAKE_PORT` | | |\n| `FAKE_LOG_JSON` | | |\n| `FAKE_LOG_LEVEL` | | |\n"
         "| `FAKE_ENV_FILE` | | |\n| `FAKE_GONE` | | |\n"
     )
     app = settings_docs.App("fake", "x:y", frozenset({"ENV_FILE"}))
-    assert settings_docs.check_app(app, env, docs) == [
+    assert settings_docs.check_app(app, env, doc) == [
         "FAKE_HEALTHCHECK_URL missing in .env.example",
         "FAKE_LOG_JSON missing in .env.example",
         "FAKE_OLD in .env.example is not a setting of fake",
-        "FAKE_HEALTHCHECK_URL not documented in docs/fake/configuration.md",
-        "FAKE_TOKEN not documented in docs/fake/configuration.md",
-        "FAKE_GONE in docs/fake/configuration.md is not a setting of fake",
+        "FAKE_HEALTHCHECK_URL not documented in docs/reference.md",
+        "FAKE_TOKEN not documented in docs/reference.md",
+        "FAKE_GONE in docs/reference.md is not a setting of fake",
     ]
 
 
@@ -103,8 +103,10 @@ def test_env_example_must_load(tmp_path, monkeypatch):
     env.write_text(
         "FAKE_PORT=abc\nFAKE_TOKEN=\nFAKE_LOG_LEVEL=\nFAKE_LOG_JSON=\nFAKE_HEALTHCHECK_URL=\n"
     )
-    (problem,) = settings_docs.check_app(settings_docs.App("fake", "x:y"), env, tmp_path)
+    app = settings_docs.App("fake", "x:y")
+    problem, missing = settings_docs.check_app(app, env, tmp_path / "docs.md")
     assert problem.startswith(".env.example does not load as x:y")
+    assert missing == "docs.md does not exist"
 
 
 def test_repository_settings_are_documented():
@@ -112,7 +114,7 @@ def test_repository_settings_are_documented():
         p
         for app in settings_docs.APPS
         for p in settings_docs.check_app(
-            app, settings_docs.ROOT / ".env.example", settings_docs.ROOT / "docs"
+            app, settings_docs.ROOT / ".env.example", settings_docs.REFERENCE
         )
     ]
     assert problems == []

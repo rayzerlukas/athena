@@ -44,7 +44,7 @@ def test_load_reads_extra_env_file(monkeypatch, tmp_path):
 
 
 def test_http_client_loggers_stay_quiet(caplog):
-    """Regression: httpx logged Telegram URLs incl. the bot token at INFO."""
+    """httpx and httpcore log at WARNING, so request URLs with secrets never reach the log."""
     import logging
 
     configure_logging("DEBUG", json=True)

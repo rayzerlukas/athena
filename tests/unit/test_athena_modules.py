@@ -1,4 +1,4 @@
-"""Modules managed in the database: `athena modules list|add|remove` (#72)."""
+"""Modules managed in the database: `athena modules list|add|remove`."""
 
 import asyncio
 

@@ -1,4 +1,4 @@
-"""One crawl cycle over the modules in the database (#72)."""
+"""One crawl cycle over the modules in the database."""
 
 import datetime as dt
 import json

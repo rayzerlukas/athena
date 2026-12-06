@@ -1,4 +1,4 @@
-"""The admin web app (`athena.webapp`, #88): every page and form, with Starlette's
+"""The admin web app (`athena.webapp`): every page and form, with Starlette's
 TestClient. Writes go through POST forms with CSRF protection (`athena.webapp.csrf`)."""
 
 import datetime as dt

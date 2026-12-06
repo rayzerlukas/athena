@@ -35,7 +35,7 @@
 
 <section aria-labelledby="h-test">
   <div class="section-head">
-    <h2 id="h-test">Login testen</h2>
+    <h2 id="h-test">Verbindung prüfen</h2>
     <form method="post" action="/ilias/test">
       <input type="hidden" name="{{ csrf_field }}" value="{{ csrf_token }}">
       <button type="submit"{% if not configured or (job and job.active) %} disabled{% endif %}>Login testen</button>

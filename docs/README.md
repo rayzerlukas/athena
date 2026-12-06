@@ -26,7 +26,6 @@
 |---|---|
 | [development.md](development.md) | Local setup, tests, migrations, git workflow, releases |
 | [quality.md](quality.md) | Checks: what is verified, where the checks live, when they run |
-| [github-setup.md](github-setup.md) | GitHub settings that can't live in the repository |
 
 Keep these documents in sync with the code: a change in behaviour, configuration or
 setup comes with a docs update in the same pull request.

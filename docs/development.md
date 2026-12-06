@@ -54,13 +54,8 @@ models and migrations disagree. Migrations run automatically when the worker sta
 
 ## Quality checks
 
-What is checked locally, on every pull request, nightly and after deployment, and where
-each check lives: [quality.md](quality.md).
-
-## GitHub settings
-
-Branch rules, required checks, package permissions and other settings that must be set in
-the GitHub UI: [github-setup.md](github-setup.md).
+What is checked locally, on every pull request and after deployment, and where each
+check lives: [quality.md](quality.md).
 
 ## Git workflow
 
@@ -86,9 +81,9 @@ After the image is pushed, the workflow's `store` job reads the image's index di
 opens a pull request in the public Umbrel app store
 [`rayzerlukas/olymp`](https://github.com/rayzerlukas/olymp) that sets `olymp-athena`'s
 `version` and image references (`ghcr.io/rayzerlukas/athena:X.Y.Z@sha256:…`), using
-`scripts/update_store.py`. It needs the secret `OLYMP_STORE_TOKEN`
-([github-setup.md](github-setup.md)); without it, the job prints the change to make by hand
-in the run summary.
+`scripts/update_store.py`. It needs the Actions secret `OLYMP_STORE_TOKEN`, a token with
+write access to `rayzerlukas/olymp` only; without it, the job prints the change to make by
+hand in the run summary.
 
 | Event | Image tags (`ghcr.io/rayzerlukas/athena`) |
 |---|---|
@@ -100,12 +95,4 @@ in the run summary.
 
 `cleanup-images.yml` runs weekly and deletes old `sha-*`-only image versions from GHCR
 (see [quality.md](quality.md#maintenance)). It can also be started by hand (dry run by
-default). Deletions need the package setting in
-[github-setup.md](github-setup.md#package-athena).
-
-## A new app
-
-Every app gets its own private repository ([decisions.md](decisions.md)). Start from a copy
-of this repository's scaffolding (CI, pre-commit, docs and settings checks, Dockerfile,
-Release workflow) and keep the minimum bar: tests, lint and types in CI and required on
-`main`, secret scan, backups, money integrations read-only.
+default). Deleting needs Admin access for this repository on the `athena` package.

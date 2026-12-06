@@ -21,8 +21,8 @@ Principles:
 - **Fast feedback first:** cheap checks run earlier (locally, then in CI).
 - **Deterministic:** checks never touch the internet services athena talks to (ILIAS,
   Claude); they use a fake ILIAS (`tests/unit/fake_ilias.py`) and fixtures.
-- **Required means required:** the CI checks are required status checks on `main`;
-  nothing merges red, including automated changes.
+- **Nothing merges red:** a pull request merges only with all CI checks green, including
+  automated changes.
 - **Every bug gets a check:** a bug found in real use gets a regression test in the layer
   that would have caught it earliest.
 

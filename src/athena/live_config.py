@@ -1,4 +1,4 @@
-"""Settings that change without a restart (#87).
+"""Settings that change without a restart.
 
 The web app writes them into the env file (`ATHENA_ENV_FILE`, see `athena.env_file`):
 

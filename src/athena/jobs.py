@@ -1,4 +1,4 @@
-"""Job queue in Postgres (`jobs` table): the web process asks, the worker does (#87).
+"""Job queue in Postgres (`jobs` table): the web process asks, the worker does.
 
 The web process only inserts jobs (`request_job`) and reads them (`latest_jobs`,
 `get_job`); it never contacts ILIAS. The worker (`athena.worker`) claims the oldest

@@ -33,8 +33,8 @@ downloaded.
 
 When the KIT login asks for a TOTP code but no secret is set, crawls and the login test
 fail with that message (`TotpMissing`) instead of prompting: every crawler always gets a
-TOTP authenticator, without a secret one that refuses. Before, PFERD fell back to a
-terminal prompt, which never returns in a container and hung the worker.
+TOTP authenticator, without a secret one that refuses, so the worker never waits for a
+terminal prompt.
 
 ## Exercise-sheet detection
 
@@ -85,12 +85,12 @@ day (23:59); "Heute", "Morgen" and "Gestern" are resolved in `ATHENA_TIMEZONE`, 
 container's timezone; ILIAS assignments whose title names no sheet number are reported
 in the log. A sheet without an ILIAS deadline has none: it is shown as "deadline unknown"
 and counts as open for a while after it appeared ([open sheets](connector.md#open-sheets)).
-athena does not read deadlines from the sheet text and has no sheet rhythm any more (both
-removed in #73; the upgrade resets deadlines that came from them).
+Deadlines are never read from the sheet text.
 
 The ILIAS page parser is tolerant on purpose (labels and dates in the visible text), but
-it is based on the documented ILIAS layout, not on recorded KIT pages. If deadlines are
-missing after a real crawl, the saved pages in `.pferd-pages/` show what ILIAS delivered.
+it is based on the documented ILIAS layout and not yet verified against recorded KIT
+pages. If deadlines are missing after a real crawl, the saved pages in `.pferd-pages/`
+show what ILIAS delivered.
 
 ## Own submissions
 

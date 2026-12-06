@@ -55,9 +55,6 @@ one port ([web-app.md](web-app.md), [connector.md](connector.md)).
 | `ATHENA_MCP_TOKEN` 🔒 | – | Bearer token Claude must send for `/mcp`; the scheme `Bearer` is case-insensitive. **At least 32 characters**; a shorter (or blank) one counts as no token. **Without it every `/mcp` request is refused** (401), whatever `ATHENA_WEB_HOST` is (a proxy such as Tailscale Funnel connects from localhost); `athena web` still starts and logs a warning, so the web app can generate one (page "Connector", [web-app.md](web-app.md#connector)). Or generate it with `python -c "import secrets; print(secrets.token_urlsafe(32))"` |
 | `ATHENA_MCP_MAX_PAGES` | `20` | Maximum pages per `read_document` call |
 
-Renamed in 0.2.0 (old names are ignored): `ATHENA_WEB_HOST` and `ATHENA_WEB_PORT` replace
-ATHENA_MCP_HOST/ATHENA_MCP_PORT and ATHENA_STATUS_HOST/ATHENA_STATUS_PORT.
-
 ## Live settings
 
 These settings are read again while athena runs (`src/athena/live_config.py`), so a change
@@ -72,12 +69,10 @@ in the env file applies without a restart:
 The web app writes them (page "Einstellungen" for the crawl interval, 0 to a week, and
 videos, [web-app.md](web-app.md#settings); page "ILIAS-Login" for the KIT login,
 [web-app.md](web-app.md#ilias-login); page "Connector" for the token,
-[web-app.md](web-app.md#connector)) into the
-file named by `ATHENA_ENV_FILE`, never into
-the database, so secrets stay out of the daily database dumps
-([decisions.md](../decisions.md)). It writes only through `live_config.save`, which
-accepts the live settings above and nothing else (`env_file.update` needs an explicit
-list of allowed keys). How it writes:
+[web-app.md](web-app.md#connector)) into the file named by `ATHENA_ENV_FILE`, never into
+the database, so secrets stay out of the daily database dumps. It writes only through
+`live_config.save`, which accepts the live settings above and nothing else
+(`env_file.update` needs an explicit list of allowed keys). How it writes:
 
 - atomically (a temporary file in the same directory, then a rename), so a reader never
   sees half a file. **The config directory itself** (e.g. `data/config`), not only the
@@ -99,12 +94,12 @@ list of allowed keys). How it writes:
   database is down, the change still applies and only its log entry is missing (logged
   as an error).
 
-**Precedence still holds:** a real environment variable wins over the files. A key set in
-Compose's `environment:` (or `env_file:`) can't be changed by the web app; it refuses
-such a change instead of writing a value that would have no effect, and shows such keys
-read-only (secrets only as "gesetzt"). Keep the live
-settings out of the Compose environment if they should be changed in the web app.
-Everything else (database, data directory, ports, …) still needs a restart.
+**Precedence:** a real environment variable wins over the files. A key set in Compose's
+`environment:` (or `env_file:`) can't be changed by the web app; it refuses such a change
+instead of writing a value that would have no effect, and shows such keys read-only
+(secrets only as "gesetzt"). Keep the live settings out of the Compose environment if they
+should be changed in the web app. Everything else (database, data directory, ports, …)
+still needs a restart.
 
 ## Docker Compose
 
@@ -115,7 +110,7 @@ Read by Compose (from `.env` next to the compose files), not by athena itself.
 | `COMPOSE_FILE` | `docker-compose.yml` | On the server: `docker-compose.yml:docker-compose.prod.yml` ([deployment.md](deployment.md)) |
 | `ATHENA_VERSION` | – | Server: released image version (`X.Y.Z`); set by `scripts/deploy.sh` |
 | `ATHENA_IMAGE` | `athena:local` | Local stack and E2E tests: image to run instead of building |
-| `ATHENA_WEB_PUBLISH_PORT` | `8080` | Host port of `athena-web` (web app and connector), bound to `127.0.0.1`; change it when another app on the machine uses 8080. Replaces ATHENA_MCP_PUBLISH_PORT and ATHENA_STATUS_PUBLISH_PORT (0.2.0) |
+| `ATHENA_WEB_PUBLISH_PORT` | `8080` | Host port of `athena-web` (web app and connector), bound to `127.0.0.1`; change it when another app on the machine uses 8080 |
 
 ## Tests only
 

@@ -29,12 +29,8 @@ are used instead: [deployment.md](deployment.md).
 
 The development database (`docker-compose.dev.yml`, project `athena-dev`) and this stack
 use separate volumes. This stack's Compose project is named after the checkout directory
-(`athena` for a fresh clone), and so is its volume (`athena_postgres-data`). A checkout
-made before the repository was renamed is still called `olymp` and keeps using
-`olymp_postgres-data`; to move it to a directory named `athena` without losing the
-database, set `COMPOSE_PROJECT_NAME=olymp` in `.env`. The development database used the
-project `olymp-dev` before the rename and starts empty under `athena-dev`
-(`docker volume ls` shows all of them).
+(`athena` for a fresh clone), and so is its volume (`athena_postgres-data`; `docker
+volume ls` lists them).
 
 ## Option B: directly with uv (development)
 
@@ -49,6 +45,9 @@ uv run python -m athena web                      # in a second terminal: web app
 
 ## First start checklist
 
+With `ATHENA_ENV_FILE` set, the web app's dashboard leads through ILIAS login, modules and
+connector instead ([first start](web-app.md#first-start)). By hand:
+
 1. Add your modules with the `ref_id` of every ILIAS course ([below](#modules)).
 2. Set `ATHENA_ILIAS_USERNAME`, `ATHENA_ILIAS_PASSWORD`, `ATHENA_ILIAS_TOTP_SECRET`.
 3. Test one course: `uv run python -m athena crawl --module <key>`.
@@ -61,9 +60,10 @@ uv run python -m athena web                      # in a second terminal: web app
 
 ## Modules
 
-athena knows **modules only**, no semesters ([decisions.md](../decisions.md#modules-only-managed-in-the-database)).
-A module is a key (`os`), a name and one or more ILIAS course refs (the `ref_id` in the
-course URL, `…ref_id=123456…`). They live in the database and are managed in the web app
+athena organises everything by **module**
+([decisions.md](../decisions.md#modules-only-managed-in-the-database)). A module is a key
+(`os`), a name and one or more ILIAS course refs (the `ref_id` in the course URL,
+`…ref_id=123456…`). They live in the database and are managed in the web app
 ([web-app.md](web-app.md#modules), page "Module") or with the CLI, with the same rules:
 
 ```bash
@@ -191,7 +191,7 @@ backup on the same disk doesn't survive a broken disk.
 ```bash
 docker compose stop athena-worker athena-web
 docker compose exec athena-backup sh -c \
-  'pg_restore --clean --if-exists --no-owner --dbname=athena /backups/athena-2026-11-10.dump'
+  'pg_restore --clean --if-exists --no-owner --dbname=athena /backups/athena-YYYY-MM-DD.dump'
 docker compose start athena-worker athena-web
 ```
 
@@ -217,9 +217,9 @@ PFERD prints its own progress and a summary of added/changed files.
 | `ILIAS Shibboleth entitlements changed` | Log in once in the browser and accept the consent screen |
 | `athena-worker` is `unhealthy` | No heartbeat for 5 minutes: `docker compose logs athena-worker`; a hanging worker is restarted with `docker compose restart athena-worker` |
 | `ILIAS credentials not set, skipping download` | Credentials missing; the worker still indexes local files |
-| `directory does not belong to a module` | A folder in the data dir has no module with that key (`athena modules list`); delete it, or add the module. After the upgrade to modules without semesters (#72) the old `<data_dir>/<semester>/` folders show up here: delete them, the next crawl downloads into `<data_dir>/<module>/` |
-| `saved pages of an unknown crawler, ignored` | `.pferd-pages/<crawler>/` holds pages of a crawler that belongs to no module (a removed module, or crawler names from before #72 such as `ws25-os`): delete that folder. After the upgrade to #72, delete the whole `<data_dir>/.pferd-pages/`; the next crawl saves the pages again |
-| `no text found (scanned document?)` | PDF contains images only; not searchable until OCR exists |
+| `directory does not belong to a module` | A folder in the data dir has no module with that key (`athena modules list`); delete it, or add the module |
+| `saved pages of an unknown crawler, ignored` | `.pferd-pages/<crawler>/` holds pages of a crawler that belongs to no module (e.g. a removed module): delete that folder |
+| `no text found (scanned document?)` | PDF contains images only; athena does no OCR, so it is not searchable |
 | Connector returns 401 | Missing/wrong `Authorization: Bearer` header in the client |
 | `no connector token (ATHENA_MCP_TOKEN) is set` or `… is shorter than 32 characters` at the start of `athena web`, connector always 401 | generate a token in the web app (page "Connector") or set `ATHENA_MCP_TOKEN` to at least 32 characters; until then `/mcp` refuses every request |
 | Permission denied writing `/data/files` | Host directory not writable by uid 1000: `sudo chown 1000:1000 data` |

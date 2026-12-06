@@ -1,4 +1,4 @@
-"""The admin web app at `/` (#42, #88, #89), served by `athena web` next to the connector.
+"""The admin web app at `/`, served by `athena web` next to the connector.
 
 Server-rendered (Starlette + Jinja2 templates in `templates/`, plain CSS and one small
 script in `static/`, no build step). German texts.

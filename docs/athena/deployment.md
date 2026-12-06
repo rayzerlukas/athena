@@ -3,11 +3,13 @@
 athena runs on the home server (Umbrel, or any Linux machine with Docker) from **released
 images** (`ghcr.io/rayzerlukas/athena:X.Y.Z`), never from a local build. The same
 `docker-compose.yml` as locally is used, plus `docker-compose.prod.yml`, which swaps the
-local build for the release image. Packaging as an Umbrel app is prepared in the public app store
-[`rayzerlukas/olymp`](https://github.com/rayzerlukas/olymp) (`olymp-athena`, #47) and still
-needs testing on the device; until then athena runs next to umbrelOS via SSH and Docker
-Compose. The image also contains the backup script (`/opt/athena/backup/backup.sh`), which
-the Umbrel app runs in its backup service.
+local build for the release image. This page describes that setup: athena runs next to
+umbrelOS (or on any Docker host), managed over SSH with Docker Compose.
+
+athena is also packaged as an Umbrel community app (`olymp-athena` in the public app
+store [`rayzerlukas/olymp`](https://github.com/rayzerlukas/olymp)); that packaging is not
+yet verified on a device. The image contains the backup script
+(`/opt/athena/backup/backup.sh`), which the Umbrel app runs in its backup service.
 
 ```
 server: ~/athena  (git checkout of the release tag vX.Y.Z)
@@ -48,7 +50,7 @@ In `.env`:
 Then deploy the release:
 
 ```bash
-scripts/deploy.sh 0.1.0
+scripts/deploy.sh X.Y.Z      # the release to run, without the leading v
 ```
 
 Add your modules, one per course, with the `ref_id` from the ILIAS course URL
@@ -60,10 +62,9 @@ docker compose exec athena-worker athena modules add ti 234567 234568 --name "Te
 docker compose exec athena-worker athena modules list
 ```
 
-The next crawl (at the latest after `ATHENA_CRAWL_INTERVAL_MINUTES`, or right away with
-"Jetzt crawlen" in the web app) downloads them. Modules can also be added in the web app
-(page "Module"). See
-[operations.md](operations.md#modules) for removing modules at the end of a semester.
+Modules can also be added in the web app (page "Module"). The next crawl (at the latest
+after `ATHENA_CRAWL_INTERVAL_MINUTES`, or right away with "Jetzt crawlen" in the web app)
+downloads them. More on modules: [operations.md](operations.md#modules).
 
 ## First start checklist
 
@@ -78,8 +79,9 @@ The next crawl (at the latest after `ATHENA_CRAWL_INTERVAL_MINUTES`, or right aw
 4. Connector: check `curl -i https://<machine>.<tailnet>.ts.net/mcp` (from anywhere:
    `401`) and `curl -i https://<machine>.<tailnet>.ts.net/` (`404`, the web app is not
    public), then add it in Claude ([connector.md](connector.md#adding-it-to-claude)).
-5. Ask Claude "Was ist offen?" and compare with ILIAS for every module (deadlines from ILIAS were only tested
-   against hand-made pages so far, #46).
+5. Ask Claude "Was ist offen?" and compare with ILIAS for every module: the deadline
+   parser is not yet verified against real KIT ILIAS pages
+   ([sheet deadlines](ilias-crawler.md#sheet-deadlines)).
 
 ## Tailscale
 
@@ -116,29 +118,31 @@ Compose publishes the port on `127.0.0.1` only; Postgres is not published at all
 app on the server already uses 8080, set `ATHENA_WEB_PUBLISH_PORT` in `.env`
 ([configuration.md](configuration.md#docker-compose)) and use that port in both commands.
 
-As an Umbrel app (`olymp-athena`, #47), the Umbrel's `app_proxy` sits in front of
+As an Umbrel app (`olymp-athena`), the Umbrel's `app_proxy` sits in front of
 `athena-web`: `/` is behind the Umbrel login and only `/mcp*` is whitelisted
 (`PROXY_AUTH_WHITELIST`), protected by the bearer token.
 
 ## Update
 
 ```bash
-cd ~/athena && scripts/deploy.sh 0.2.0
+cd ~/athena && scripts/deploy.sh X.Y.Z
 ```
 
 The script
 
-1. backs up the database to `backups/athena-YYYY-MM-DD-pre-0.2.0.dump` (if the stack runs),
-2. checks out the tag `v0.2.0` (compose files, backup script),
-3. sets `ATHENA_VERSION=0.2.0` in `.env`, pulls the images and restarts what changed.
+1. backs up the database to `backups/athena-YYYY-MM-DD-pre-X.Y.Z.dump` (if the stack runs),
+2. checks out the tag `vX.Y.Z` (compose files, backup script),
+3. sets `ATHENA_VERSION=X.Y.Z` in `.env`, pulls the images and restarts what changed.
 
 The worker applies database migrations when it starts. Read the release notes
 (GitHub → Releases) before updating.
 
 ## Rollback
 
+Deploy the previous version the same way:
+
 ```bash
-scripts/deploy.sh 0.1.0
+scripts/deploy.sh <previous X.Y.Z>
 ```
 
 If the newer version changed the database schema (a migration in its release notes),
@@ -148,7 +152,7 @@ the older version may not work with it. Then restore the backup taken before the
 ```bash
 docker compose stop athena-worker athena-web
 docker compose exec athena-backup sh -c \
-  'pg_restore --clean --if-exists --no-owner --dbname=athena /backups/athena-2026-11-11-pre-0.2.0.dump'
+  'pg_restore --clean --if-exists --no-owner --dbname=athena /backups/athena-YYYY-MM-DD-pre-X.Y.Z.dump'
 docker compose up -d
 ```
 
@@ -160,8 +164,7 @@ docker compose up -d
 - Change settings: edit `.env`, then `docker compose up -d` (recreates changed services).
   With `ATHENA_ENV_FILE`, the [live settings](configuration.md#live-settings) in that
   file apply without a restart.
-- New semester: remove the old modules and add the new ones
-  ([operations.md](operations.md#modules)); no restart needed.
+- Change modules: [operations.md](operations.md#modules); no restart needed.
 
 ## Tests
 

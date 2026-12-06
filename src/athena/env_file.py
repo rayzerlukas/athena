@@ -1,4 +1,4 @@
-"""Read and write the env file named by `ATHENA_ENV_FILE` (live configuration, #87).
+"""Read and write the env file named by `ATHENA_ENV_FILE` (live configuration).
 
 The web app stores secrets and a few settings in this file, never in the database
 (docs/decisions.md). The format is the one python-dotenv reads (pydantic-settings uses

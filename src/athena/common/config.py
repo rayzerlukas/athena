@@ -1,4 +1,4 @@
-"""Base settings for athena's `Settings` (formerly shared by all olymp apps).
+"""Base settings for athena's `Settings`.
 
 Values come from environment variables, a local `.env` file and, on the
 server, an optional env file named by `<PREFIX>ENV_FILE` (e.g.

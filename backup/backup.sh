@@ -10,7 +10,7 @@
 # Sunday backups of the last 35 days. Each run records its outcome as the heartbeat
 # `backup` in the database, which the status page reads.
 # Connection: the usual libpq variables (PGHOST, PGUSER, PGPASSWORD, PGDATABASE).
-# Restore: see docs/athena/operations.md#backups-and-restore.
+# Restore: see docs/setup.md#backups-and-restore.
 set -u
 
 BACKUP_DIR="${BACKUP_DIR:-/backups}"

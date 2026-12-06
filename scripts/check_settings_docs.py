@@ -1,9 +1,9 @@
 """Check that every app setting is documented and listed in `.env.example`.
 
-For each app:
+For each app (the settings reference is `docs/reference.md`):
 - `.env.example` must load with the app's settings class,
 - every setting (`<PREFIX><FIELD>`) must appear in `.env.example` (also as a commented
-  line like `# ATHENA_X=`) and, if the app has `docs/<app>/configuration.md`, in that table,
+  line like `# ATHENA_X=`) and in the settings reference,
 - every `<PREFIX>…` variable named in `.env.example` or the docs must be a setting
   (or one of the known extra variables), so removed settings don't linger.
 
@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+REFERENCE = ROOT / "docs" / "reference.md"
 
 
 @dataclass(frozen=True)
@@ -32,16 +33,9 @@ APPS = [
     App(
         "athena",
         "athena.config:Settings",
-        # ENV_FILE: read by BaseAppSettings.load; the rest: Docker Compose only
-        frozenset(
-            {
-                "ENV_FILE",
-                "TEST_DATABASE_URL",
-                "IMAGE",
-                "VERSION",
-                "WEB_PUBLISH_PORT",
-            }
-        ),
+        # ENV_FILE: read by BaseAppSettings.load; TEST_DATABASE_URL: tests;
+        # IMAGE, WEB_PUBLISH_PORT: docker-compose.yml only
+        frozenset({"ENV_FILE", "TEST_DATABASE_URL", "IMAGE", "WEB_PUBLISH_PORT"}),
     ),
 ]
 
@@ -66,7 +60,7 @@ def doc_names(text: str, prefix: str) -> set[str]:
     return set(re.findall(rf"`({re.escape(prefix)}[A-Z0-9_]+)`", text))
 
 
-def check_app(app: App, env_example: Path, docs_dir: Path) -> list[str]:
+def check_app(app: App, env_example: Path, doc: Path) -> list[str]:
     settings_cls = load_class(app.settings)
     prefix = settings_cls.model_config.get("env_prefix", "")
     settings = env_names(settings_cls)
@@ -84,19 +78,19 @@ def check_app(app: App, env_example: Path, docs_dir: Path) -> list[str]:
     for name in sorted(in_example - allowed):
         problems.append(f"{name} in {env_example.name} is not a setting of {app.name}")
 
-    doc = docs_dir / app.name / "configuration.md"
-    if doc.is_file():
-        in_doc = doc_names(doc.read_text(), prefix)
-        rel = doc.relative_to(docs_dir.parent)
-        for name in sorted(settings - in_doc):
-            problems.append(f"{name} not documented in {rel}")
-        for name in sorted(in_doc - allowed):
-            problems.append(f"{name} in {rel} is not a setting of {app.name}")
+    rel = doc.relative_to(env_example.parent)
+    if not doc.is_file():
+        return [*problems, f"{rel} does not exist"]
+    in_doc = doc_names(doc.read_text(), prefix)
+    for name in sorted(settings - in_doc):
+        problems.append(f"{name} not documented in {rel}")
+    for name in sorted(in_doc - allowed):
+        problems.append(f"{name} in {rel} is not a setting of {app.name}")
     return problems
 
 
 def main() -> int:
-    problems = [p for app in APPS for p in check_app(app, ROOT / ".env.example", ROOT / "docs")]
+    problems = [p for app in APPS for p in check_app(app, ROOT / ".env.example", REFERENCE)]
     for p in problems:
         print(p)
     if not problems:

@@ -1,11 +1,9 @@
-# Run athena locally as containers (same images as on the server):
-#   cp .env.example .env    # fill in ILIAS credentials and ATHENA_MCP_TOKEN (/mcp needs it)
+# Local stack for development and the E2E tests (tests/e2e). athena itself runs as the
+# Umbrel app from rayzerlukas/olymp.
+#   cp .env.example .env && mkdir -p data
 #   docker compose up -d --build
-# Services: postgres, athena-worker (crawl + index + extract), athena-web (web app at /,
-# connector at /mcp, on 127.0.0.1:8080), athena-backup (database backups into ./backups).
-# Data lives in ./data (downloads), the postgres-data volume and ./backups.
-# Add modules: docker compose exec athena-worker athena modules add <key> <ilias_ref>
-# See docs/athena/operations.md.
+# Services: postgres, athena-worker, athena-web (web app at /, connector at /mcp, on
+# 127.0.0.1:8080), athena-backup (database backups into ./backups). See docs/development.md.
 
 x-athena: &athena
   build:
@@ -59,7 +57,7 @@ services:
       ATHENA_WEB_HOST: 0.0.0.0  # inside the container; /mcp needs ATHENA_MCP_TOKEN
       ATHENA_WEB_PORT: "8080"
     ports:
-      # local only; never expose / publicly: see docs/athena/deployment.md#tailscale
+      # local only: the web app at / has no authentication and must never be public
       - "127.0.0.1:${ATHENA_WEB_PUBLISH_PORT:-8080}:8080"
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health')"]
@@ -71,7 +69,7 @@ services:
       athena-worker:
         condition: service_started
 
-  athena-backup:  # nightly pg_dump into ./backups, see docs/athena/operations.md#backups-and-restore
+  athena-backup:  # pg_dump into ./backups at start and every 24 hours (docs/setup.md)
     image: postgres:17-alpine  # same major version as the database, so pg_dump matches
     command: ["sh", "/backup/backup.sh", "loop"]
     environment:

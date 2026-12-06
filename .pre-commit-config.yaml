@@ -47,9 +47,9 @@ repos:
         language: system
         types: [python]
         pass_filenames: false
-      - id: check-settings-docs        # every setting in .env.example and configuration.md
+      - id: check-settings-docs        # every setting in .env.example and docs/reference.md
         name: check settings docs
         entry: uv run python scripts/check_settings_docs.py
         language: system
-        files: (^\.env\.example$|configuration\.md$|config\.py$)
+        files: (^\.env\.example$|^docs/reference\.md$|config\.py$)
         pass_filenames: false

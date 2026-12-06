@@ -11,7 +11,7 @@ One port, so the Umbrel's `app_proxy` (one upstream per app) can serve everythin
 The token check sits in front of every path starting with `/mcp` (exactly the paths
 such a whitelist opens) and nowhere else; no route of the web app is under `/mcp`. The
 web app has no authentication of its own, so it must never be reachable from the
-internet (docs/athena/deployment.md); its forms are protected against CSRF.
+internet (docs/setup.md); its forms are protected against CSRF.
 
 The process starts without a token (first start: the web app generates one). Until
 one of at least `live_config.MIN_TOKEN_LENGTH` characters is set, `/mcp*` answers every

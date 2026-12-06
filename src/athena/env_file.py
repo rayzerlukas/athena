@@ -1,8 +1,8 @@
 """Read and write the env file named by `ATHENA_ENV_FILE` (live configuration).
 
 The web app stores secrets and a few settings in this file, never in the database
-(docs/decisions.md). The format is the one python-dotenv reads (pydantic-settings uses
-it), so `Settings.load()` sees exactly what `read()` returns.
+(docs/reference.md#live-settings). The format is the one python-dotenv reads
+(pydantic-settings uses it), so `Settings.load()` sees exactly what `read()` returns.
 
 - `read()` returns the values in the file; a missing file is empty.
 - `update({key: value})` sets keys (`None` removes them) and keeps every other line,

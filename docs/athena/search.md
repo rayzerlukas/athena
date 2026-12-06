@@ -39,24 +39,14 @@ connector's `outline` tool returns the whole outline, so Claude can go to the ri
 before reading pages. Without bookmarks, `chapter` is empty and `outline` returns no entries
 with a `note` saying why (no bookmarks, not a PDF, or no extracted text).
 
-Older versions guessed outlines from slide titles and headings. The migration that removed
-them (#75) deletes all outline entries and marks the PDFs that had one for re-extraction;
-the next crawl rebuilds their outline from bookmarks. A PDF that is missing on disk then
-shows an extraction error.
-
 ## Past exams
 
-athena has no index of past exams: finding tasks in exam text would need parsing rules
-(#74). Claude finds past exams with `list_files` (folders and names like `Klausur`,
-`Altklausur`) or `search_documents`, reads them with `read_document` and relates them to
-the lecture with `outline` and search.
+Past exams are ordinary documents. Claude finds them with `list_files` (folders and names
+like `Klausur`, `Altklausur`) or `search_documents`, reads them with `read_document` and
+relates them to the lecture with `outline` and search; the connector's instructions tell
+it to.
 
 ## Search
-
-Own submissions (files in ILIAS submission folders, see
-[ilias-crawler.md](ilias-crawler.md#own-submissions)) are left out unless
-`include_submissions` is set.
-
 
 Postgres full-text search on a generated `tsvector` column with a GIN index. The vector
 combines **German and English** stemming because the material mixes both languages:
@@ -74,7 +64,9 @@ Query syntax (Postgres `websearch_to_tsquery`):
 | `scheduling -linux` | without "linux" |
 
 Results are individual pages with a snippet where matches are wrapped in `**`.
-Filter: module (key or part of the name).
+Filter: module (key or part of the name). Own submissions (files in ILIAS submission
+folders, see [ilias-crawler.md](ilias-crawler.md#own-submissions)) are left out unless
+`include_submissions` is set.
 
 ### Ranking
 

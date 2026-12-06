@@ -36,11 +36,11 @@ End-to-end tests build the images and start the whole stack with Docker Compose
 uv run pytest tests/e2e
 ```
 
-Run them for every change that affects how the apps start, talk to each other or are
-configured. Details: [quality.md](quality.md).
+Run them for every change that affects how athena starts, how the worker and the web
+process interact, or how they are configured. Details: [quality.md](quality.md).
 Test file names must be unique across the repo (`test_athena_*.py`, `test_scripts_*.py`).
 
-### Database migrations (athena)
+### Database migrations
 
 Models live in `src/athena/db/models.py`. After changing them, from the repository root:
 
@@ -85,12 +85,12 @@ Release: **Actions → Release → Run workflow**, choose `patch` / `minor` / `m
 After the image is pushed, the workflow's `store` job reads the image's index digest and
 opens a pull request in the public Umbrel app store
 [`rayzerlukas/olymp`](https://github.com/rayzerlukas/olymp) that sets `olymp-athena`'s
-`version` and image references (`ghcr.io/<owner>/athena:X.Y.Z@sha256:…`), using
+`version` and image references (`ghcr.io/rayzerlukas/athena:X.Y.Z@sha256:…`), using
 `scripts/update_store.py`. It needs the secret `OLYMP_STORE_TOKEN`
 ([github-setup.md](github-setup.md)); without it, the job prints the change to make by hand
 in the run summary.
 
-| Event | Image tags (`ghcr.io/<owner>/athena`) |
+| Event | Image tags (`ghcr.io/rayzerlukas/athena`) |
 |---|---|
 | Pull request | built, not pushed |
 | Merge to `main` | `main`, `sha-<commit>` |
@@ -100,8 +100,8 @@ in the run summary.
 
 `cleanup-images.yml` runs weekly and deletes old `sha-*`-only image versions from GHCR
 (see [quality.md](quality.md#maintenance)). It can also be started by hand (dry run by
-default). For deletions to work, the package `athena` must grant
-this repository **Admin** access: *Package settings → Manage Actions access*.
+default). Deletions need the package setting in
+[github-setup.md](github-setup.md#package-athena).
 
 ## A new app
 

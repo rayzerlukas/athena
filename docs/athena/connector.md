@@ -13,8 +13,8 @@ All tools are read-only (`readOnlyHint`).
 | `search_documents` | `query`, `module?`, `limit?` (1-50, default 10), `include_submissions?` (own uploads, default no) | Ranked page hits: `file_id`, `path`, `page`, `page_count`, `module`, `snippet`, `other_pages` (further matching pages of the same file), `chapter` (outline entry of the page; empty without PDF bookmarks); see [ranking](search.md#ranking) |
 | `read_document` | `file_id`, `first_page?` (default 1), `last_page?` | Page texts, at most `ATHENA_MCP_MAX_PAGES` per call, plus a `note` telling Claude how to continue, or why there is no text (not extracted yet, extraction failed, or a file type athena does not extract, such as images, archives or slides in `.pptx`) |
 | `outline` | `file_id` | Chapters with page ranges, from the PDF's bookmarks (see [outline](search.md#outline)); without entries a `note` says why: no bookmarks, not a PDF (outlines exist only for PDFs with bookmarks), or no text (as for `read_document`) |
-| `list_modules` | – | `modules`: modules with their ILIAS course refs, number of files and open exercise sheets; `crawl`: [crawl health](#crawl-health) |
-| `list_files` | `module`, `path_contains?` | Documents of a module (newest first) with `file_id`, page count, sheet number, `downloaded_at` |
+| `list_modules` | – | `modules`: modules with their ILIAS course refs, number of files and `open_sheets` (exercise sheets not marked as submitted, whatever their deadline); `crawl`: [crawl health](#crawl-health) |
+| `list_files` | `module`, `path_contains?` (case-insensitive) | Documents of a module (newest first, at most 200) with `file_id`, `path`, page count, sheet number, `downloaded_at` |
 | `open_assignments` | `include_overdue?` | `assignments`: [open exercise sheets](#open-sheets); overdue sheets only with `include_overdue`, marked `overdue`. A sheet's `due_at` is its ILIAS deadline, `null` if unknown. `crawl`: [crawl health](#crawl-health) |
 
 An unknown `file_id` or module is an error whose message names the valid ids
@@ -22,13 +22,13 @@ An unknown `file_id` or module is an error whose message names the valid ids
 instead of reading an empty result as "no material". `search_documents` also accepts part
 of a module name as `module`.
 
-athena knows no semesters, exam dates or lecture schedules ([decisions.md](../decisions.md#modules-only-managed-in-the-database)):
-the modules are the current ones, managed with `athena modules`
-([operations.md](operations.md#modules)).
+The modules are the current ones, managed with `athena modules` or the web app
+([operations.md](operations.md#modules)); athena stores no exam dates or lecture
+schedules ([decisions.md](../decisions.md#modules-only-managed-in-the-database)).
 
 All times (`due_at`, `downloaded_at`, `last_success_at`) are in local time (`ATHENA_TIMEZONE`)
-with their UTC offset, e.g. `2026-12-09T12:00:00+01:00`. Found in real use: with UTC times
-(`…T09:00:00Z`) Claude told the user "09:00 (UTC)" for a 10:00 exam.
+with their UTC offset, e.g. `2026-12-09T12:00:00+01:00`, so Claude states them as local
+times.
 
 ### Open sheets
 
@@ -142,22 +142,14 @@ claude mcp add --transport http athena http://localhost:8080/mcp \
 
 Then ask Claude Code something like "Search athena for Seitentabelle".
 
-## Making it reachable (Tailscale Funnel)
+## Making it reachable
 
-On the machine running the connector, with Tailscale installed and Funnel allowed for
-this device in the tailnet policy:
-
-```bash
-tailscale funnel --bg --set-path /mcp http://127.0.0.1:8080/mcp
-```
-
-The connector is then available at `https://<machine>.<tailnet>.ts.net/mcp`. Check with
-`curl -i https://<machine>.<tailnet>.ts.net/mcp` (401 without the token).
-
-Funnel only `/mcp`, never the whole port (`tailscale funnel 8080`): the
-[web app](web-app.md) at `/` has no authentication. How to reach the web app
-in your tailnet at the same time, and what to avoid, is in
-[deployment.md](deployment.md#tailscale).
+Publish only the path `/mcp` with Tailscale Funnel, never the whole port: the
+[web app](web-app.md) at `/` has no authentication. The commands, how to reach the web
+app in your tailnet at the same time, and what to avoid:
+[deployment.md](deployment.md#tailscale). The connector is then available at
+`https://<machine>.<tailnet>.ts.net/mcp`; `curl -i` on that URL answers 401 without the
+token.
 
 ## Adding it to Claude
 
@@ -184,7 +176,7 @@ Claude apps, including mobile. Menu names follow Anthropic's help article
   bearer-token middleware. DNS-rebinding host checks are disabled because the token
   protects the endpoint and the public hostname is not known in advance.
 - `src/athena/web.py`: the web process; routes `/mcp…` through the token check to the
-  MCP app (whose lifespan runs the MCP session manager) and everything else to the status
-  page.
+  MCP app (whose lifespan runs the MCP session manager) and everything else to the web
+  app.
 - Tests: `tests/unit/test_athena_connector.py` calls every tool through a real MCP client
   in-process; `tests/unit/test_athena_web.py` checks the routing and the authentication.

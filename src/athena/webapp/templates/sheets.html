@@ -16,10 +16,10 @@
         <input type="hidden" name="{{ csrf_field }}" value="{{ csrf_token }}">
         {% if s.submitted %}
         <input type="hidden" name="submitted" value="0">
-        <button type="submit" class="secondary small">Als nicht abgegeben markieren</button>
+        <button type="submit" class="secondary small" aria-label="{{ s.label }} als nicht abgegeben markieren">Als nicht abgegeben markieren</button>
         {% else %}
         <input type="hidden" name="submitted" value="1">
-        <button type="submit" class="secondary small">Als abgegeben markieren</button>
+        <button type="submit" class="secondary small" aria-label="{{ s.label }} als abgegeben markieren">Als abgegeben markieren</button>
         {% endif %}
       </form>
       {% endif %}

@@ -30,11 +30,11 @@
     <h2 id="h-crawl">Letzter Crawl</h2>
     <form method="post" action="/crawl">
       <input type="hidden" name="{{ csrf_field }}" value="{{ csrf_token }}">
-      <button type="submit"{% if not n_modules or (job and job.active) %} disabled{% endif %}>Jetzt crawlen</button>
+      <button type="submit"{% if not n_modules %} aria-describedby="crawl-hint"{% endif %}{% if not n_modules or (job and job.active) %} disabled{% endif %}>Jetzt crawlen</button>
     </form>
   </div>
   {% if not n_modules %}
-  <p class="muted small">Erst <a href="/modules">Module anlegen</a>, dann lässt sich crawlen.</p>
+  <p id="crawl-hint" class="muted small">Erst <a href="/modules">Module anlegen</a>, dann lässt sich crawlen.</p>
   {% elif no_login %}
   <p class="muted small">Ohne <a href="/ilias">ILIAS-Login</a> lädt ein Crawl nichts herunter; er erfasst nur Dateien, die schon da sind.</p>
   {% endif %}
@@ -89,7 +89,7 @@
 <section aria-labelledby="h-docs">
   <h2 id="h-docs">Dokumente <span class="muted">({{ n_files }})</span></h2>
   {% if not n_files %}
-  <p class="muted">Noch keine Dokumente. Ein Crawl lädt sie aus ILIAS herunter.</p>
+  <p class="muted">Noch keine Dokumente. Ein Crawl lädt sie herunter.</p>
   {% elif not n_empty and not n_failed %}
   <p class="ok">Alle Dokumente haben Text.</p>
   {% endif %}

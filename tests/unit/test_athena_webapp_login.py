@@ -230,8 +230,9 @@ async def test_login_test_needs_credentials_and_a_queue(sessions, client, env, m
     remove(env, "ATHENA_ILIAS_PASSWORD")
     http = client()
     html = http.get("/ilias").text
-    assert '<button type="submit" disabled>Login testen</button>' in html
-    assert "Erst Benutzername und Passwort speichern" in html
+    disabled = '<button type="submit" aria-describedby="login-test-hint" disabled>'
+    assert f"{disabled}Login testen</button>" in html
+    assert '<p id="login-test-hint" class="muted">Erst Benutzername und Passwort' in html
 
     async def refuse(*_args, **_kwargs):
         raise jobs.JobError("could not queue")

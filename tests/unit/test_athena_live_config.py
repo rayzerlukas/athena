@@ -1,4 +1,4 @@
-"""`athena.live_config`: settings that change without a restart (#87)."""
+"""`athena.live_config`: settings that change without a restart."""
 
 import os
 

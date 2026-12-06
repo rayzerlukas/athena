@@ -4,6 +4,6 @@
 
 ## Checklist
 
-- [ ] `uv run pytest` and `uv run ruff check .` pass
+- [ ] `uv run pytest`, `uv run ruff check .` and `uv run pyright` pass
 - [ ] No secrets or data files (PDFs, databases) added
-- [ ] README / CLAUDE.md updated if behaviour or setup changed
+- [ ] Docs updated if users or developers need to know

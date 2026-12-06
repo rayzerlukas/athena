@@ -1,5 +1,6 @@
 #!/bin/sh
-# Database backups for athena (Compose service athena-backup, image postgres:17-alpine).
+# Database backups for athena (backup service: athena-backup locally, backup on Umbrel;
+# image postgres:17-alpine).
 #
 #   backup.sh loop     back up now, then every BACKUP_INTERVAL_HOURS (default 24)
 #   backup.sh once [label]  one backup + rotation; a label (e.g. pre-0.2.0) gives its own file

@@ -1,4 +1,4 @@
-"""End-to-end: the web app's "Jetzt crawlen" form queues a job the worker runs (#88).
+"""End-to-end: the web app's "Jetzt crawlen" form queues a job the worker runs.
 
 Talks to the running stack as a browser would: the CSRF cookie and token from the
 dashboard, a same-origin `Origin` header, 303 after the POST.

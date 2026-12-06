@@ -81,6 +81,15 @@ working at once; enter the new one in Claude.
 umbrelOS offers new versions in the App Store; click **Update**. Images are pinned to an
 exact digest. The worker applies database migrations when it starts.
 
+The backup taken at start runs after the migrations, so take one before updating:
+
+```bash
+sudo docker exec olymp-athena_backup_1 sh /backups/backup.sh once pre-update
+```
+
+It writes `backups/athena-YYYY-MM-DD-pre-update.dump` and is rotated like the daily
+backups.
+
 ## Backups and restore
 
 The `backup` service runs `pg_dump` at start and then every 24 hours. All data lives in
@@ -128,6 +137,9 @@ Logs: `sudo docker logs olymp-athena_worker_1` (and `_web_1`).
 | `ILIAS rejected the TOTP code` | Wrong secret, or the device's clock is off |
 | `ILIAS asks for a TOTP code, but ATHENA_ILIAS_TOTP_SECRET is not set` | Enter the TOTP secret |
 | `ILIAS Shibboleth entitlements changed` | Log in once in a browser and accept the consent screen |
+| `ILIAS credentials not set, skipping download` | No ILIAS login saved; the worker only indexes files already there |
+| `no connector token (ATHENA_MCP_TOKEN) is set` or `… is shorter than 32 characters` at web start | Generate a token on the page **Connector**; until then `/mcp` refuses every request |
+| `saved pages of an unknown crawler, ignored` | Saved ILIAS pages of a removed module: delete `files/.pferd-pages/<crawler>/` |
 | Banner `Worker läuft nicht` | No heartbeat for 5 minutes: check the worker logs, restart the app |
 | Connector returns 401 | Missing or wrong `Authorization: Bearer` header, or no token generated yet |
 | `no text found (scanned document?)` | The PDF contains only images; athena does no OCR |

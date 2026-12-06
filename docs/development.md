@@ -34,9 +34,17 @@ Compose reads two extra variables from `.env`: `ATHENA_IMAGE` (image to run, def
 `athena:local`) and `ATHENA_WEB_PUBLISH_PORT` (host port, default `8080`, always bound
 to `127.0.0.1`).
 
-To try the connector with Claude Code:
+The web app saves the ILIAS login, settings and the connector token only when
+`ATHENA_ENV_FILE` names a writable file. It must be a real environment variable (`.env`
+cannot set it), e.g. `export ATHENA_ENV_FILE=.env.local` before `uv run` (ignored by git).
+Without it, set `ATHENA_MCP_TOKEN` (at least 32 characters) and the `ATHENA_ILIAS_*` login
+in `.env`.
+
+To try the connector with Claude Code, use the token from `.env` or the one the web app
+showed:
 
 ```bash
+export ATHENA_MCP_TOKEN=<token>
 claude mcp add --transport http athena http://localhost:8080/mcp \
   --header "Authorization: Bearer $ATHENA_MCP_TOKEN"
 ```

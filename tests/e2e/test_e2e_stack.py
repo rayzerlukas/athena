@@ -23,14 +23,14 @@ from conftest import (
 
 
 def test_services_are_running(stack):
-    """The stack started from an env file with empty values (regression: crash on `KEY=`)."""
+    """The stack started from an env file with empty values (`KEY=`)."""
     ps = compose("ps", "--format", "json", env=stack["env"]).stdout
     entries = [json.loads(line) for line in ps.splitlines() if line.strip()]
     states = {e["Service"]: e["State"] for e in entries}
     services = ["postgres", "athena-worker", "athena-web", "athena-backup", "fake-ilias"]
     for service in services:
         assert states.get(service) == "running", states
-    assert set(states) == set(services), states  # no bot any more
+    assert set(states) == set(services), states  # exactly the compose services
     # heartbeat-based health check (athena health worker)
     health = {e["Service"]: e.get("Health") for e in entries}
     assert health["athena-worker"] == "healthy", health
@@ -72,7 +72,7 @@ def raw_request(method: str, path: str, token: str | None = None) -> int:
 
 
 def test_raw_paths_cannot_bypass_the_token(stack):
-    """Review of #86: percent-encoded and doubled slashes must not dodge the /mcp check."""
+    """Percent-encoded and doubled slashes must not dodge the /mcp check."""
     assert raw_request("POST", "/%6dcp") == 401  # uvicorn decodes it to /mcp
     assert raw_request("POST", "/%6Dcp/") == 401
     # //mcp is not /mcp: the web app answers 404, MCP is never reached
@@ -106,7 +106,7 @@ async def test_sheet_deadline_only_from_ilias(indexed):
     expected = dt.datetime.combine(ILIAS_DUE, dt.time(9, 0), tzinfo=ZoneInfo("Europe/Berlin"))
     assert due == expected and due.utcoffset() == expected.utcoffset()
     assert sheets[1]["due_at"] is None  # no deadline in ILIAS: deadline unknown
-    # crawl health (#76): the worker's fixture crawl succeeded (no ILIAS download) and the
+    # crawl health: the worker's fixture crawl succeeded (no ILIAS download) and the
     # connector reads it from the shared database. `stale` is not asserted: with the 1-minute
     # E2E interval it depends on timing.
     crawl = found["crawl"]

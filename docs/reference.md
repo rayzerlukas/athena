@@ -61,16 +61,17 @@ The MCP server at `/mcp` has six tools. All are read-only. Times are local
 | `list_files(module, path_contains?)` | Documents of a module, newest first, at most 200 |
 | `open_assignments(include_overdue?)` | Open exercise sheets with deadline, plus crawl health |
 
-Unknown modules or file ids return an error that names the valid ones.
+`module` is a module key; `search_documents` also accepts part of a module name. Unknown
+modules or file ids return an error that names the valid ones.
 
 **Crawl health** (`crawl` in `list_modules` and `open_assignments`): `last_success_at`,
-`last_error`, `enabled`, and `stale`. Data is stale when the last successful crawl is older
-than two intervals (three while a crawl runs), the last crawl failed, or the worker has
-sent no heartbeat for 5 minutes. With crawling disabled, data is never stale.
+`last_error`, `enabled`, and `stale`. Data is stale when no crawl has succeeded yet, the
+last successful crawl is older than two intervals (three while a crawl runs), the last
+crawl failed, or the worker has sent no heartbeat for 5 minutes. With crawling disabled, data is never stale.
 
 ## CLI
 
-Run inside the worker container (`docker exec -it olymp-athena_worker_1 athena …`) or
+Run inside the worker container (`sudo docker exec -it olymp-athena_worker_1 athena …`) or
 locally with `uv run athena …`.
 
 | Command | Does |

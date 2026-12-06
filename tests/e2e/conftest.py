@@ -40,7 +40,7 @@ WEB_URL = f"http://127.0.0.1:{WEB_PORT}"
 MCP_TOKEN = "e2e-token-0123456789abcdefghijklmnop"
 TODAY = dt.date.today()
 SHEET_TEXT_DUE = TODAY + dt.timedelta(days=4)
-"""Deadline announced in the text of sheet 1; athena must not use it (#73)."""
+"""Deadline announced in the text of sheet 1; athena must not use it."""
 ILIAS_DUE = TODAY + dt.timedelta(days=5)
 """Deadline of sheet 1 in the (fake) ILIAS exercise page, 09:00 local."""
 
@@ -54,11 +54,11 @@ ILIAS_EXERCISE_PAGE = """<html><body><div id="ilContentContainer">
 """
 
 
-ENV_FILE = """# live settings, changed by the tests as the web app would (#87)
+ENV_FILE = """# live settings, changed by the tests as the web app would
 ATHENA_CRAWL_INTERVAL_MINUTES=1
 """
 """`data/config/athena.env` of the stack (`ATHENA_ENV_FILE`). No connector token: the
-stack starts as on a first start (#89); `first_start` generates one in the web app,
+stack starts as on a first start; `first_start` generates one in the web app,
 then sets `MCP_TOKEN` for the other tests."""
 ILIAS_USER = "e2e-user"
 ILIAS_PASSWORD = "e2e p@ss'word #1"

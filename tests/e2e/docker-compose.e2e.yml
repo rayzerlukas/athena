@@ -9,7 +9,7 @@ x-e2e-env: &e2e-env
   ATHENA_DATA_DIR: /data/files
   ATHENA_LOG_JSON: "true"
   # Live settings (connector token, crawl interval, ILIAS login) live in this file, which
-  # the tests change while the stack runs, as the web app does (#87). conftest.py writes it.
+  # the tests change while the stack runs, as the web app does. conftest.py writes it.
   ATHENA_ENV_FILE: /data/config/athena.env
   ATHENA_ILIAS_URL: http://fake-ilias:8000  # login test only; crawls never reach ILIAS
 

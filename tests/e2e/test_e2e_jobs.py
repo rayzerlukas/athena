@@ -1,6 +1,6 @@
-"""End-to-end: jobs of the web app run by the worker, live config from the env file (#87).
+"""End-to-end: jobs of the web app run by the worker, live config from the env file.
 
-Like the web app will, the tests write the env file and queue jobs with the web process's
+Like the web app, the tests write the env file and queue jobs with the web process's
 helpers (`live_config.save`, `jobs.request_job`) inside the web container; ILIAS is the
 fake in docker-compose.e2e.yml.
 """

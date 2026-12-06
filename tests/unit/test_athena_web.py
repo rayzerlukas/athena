@@ -127,7 +127,7 @@ NO_TOKEN_HEADERS = [
     ],
 )
 async def test_without_a_token_every_mcp_request_is_refused(sessions, tmp_path, token):
-    """First start (#89): the web process runs without a token (or with one shorter than
+    """First start: the web process runs without a token (or with one shorter than
     MIN_TOKEN_LENGTH, set by hand), but `/mcp*` stays closed: no header, an empty bearer
     or any token gets 401, also the short token itself."""
     async with serving(web_app(sessions, tmp_path, token=token)) as http:
@@ -187,8 +187,8 @@ class Recorder:
 
 
 def test_web_command_starts_without_token(monkeypatch, tmp_path):
-    """#89 replaces the start error of #71: `athena web` serves without a token (the web
-    app generates one) and warns; `/mcp` refuses every request meanwhile (tests above)."""
+    """`athena web` serves without a token (the web app generates one) and warns; `/mcp`
+    refuses every request meanwhile (tests above)."""
     import uvicorn
 
     from athena import app

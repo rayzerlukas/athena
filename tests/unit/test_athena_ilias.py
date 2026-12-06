@@ -114,8 +114,8 @@ def test_build_config_is_headless_and_polite(tmp_path):
 
 
 def test_build_config_without_totp(tmp_path):
-    """Regression (#91 review): without `tfa_auth` PFERD prompts on stdin when KIT asks
-    for a code; in the container that never returns and the worker hangs."""
+    """Without `tfa_auth` PFERD would prompt on stdin when KIT asks for a code; in the
+    container that would never return and the worker would hang."""
     settings = make_settings(tmp_path, ilias_totp_secret=None)
     parser = build_config(settings, crawl_targets(modules(), tmp_path))
     assert parser["auth:athena-tfa"]["type"] == NO_TOTP_TYPE
@@ -171,7 +171,7 @@ def test_register_requires_credentials(tmp_path):
 
 
 def test_relative_data_dir_is_not_nested(tmp_path, monkeypatch):
-    """Regression: ATHENA_DATA_DIR=data ended up in data/data/<module>."""
+    """A relative ATHENA_DATA_DIR=data puts files in data/<module>, not in data/data/."""
     monkeypatch.chdir(tmp_path)
     settings = make_settings(tmp_path, data_dir="data")
     targets = crawl_targets(modules(), settings.data_dir)

@@ -1,5 +1,5 @@
-"""Data migration of #72: semesters go away, modules stay (one per key), paths lose the
-semester, only exercise sheets and their `submitted` state remain."""
+"""Data migration from semesters to modules: semesters go away, modules stay (one per
+key), paths lose the semester, only exercise sheets and their `submitted` state remain."""
 
 import asyncio
 

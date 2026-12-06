@@ -1,4 +1,4 @@
-"""`athena.env_file`: read and write the env file the web app manages (#87)."""
+"""`athena.env_file`: read and write the env file the web app manages."""
 
 import stat
 

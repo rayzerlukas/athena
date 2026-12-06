@@ -1,4 +1,4 @@
-"""`athena.jobs`: the job queue in Postgres (#87)."""
+"""`athena.jobs`: the job queue in Postgres."""
 
 import asyncio
 import datetime as dt
@@ -105,7 +105,7 @@ async def test_fail_stale(session):
 
 async def test_concurrent_requests_queue_one_job(sessions):
     """Two web requests at the same moment: the partial unique index lets one insert,
-    the other gets the same job (review of #91)."""
+    the other gets the same job."""
 
     async def request() -> int:
         async with sessions() as session:

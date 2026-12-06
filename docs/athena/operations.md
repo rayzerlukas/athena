@@ -60,9 +60,10 @@ connector instead ([first start](web-app.md#first-start)). By hand:
 
 ## Modules
 
-athena organises everything by **module** ([decisions.md](../decisions.md#modules-only-managed-in-the-database)).
-A module is a key (`os`), a name and one or more ILIAS course refs (the `ref_id` in the
-course URL, `…ref_id=123456…`). They live in the database and are managed in the web app
+athena organises everything by **module**
+([decisions.md](../decisions.md#modules-only-managed-in-the-database)). A module is a key
+(`os`), a name and one or more ILIAS course refs (the `ref_id` in the course URL,
+`…ref_id=123456…`). They live in the database and are managed in the web app
 ([web-app.md](web-app.md#modules), page "Module") or with the CLI, with the same rules:
 
 ```bash

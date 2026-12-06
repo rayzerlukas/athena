@@ -49,7 +49,8 @@ uv run pyright
 ```
 
 Setup, git workflow and releases: [development.md](docs/development.md); checks:
-[quality.md](docs/quality.md); code layout: [architecture.md](docs/architecture.md#code-layout).
+[quality.md](docs/quality.md); code layout:
+[architecture.md](docs/architecture.md#code-layout).
 
 ## Rules
 

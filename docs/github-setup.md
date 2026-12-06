@@ -1,14 +1,16 @@
 # GitHub settings
 
-Settings that can't live in the repository and are set in the GitHub UI. Rulesets and
-protected branches for private repositories need **GitHub Pro** (free with the GitHub
-Student Developer Pack).
+The settings the repository needs that can't live in it and are set in the GitHub UI.
+Rulesets and protected branches for private repositories need **GitHub Pro** (free with
+the GitHub Student Developer Pack).
 
 ## Repository
 
-- **Pull request settings** (*Settings → General → Pull Requests*): allow only
-  *squash merging* (default message: PR title), enable *Always suggest updating
-  pull request branches*, enable *Automatically delete head branches*.
+The repository needs:
+
+- **Pull request settings** (*Settings → General → Pull Requests*): only *squash
+  merging* allowed (default message: PR title), *Always suggest updating pull request
+  branches* and *Automatically delete head branches* on.
 - **Actions permissions** (*Settings → Actions → General → Workflow permissions*):
   *Read repository contents and packages permissions* (workflows request more
   themselves where needed).
@@ -24,7 +26,7 @@ Student Developer Pack).
 
 ## Ruleset for `main`
 
-*Settings → Rules → Rulesets → New branch ruleset*:
+`main` needs an active branch ruleset (*Settings → Rules → Rulesets*) with:
 
 - name `main`, enforcement *Active*, target *Default branch*, no bypass list
 - restrict deletions
@@ -34,20 +36,21 @@ Student Developer Pack).
 - require status checks to pass, *require branches to be up to date*, checks:
   - `lint-test` (CI)
   - `e2e` (E2E)
+  - `image / build` (athena image)
   - any new required check added to [quality.md](quality.md)
 
 To verify: open a test PR with a failing test; *Merge* must be blocked.
 
 ## Package `athena`
 
-*Profile → Packages → athena → Package settings*:
+The package needs (*Profile → Packages → athena → Package settings*):
 
 - **Public visibility** (*Danger Zone → Change visibility*)
   ([decisions.md](decisions.md#public-images-private-repository)). Check that it works
   without a login: `docker logout ghcr.io; docker pull ghcr.io/rayzerlukas/athena:main`.
-- **Image cleanup may delete** (*Manage Actions access*): repository `athena` with role
-  **Admin**, so `cleanup-images.yml` can delete old versions. Run *Actions → Cleanup
-  images* once by hand (dry run by default) and check the list.
+- **Admin access for this repository** (*Manage Actions access*), so
+  `cleanup-images.yml` can delete old versions. Run *Actions → Cleanup images* once by
+  hand (dry run by default) and check the list.
 
 ## Local
 

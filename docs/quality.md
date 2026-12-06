@@ -47,7 +47,7 @@ Principles:
 | unit and database tests | logic errors | `tests/unit/`, `tests/scripts/` | `ci.yml` / `lint-test` |
 | models ↔ migrations in sync | missing migrations | `tests/unit/test_athena_migrations.py` | `ci.yml` / `lint-test` |
 | image builds | broken Dockerfile | `Dockerfile` | `athena-image.yml` |
-| end-to-end with the real images | integration bugs: `docker compose up` of postgres, worker, web and backup with health checks; modules via the CLI; indexing and extraction of fixture PDFs; `/mcp` token handling on the shared port and connector tools over HTTP; sheet deadlines from a fake ILIAS exercise page; backup and restore; the web app's forms (CSRF) queueing jobs the worker runs; live settings (credentials, token rotation) without a restart; first start without a token; "Login testen" against a fake ILIAS (Shibboleth with TOTP). Details per feature: [web-app.md](athena/web-app.md#tests) | `tests/e2e/` (+ `tests/e2e/docker-compose.e2e.yml`) | `e2e.yml` |
+| end-to-end with the real images | integration bugs: `docker compose up` of postgres, worker, web and backup with health checks; modules via the CLI; indexing and extraction of fixture PDFs; `/mcp` token handling on the shared port and connector tools over HTTP; sheet deadlines from a fake ILIAS exercise page; backup and restore; the web app's forms (CSRF) queueing jobs the worker runs; live settings (credentials, token rotation) without a restart; first start without a token; "Login testen" against a fake ILIAS ([E2E tests](#e2e-tests)) | `tests/e2e/` (+ `tests/e2e/docker-compose.e2e.yml`) | `e2e.yml` |
 | browser end-to-end (Playwright, Chromium) on the same stack | what only a browser shows: the polling script, resources blocked by the Content-Security-Policy or missing (any console error fails), forms and links as a person clicks them, a phone-sized screen ([browser tests](#browser-tests)) | `tests/e2e/test_e2e_webapp_browser.py` (marker `browser`) | `e2e.yml` (after the HTTP tests, same stack) |
 | type checking (pyright: standard mode plus missing parameter types, missing type arguments, private usage, unneeded ignores) | wrong types, unhandled `None`, wrong arguments | `pyproject.toml` (`[tool.pyright]`) | `ci.yml` / `lint-test` |
 | diff coverage ≥ 90 % of changed lines (diff-cover; unit and DB tests only, E2E does not count) | new code without tests | `pyproject.toml` (`[tool.coverage]`) | `ci.yml` / `lint-test` |
@@ -97,6 +97,30 @@ E2E_KEEP=1 uv run pytest tests/e2e       # keep the stack for inspection afterwa
 uv run pytest tests/e2e -m browser       # only the browser tests (still starts the stack)
 uv run pytest tests/e2e -m "not browser" # only the HTTP E2E tests
 ```
+
+## E2E tests
+
+`tests/e2e/` builds the images and starts the stack with Docker Compose (project
+`athena-e2e`, port 18080, a fake ILIAS as an extra service). Besides the web app tests
+([web-app.md](athena/web-app.md#tests)) it covers:
+
+- **Startup:** all services run and are healthy, started from an env file with empty
+  values (`KEY=`); modules are added with `athena modules add` in a one-off container
+  before the worker starts; `athena modules list|add|remove` in the running worker.
+- **Crawl:** the worker indexes and extracts the fixture PDFs; a sheet's deadline comes
+  from the fake ILIAS exercise page, not from the sheet text; the connector returns times
+  in local time with their UTC offset.
+- **Connector on the shared port:** `/health` and `/` need no token; `/mcp`, `/mcp/` and
+  `/mcpx` do; `/mcp/` is answered without a redirect; percent-encoded paths (`/%6dcp`)
+  can't bypass the token check; search and read through `/mcp`.
+- **Jobs and live settings:** a `crawl` job inserted directly into the database is run by
+  the worker and recorded as a crawl; credentials saved live reach the worker, whose
+  `test_login` job logs in to the fake ILIAS (Shibboleth with TOTP) and reports a wrong
+  password in plain words, with no secret in the event log; a rotated connector token
+  applies without a restart.
+- **Backups:** a fresh database backup restores into an empty database with the same
+  data.
+- **Compose:** `docker-compose.yml` publishes the web port on localhost only.
 
 ## Browser tests
 

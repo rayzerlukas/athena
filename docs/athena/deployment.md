@@ -50,7 +50,7 @@ In `.env`:
 Then deploy the release:
 
 ```bash
-scripts/deploy.sh 0.3.0      # the release to run, without the leading v
+scripts/deploy.sh X.Y.Z      # the release to run, without the leading v
 ```
 
 Add your modules, one per course, with the `ref_id` from the ILIAS course URL

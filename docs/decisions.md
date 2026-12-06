@@ -46,16 +46,16 @@ secrets, which live only in the environment on the device. Nothing secret may ev
 baked into the image (`.dockerignore`, review of the `Dockerfile`).
 
 ### One private repository per app
-Each self-hosted app (athena, apollo, hephaistos) has its own private repository;
-"olymp" is the name for the whole (GitHub topic) and for the one public repository,
-`rayzerlukas/olymp`: the Umbrel community app store, holding only app manifests and
-compose files that point at the released images, never code or secrets. A monorepo was
-not chosen because the apps share almost nothing (athena's settings base class, logging
-and versioning live in `athena.common`), and a central tooling repository would have to
-be public to be convenient. Repositories may diverge in details; each must meet the
-minimum bar: tests, lint and types in CI and required on `main`, secret scan, backups
-for state that can't be recreated, money integrations read-only. A new app starts as a
-copy of athena's scaffolding.
+Each self-hosted app gets its own private repository; apollo and hephaistos material waits
+in `_migrate/` until it has moved. "olymp" is the name for the whole (GitHub topic) and
+for the one public repository, `rayzerlukas/olymp`: the Umbrel community app store,
+holding only app manifests and compose files that point at the released images, never code
+or secrets. A monorepo was not chosen because the apps share almost nothing (athena's
+settings base class, logging and versioning live in `athena.common`), and a central
+tooling repository would have to be public to be convenient. Repositories may diverge in
+details; each must meet the minimum bar: tests, lint and types in CI and required on
+`main`, secret scan, backups for state that can't be recreated, money integrations
+read-only. A new app starts as a copy of athena's scaffolding.
 
 ### Bearer token for the connector
 Claude connects to custom connectors from Anthropic's cloud, so the connector must be

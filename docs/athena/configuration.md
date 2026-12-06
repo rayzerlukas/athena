@@ -70,9 +70,9 @@ The web app writes them (page "Einstellungen" for the crawl interval, 0 to a wee
 videos, [web-app.md](web-app.md#settings); page "ILIAS-Login" for the KIT login,
 [web-app.md](web-app.md#ilias-login); page "Connector" for the token,
 [web-app.md](web-app.md#connector)) into the file named by `ATHENA_ENV_FILE`, never into
-the database, so secrets stay out of the daily database dumps. It writes only through `live_config.save`, which
-accepts the live settings above and nothing else (`env_file.update` needs an explicit
-list of allowed keys). How it writes:
+the database, so secrets stay out of the daily database dumps. It writes only through
+`live_config.save`, which accepts the live settings above and nothing else
+(`env_file.update` needs an explicit list of allowed keys). How it writes:
 
 - atomically (a temporary file in the same directory, then a rename), so a reader never
   sees half a file. **The config directory itself** (e.g. `data/config`), not only the
@@ -94,11 +94,12 @@ list of allowed keys). How it writes:
   database is down, the change still applies and only its log entry is missing (logged
   as an error).
 
-**Precedence:** a real environment variable wins over the files. A key set in
-Compose's `environment:` (or `env_file:`) can't be changed by the web app; it refuses
-such a change instead of writing a value that would have no effect, and shows such keys
-read-only (secrets only as "gesetzt"). Keep the live settings out of the Compose environment if they should be changed in the web app.
-Everything else (database, data directory, ports, …) still needs a restart.
+**Precedence:** a real environment variable wins over the files. A key set in Compose's
+`environment:` (or `env_file:`) can't be changed by the web app; it refuses such a change
+instead of writing a value that would have no effect, and shows such keys read-only
+(secrets only as "gesetzt"). Keep the live settings out of the Compose environment if they
+should be changed in the web app. Everything else (database, data directory, ports, …)
+still needs a restart.
 
 ## Docker Compose
 

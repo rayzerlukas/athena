@@ -1,4 +1,4 @@
-"""Log in to ILIAS once, without crawling (the `test_login` job, #87).
+"""Log in to ILIAS once, without crawling (the `test_login` job).
 
 Uses PFERD's Shibboleth login (the same code a crawl uses) with athena's
 non-interactive authenticators, in a fresh HTTP session without stored cookies, so the

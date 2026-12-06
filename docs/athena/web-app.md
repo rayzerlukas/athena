@@ -2,9 +2,8 @@
 
 athena's admin web app in the browser: is athena working, what is due, and the few
 things to change by hand (modules, sheet marks, ILIAS login, connector token, settings).
-It is the page the Umbrel app
-opens to. There is no reading or learning UI here (no PDF viewer, no search): the
-material is used through Claude and the [connector](connector.md) (#42).
+It is the page the Umbrel app opens to. There is no reading or learning UI here (no PDF
+viewer, no search): the material is used through Claude and the [connector](connector.md).
 
 The texts are German. Pages are server-rendered (Starlette + Jinja2 templates in
 `src/athena/webapp/templates/`), styled with plain CSS in light and dark

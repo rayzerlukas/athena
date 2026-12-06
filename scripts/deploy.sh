@@ -1,6 +1,6 @@
 #!/bin/sh
 # Deploy (or roll back to) an athena release on the server:
-#   scripts/deploy.sh 0.2.0
+#   scripts/deploy.sh X.Y.Z
 # 1. backs up the database (athena-YYYY-MM-DD-pre-<version>.dump), if the stack runs,
 # 2. checks out the release tag v<version> (compose files, backup script),
 # 3. sets ATHENA_VERSION in .env, pulls the images and restarts changed services.

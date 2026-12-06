@@ -8,7 +8,7 @@
 │  └─ src/athena/  study tracker (athena.common: settings, logging, ...) │
 │                                                                        │
 │ GitHub Actions: CI (ruff, pytest + Postgres) → images → GHCR           │
-│   ghcr.io/<owner>/athena  :main  :sha-<commit>  :X.Y.Z  :latest        │
+│   ghcr.io/rayzerlukas/athena  :main  :sha-<commit>  :X.Y.Z  :latest    │
 └───────────────────────────────────┬────────────────────────────────────┘
                                     │ docker pull (released versions)
 ┌───────────────────── server (Umbrel) or local machine ─────────────────┐
@@ -25,9 +25,47 @@
 
 ## Repository
 
-One app per repository ([decisions.md](decisions.md)). athena is a single uv project:
-code in `src/athena/`, tests in `tests/`; `uv.lock` pins every dependency. Material of
-other apps waits in `_migrate/`.
+One app per repository ([decisions.md](decisions.md#one-private-repository-per-app)).
+athena is a single uv project; `uv.lock` pins every dependency.
+
+```
+├── src/athena/        # the app (see "Code layout")
+├── tests/             # unit/ (unit + DB), e2e/ (compose, browser), scripts/
+├── backup/            # backup script used by the athena-backup service
+├── docs/              # documentation
+├── scripts/           # deploy, docs/settings checks, image cleanup, store update
+├── _migrate/          # apollo + hephaistos material waiting to move to their own repositories
+├── .github/workflows/ # CI, E2E, image builds, release, image cleanup
+├── Dockerfile, docker-compose.yml, docker-compose.prod.yml, docker-compose.dev.yml
+├── pyproject.toml     # dependencies, ruff, pytest, pyright, coverage
+└── uv.lock
+```
+
+## Code layout
+
+```
+src/athena/
+├── app.py           CLI (run, migrate, modules, crawl, extract, search, web, health)
+├── config.py        settings (ATHENA_*); common/ has the base class, logging, version
+├── live_config.py   settings that change without a restart; env_file.py writes them
+├── modules.py       modules: list, add, remove (key, name, ILIAS refs)
+├── worker.py        the worker: scheduled crawls and jobs, heartbeat
+├── jobs.py          job queue in Postgres (web process asks, worker runs)
+├── ilias/           PFERD integration: authenticators, crawler config, login test,
+│                    exercise pages (deadlines)
+├── crawl_job.py     one cycle: crawl → index → extract → deadlines → submissions
+├── indexer.py       files on disk → files table, sheet detection
+├── extract.py       text per page → document_pages; outline.py: PDF bookmarks
+├── deadlines.py     sheet deadlines from ILIAS assignments
+├── submissions.py   own ILIAS submissions and manual marks
+├── assignments.py   open sheets
+├── search.py        full-text search, ranking, page reading
+├── health.py        heartbeats, crawl health, backup checks
+├── web.py           web process: web app at /, connector at /mcp, /health
+├── webapp/          admin web app: pages, forms, CSRF (templates, CSS, one script)
+├── connector/       MCP server (tools) and HTTP app (auth)
+└── db/              models, sessions, Alembic migrations
+```
 
 ## Build and release
 
@@ -50,23 +88,27 @@ One image, two processes (plus Postgres and the backup service):
 
 The web process is a single port because the Umbrel's `app_proxy` has one upstream per
 app: `/` stays behind the Umbrel login, `/mcp*` is whitelisted there and protected by the
-bearer token (#71). The token check sits in front of `/mcp` only; no route of the web
+bearer token. The token check sits in front of `/mcp` only; no route of the web
 app, and none of its write routes, is under `/mcp`.
 
 Data flow:
 
-1. **Modules** (`athena modules add <key> <ilias_ref>…`, by hand) → `modules` table:
-   key, name, ILIAS course refs. No semesters: at the start of a semester the old modules
-   are removed and the new ones added ([operations.md](athena/operations.md#modules)).
+1. **Modules** (`athena modules add <key> <ilias_ref>…` or the web app) → `modules`
+   table: key, name, ILIAS course refs ([operations.md](athena/operations.md#modules)).
 2. **ILIAS** → files in `<data_dir>/<module>/…`
    ([ilias-crawler.md](athena/ilias-crawler.md)).
 3. **Indexer** → `files` table, exercise sheets detected from file names.
-4. **Extractor** → `document_pages` with a full-text search index
-   ([search.md](athena/search.md)).
-5. **Connector** → Claude searches and reads pages, lists modules, files and open
+4. **Extractor** → `document_pages` with a full-text search index and
+   `outline_entries` ([search.md](athena/search.md)).
+5. **Deadlines and submissions** → sheet deadlines from the ILIAS assignment pages, sheets
+   marked as submitted from your own ILIAS submissions
+   ([ilias-crawler.md](athena/ilias-crawler.md#sheet-deadlines)).
+6. **Connector** → Claude searches and reads pages, lists modules, files and open
    assignments ([connector.md](athena/connector.md)).
-The connector only reads. The worker writes material, sheet deadlines
-and submissions it finds in ILIAS, and logs changes to the append-only `events` table.
+
+The connector only reads. The worker writes material, sheet deadlines and submissions
+it finds in ILIAS; the web process writes modules, manual sheet marks and jobs. Both log
+changes to the append-only `events` table ([data-model.md](athena/data-model.md)).
 
 The web process never contacts ILIAS. It asks the worker through Postgres: it inserts a
 row into `jobs`, the worker picks it up within seconds (`SELECT … FOR UPDATE SKIP

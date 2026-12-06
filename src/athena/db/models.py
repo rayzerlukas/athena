@@ -57,9 +57,9 @@ class ItemKind(StrEnum):
 
 
 class Source(StrEnum):
-    SCHEDULE = "schedule"  # old events only: the removed semester YAML sync
+    SCHEDULE = "schedule"  # not written any more; kept for existing rows
     CRAWLER = "crawler"
-    BOT = "bot"  # old events only: the removed Telegram bot
+    BOT = "bot"  # not written any more; kept for existing rows
     MANUAL = "manual"  # the `athena modules` CLI
     WEB = "web"  # the web app: modules, sheet marks, configuration changes, requested jobs
 

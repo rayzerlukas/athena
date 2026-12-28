@@ -144,4 +144,4 @@ Logs: `sudo docker logs olymp-athena_worker_1` (and `_web_1`).
 | `Backup` warning | Check the backup logs (`olymp-athena_backup_1`) and the free disk space |
 | `no text found (scanned document?)`, or files under **Settings → Unreadable files** | Scans contain only images and athena does no OCR; files listed with an error could not be opened |
 | `directory does not belong to a module` | A folder in `files/` has no module: delete it, or add the module |
-| Open sheets have no deadline | The ILIAS assignment has none, or its title names no sheet number. Such a sheet counts as open for two weeks (`ATHENA_OPEN_SHEET_MAX_AGE_DAYS`), then as finished |
+| Open sheets have no deadline | ILIAS has none (e.g. the sheet is handed in elsewhere) and the sheet itself prints none that athena can read for certain. Such a sheet counts as open for two weeks (`ATHENA_OPEN_SHEET_MAX_AGE_DAYS`), then as finished |

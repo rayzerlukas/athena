@@ -32,7 +32,8 @@ Each crawl (scheduled or as a job) runs these steps:
    detected from file and folder names.
 3. **Extract.** Text per page goes into `document_pages`, PDF bookmarks into
    `outline_entries`.
-4. **Deadlines.** Sheet deadlines are read from the saved ILIAS assignment pages.
+4. **Deadlines.** Sheet deadlines are read from the saved ILIAS assignment pages, else from the
+   sheets.
 5. **Submissions.** Own ILIAS submissions mark their sheets as submitted.
 
 The outcome is logged as a `crawl` event. The connector reads the database only.
@@ -61,17 +62,25 @@ number in a sheet folder (`Übungsblätter/03.pdf`). Lecture files, exams, tutor
 and numbers with more than two digits are never sheets. The rules run on every index, so
 an improved rule also fixes older files.
 
-**Deadlines** come only from ILIAS. PFERD saves every crawled page to
-`<data_dir>/.pferd-pages/`; athena reads the exercise assignment pages of the newest run
-and takes the title (sheet number) and the labelled deadline. A changed deadline is
-updated and logged; a deadline that disappears is kept. A date without a time is due at
-23:59.
+**Deadlines** come from ILIAS. PFERD saves every crawled page to
+`<data_dir>/.pferd-pages/`; athena reads the exercise pages of the newest run and takes
+each assignment's title (sheet number) and labelled deadline, also of past ones. A changed
+deadline is updated and logged; one that disappears from ILIAS is kept.
+
+Only for sheets without a deadline in ILIAS, athena uses the due date printed on the first
+page of the sheet's PDF; as soon as ILIAS has one, that wins. The date must follow a label at
+the start of a line ("Abgabetermin: …", "Submission Deadline: …", "Abgabe der Aufgaben …
+bis …"); solutions, slides and own submissions are not read. A year that is not printed
+comes from the semester named on the sheet. If anything is unclear (different dates, a
+wrong weekday, a date outside the semester), the sheet has no deadline.
+
+`items.due_source` is `ilias` or `sheet`. A date without a time is due at 23:59.
 
 **Submissions.** Files in an exercise's submission folder mark that sheet as submitted.
 Submissions are left out of search unless requested.
 
 A sheet is **finished** once it is submitted or its deadline has passed, whichever comes
-first; until then it is **open**. Without a deadline in ILIAS it counts as open for
+first; until then it is **open**. Without a deadline it counts as open for
 `ATHENA_OPEN_SHEET_MAX_AGE_DAYS` after it appeared, then as finished. Sheets cannot be marked
 by hand; those marked as submitted in an earlier version stay finished.
 
@@ -113,7 +122,7 @@ polls every 5 seconds and claims it with `SELECT … FOR UPDATE SKIP LOCKED`.
 | Table | Contents |
 |---|---|
 | `modules` | key, name, ILIAS course refs |
-| `items` | exercise sheets: number, deadline, submitted |
+| `items` | exercise sheets: number, deadline and its source, submitted |
 | `files` | downloaded documents: path, hash, extraction state |
 | `document_pages` | text per page with a full-text index |
 | `outline_entries` | PDF bookmarks with page ranges |

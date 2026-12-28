@@ -102,9 +102,9 @@ class Item(TimestampMixin, Base):
     source: Mapped[Source] = mapped_column(_str_enum(Source))
 
     due_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), index=True)
-    """Submission deadline from ILIAS."""
+    """Submission deadline (see athena.deadlines)."""
     due_source: Mapped[str | None] = mapped_column(String(16))
-    """Where a sheet's deadline comes from: always `ilias` (null without a deadline)."""
+    """Where a sheet's deadline comes from: `ilias` or `sheet` (null without a deadline)."""
     submitted: Mapped[bool | None]
     """Set by the crawler when it finds an own ILIAS submission, never reset (see
     athena.submissions). Rows from earlier versions may have been marked by hand."""

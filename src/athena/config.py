@@ -18,7 +18,7 @@ class Settings(BaseAppSettings):
     """Local timezone: for dates on ILIAS pages ("Heute, 23:59") and times in connector output."""
 
     open_sheet_max_age_days: int = Field(default=14, ge=0)
-    """Sheets without an ILIAS deadline count as open for this many days after they appeared."""
+    """Sheets without a deadline count as open for this many days after they appeared."""
 
     # --- ILIAS (KIT) ---
     ilias_username: str | None = None

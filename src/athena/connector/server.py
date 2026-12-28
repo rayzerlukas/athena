@@ -145,8 +145,8 @@ class Assignment(BaseModel):
     title: str | None
     due_at: dt.datetime | None = Field(
         default=None,
-        description="Submission deadline from ILIAS, local time with UTC offset. "
-        "Null: deadline unknown, ILIAS gives none",
+        description="Submission deadline from ILIAS, else as printed on the sheet, local time "
+        "with UTC offset. Null: deadline unknown",
     )
     file_ids: list[int] = []
 
@@ -424,8 +424,8 @@ def build_server(
         """Exercise sheets that still need work, by deadline.
 
         A sheet is open until it was handed in on ILIAS or its deadline has passed,
-        whichever comes first. Sheets without a deadline in ILIAS (due_at null: deadline
-        unknown) are listed only for a while after they appeared (two weeks by default),
+        whichever comes first. Sheets without a known deadline (due_at null)
+        are listed only for a while after they appeared (two weeks by default),
         so an old one may be missing here. Times are local with their UTC offset.
         crawl says how fresh athena's data is; mention it to the user if crawl.stale.
         """

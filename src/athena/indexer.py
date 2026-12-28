@@ -47,7 +47,7 @@ _NOT_A_SHEET_RE = re.compile(
     rf"{_NOT_IN_WORD}(?:tutorial|tutorium|tutoren|merkblatt|klausur|probeklausur|exam)",
     re.IGNORECASE,
 )
-_SOLUTION_RE = re.compile(r"lösung|loesung|solution|musterlösung|sol\b", re.IGNORECASE)
+_SOLUTION_RE = re.compile(r"lösung|loesung|solution|lsg|sol(?![a-z])", re.IGNORECASE)
 # Trailing extensions, also doubled ones (`Blatt 3.pdf.pdf`, `asst01-templates.tar.gz`).
 _EXTENSIONS_RE = re.compile(r"(?:\.[a-z][a-z0-9]{0,4})+$", re.IGNORECASE)
 
@@ -91,7 +91,8 @@ def sheet_number(path: str) -> int | None:
 
 
 def is_solution(filename: str) -> bool:
-    return bool(_SOLUTION_RE.search(_stem(PurePosixPath(filename).name)))
+    name = unicodedata.normalize("NFC", PurePosixPath(filename).name)
+    return bool(_SOLUTION_RE.search(_stem(name)))
 
 
 def sha256_of(path: Path) -> str:

@@ -2,13 +2,18 @@
 
 PFERD downloads the files of exercise assignments but ignores their deadlines. With its
 `dump_pages` option it saves every crawled page (`NNNN.html` plus `index.jsonl` with the
-URLs) to `<data_dir>/.pferd-pages/<crawler>/<run>/`. After a crawl, athena reads the pages
-of exercise assignments (`ass_id=` in the URL) from the newest run of each crawler and
-removes older runs.
+URLs) to `<data_dir>/.pferd-pages/<crawler>/<run>/`. After a crawl, athena reads the newest
+run of each crawler and removes older runs.
 
-The parser is deliberately tolerant: it looks for an assignment title and a labelled
-deadline ("Abgabetermin", "Ende der Bearbeitungszeit", "Deadline", "Edit Until", ...)
-in the visible text, either per list item (ILIAS UI `il-item`) or for the whole page.
+Two kinds of ILIAS pages show deadlines; assignments are identified by their `ass_id`:
+
+- the overview of an exercise: one `il-item` per assignment, its title links to the
+  assignment (`ass_id=` in the link),
+- the page of one assignment (`ass_id=` in the page URL). Its `h1` names the *exercise*
+  ("Abgabe für Übungsblätter"), the assignment ("Übungsblatt 4") is the panel heading.
+
+The overview wins if both give a deadline. The deadline is the first labelled date in the
+visible text ("Abgabetermin", "Edit Until", "Beendet am" once it is over, ...).
 """
 
 import datetime as dt
@@ -30,7 +35,8 @@ DUMP_DIR = ".pferd-pages"
 _LABEL = re.compile(
     r"(?:abgabetermin|abgabeschluss|abgabefrist|ende\s+der\s+bearbeitungszeit"
     r"|bearbeitungszeit\s+endet|bearbeiten\s+bis|deadline|edit\s+until"
-    r"|end\s+of\s+(?:the\s+)?submission\s+period|submission\s+deadline)",
+    r"|end\s+of\s+(?:the\s+)?submission\s+period|submission\s+deadline"
+    r"|beendet\s+am|ended\s+on)",
     re.IGNORECASE,
 )
 _WEEKDAY_PREFIX = re.compile(
@@ -39,6 +45,7 @@ _WEEKDAY_PREFIX = re.compile(
     re.IGNORECASE,
 )
 _SEPARATOR = " ¦ "
+_ASS_ID = re.compile(r"[?&]ass_id=(\d+)", re.IGNORECASE)
 
 
 @dataclass(frozen=True)
@@ -97,32 +104,52 @@ def _text(tag: Tag) -> str:
     return " ".join(tag.get_text(_SEPARATOR, strip=True).split(" "))
 
 
-def parse_exercise_page(
-    html: str | bytes, tz: ZoneInfo, today: dt.date
-) -> list[tuple[str, dt.datetime]]:
-    """(title, deadline) of the assignments on one ILIAS page.
+def _ass_id(url: str) -> str | None:
+    match = _ASS_ID.search(url)
+    return match.group(1) if match else None
 
-    `today` is the local date (in `tz`); it resolves "Heute", "Morgen", "Gestern".
-    """
+
+@dataclass(frozen=True)
+class Assignment:
+    ass_id: str
+    title: str
+    due_at: dt.datetime | None
+
+
+def _soup(html: str | bytes) -> BeautifulSoup:
     soup = BeautifulSoup(html, "html.parser")
     for unwanted in soup(["script", "style", "nav", "header", "footer"]):
         unwanted.decompose()
+    return soup
 
-    found: list[tuple[str, dt.datetime]] = []
-    for item in soup.select(".il-item"):
-        title_tag = item.select_one(".il-item-title")
-        if title_tag is None:
-            continue
-        if when := _deadline_in(_text(item), tz, today):
-            found.append((title_tag.get_text(" ", strip=True), when))
-    if found:
-        return found
 
-    title_tag = soup.select_one("h1") or soup.select_one("title")
+def parse_overview_page(html: str | bytes, tz: ZoneInfo, today: dt.date) -> list[Assignment]:
+    """The assignments listed on the overview of an exercise (none on other pages).
+
+    `today` is the local date (in `tz`); it resolves "Heute", "Morgen", "Gestern".
+    """
+    found = []
+    for item in _soup(html).select(".il-item"):
+        link = item.select_one(".il-item-title a[href]")
+        ass_id = _ass_id(str(link["href"])) if link else None
+        if link is not None and ass_id is not None:
+            title = link.get_text(" ", strip=True)
+            found.append(Assignment(ass_id, title, _deadline_in(_text(item), tz, today)))
+    return found
+
+
+def parse_assignment_page(
+    html: str | bytes, ass_id: str, tz: ZoneInfo, today: dt.date
+) -> Assignment | None:
+    """The assignment on its own page (`ass_id` comes from the page's URL)."""
+    soup = _soup(html)
+    # the h1 names the exercise, so it is only the last resort
+    title_tag = soup.select_one(".panel-primary .panel-title") or soup.select_one("h1")
+    if title_tag is None:
+        return None
     body = soup.select_one("#ilContentContainer") or soup.body or soup
-    if title_tag is not None and (when := _deadline_in(_text(body), tz, today)):
-        return [(title_tag.get_text(" ", strip=True), when)]
-    return []
+    title = title_tag.get_text(" ", strip=True)
+    return Assignment(ass_id, title, _deadline_in(_text(body), tz, today))
 
 
 def _latest_runs(dump_root: Path) -> dict[str, Path]:
@@ -146,19 +173,30 @@ def read_exercise_deadlines(
         index = run / "index.jsonl"
         if not index.is_file():
             continue
-        seen: set[str] = set()
+        overview: dict[str, Assignment] = {}
+        pages: dict[str, Assignment] = {}
         for line in index.read_text(encoding="utf-8").splitlines():
             entry = json.loads(line)
-            urls = f"{entry.get('url', '')} {entry.get('final_url', '')}"
-            if "ass_id=" not in urls.lower():
-                continue
             page = run / entry["file"]
             if not page.is_file():
                 continue
-            for title, when in parse_exercise_page(page.read_bytes(), tz, today):
-                if title not in seen:
-                    seen.add(title)
-                    results.append(ExerciseDeadline(crawler, title, when))
+            html = page.read_bytes()
+            if b"ass_id=" in html:
+                for a in parse_overview_page(html, tz, today):
+                    overview.setdefault(a.ass_id, a)
+            ass_id = _ass_id(entry.get("url", "")) or _ass_id(entry.get("final_url", ""))
+            # later pages of the assignment (own submission) don't replace a deadline
+            known = pages.get(ass_id) if ass_id else None
+            if ass_id and (known is None or known.due_at is None):
+                own_page = parse_assignment_page(html, ass_id, tz, today)
+                if own_page and (known is None or own_page.due_at):
+                    pages[ass_id] = own_page
+        for ass_id in overview | pages:
+            listed, own = overview.get(ass_id), pages.get(ass_id)
+            title = next(a.title for a in (listed, own) if a)
+            due_at = next((a.due_at for a in (listed, own) if a and a.due_at), None)
+            if due_at:
+                results.append(ExerciseDeadline(crawler, title, due_at))
         if cleanup:
             for old in run.parent.iterdir():
                 if old.is_dir() and old != run:

@@ -12,7 +12,8 @@ from athena.ilias.dates import parse_date
 from athena.ilias.exercises import (
     DUMP_DIR,
     ExerciseDeadline,
-    parse_exercise_page,
+    parse_assignment_page,
+    parse_overview_page,
     read_exercise_deadlines,
 )
 from athena.indexer import index_files
@@ -66,53 +67,74 @@ def test_default_time_is_configurable():
     assert when == at(2026, 11, 20, 12, 0)
 
 
-LIST_PAGE = """
-<html><body><div id="ilContentContainer">
-  <div class="il-item">
-    <div class="il-item-title"><a href="x?ass_id=1">Übungsblatt 3</a></div>
-    <div class="il-item-property-name">Abgabetermin</div>
-    <div class="il-item-property-value">16. Nov 2026, 09:00</div>
-  </div>
-  <div class="il-item">
-    <div class="il-item-title"><a href="x?ass_id=2">Übungsblatt 4</a></div>
-    <div class="il-item-property-name">Ende der Bearbeitungszeit</div>
-    <div class="il-item-property-value">Montag, 23. November 2026, 09:00</div>
-  </div>
-  <div class="il-item">
-    <div class="il-item-title"><a href="x?ass_id=3">Infos</a></div>
-    <div class="il-item-property-name">Status</div>
-    <div class="il-item-property-value">offen</div>
-  </div>
-</div></body></html>
-"""
-
-DETAIL_PAGE = """
-<html><head><title>ILIAS</title><script>var deadline = "1.1.2000";</script></head>
-<body><h1>Assignment 2</h1><div id="ilContentContainer">
-  <table><tr><td>Edit Until</td><td>Heute, 23:59</td></tr>
-  <tr><td>Type</td><td>Upload</td></tr></table>
-</div></body></html>
-"""
+EXERCISE_URL = "https://ilias.invalid/ilias.php?baseClass=ilexercisehandlergui&ref_id=5"
+ASSIGNMENT_URL = "ilias.php?cmdClass=ilassignmentpresentationgui&ref_id=5&ass_id={}"
 
 
-def test_parse_exercise_list_page():
-    assert parse_exercise_page(LIST_PAGE, TZ, REF) == [
-        ("Übungsblatt 3", at(2026, 11, 16, 9, 0)),
-        ("Übungsblatt 4", at(2026, 11, 23, 9, 0)),
+def overview_item(ass_id: int, title: str, label: str, value: str) -> str:
+    """One assignment on an exercise's overview, in the markup of ILIAS 10
+    (UI/src/templates/default/Item/tpl.item_standard.html, Exercise ItemBuilderUI)."""
+    return f"""<div class="il-item il-std-item"><div class="row">
+      <div class="col-sm-3">Beendet </div><div class="col-sm-9">
+      <h4 class="il-item-title"><a href="{ASSIGNMENT_URL.format(ass_id)}">{title}</a></h4>
+      <hr class="il-item-divider" /><div class="row">
+      <div class="col-md-6 il-multi-line-cap-3"><span class="il-item-property-name">{label}</span
+      ><span class="il-item-property-value">{value}</span></div>
+      <div class="col-md-6 il-multi-line-cap-3"><span class="il-item-property-name">Letzte Abgabe
+      </span><span class="il-item-property-value">14. Nov 2026, 10:00</span></div>
+      </div></div></div></div>"""
+
+
+def overview_page(*items: str) -> str:
+    return f"""<html><head><title>Abgabe</title></head><body>
+    <h1 class="il-page-content-header">Abgabe für Übungsblätter</h1>
+    <div id="ilContentContainer">{"".join(items)}</div></body></html>"""
+
+
+def assignment_page(title: str, schedule: str) -> str:
+    """The page of one assignment in ILIAS 10 (Exercise PanelBuilderUI): the h1 is the title
+    of the exercise object, the assignment is the panel heading."""
+    return f"""<html><head><title>Abgabe</title><script>var deadline = "1.1.2000";</script></head>
+    <body><h1 class="il-page-content-header">Abgabe für Übungsblätter</h1>
+    <div id="ilContentContainer"><div class="panel panel-primary panel-flex">
+      <div class="panel-heading ilHeader"><div class="panel-title"><h2>{title}</h2></div></div>
+      <div class="panel-body"><div class="panel panel-sub panel-flex">
+        <div class="panel-heading ilBlockHeader"><h3>Arbeitsanweisung</h3></div>
+        <div class="panel-body"><div class="row"><div class="col-sm-8">Bitte als PDF.</div>
+        <div class="col-sm-4"><div class="il-card thumbnail">
+          <div class="card-highlight"></div><div class="caption">Terminplan</div>
+          <div class="caption">{schedule}</div></div></div></div></div>
+    </div></div></div></div></body></html>"""
+
+
+LIST_PAGE = overview_page(
+    overview_item(1, "Übungsblatt 3", "Beendet am", "Gestern, 09:00"),
+    overview_item(2, "Übungsblatt 4", "Abgabetermin", "23. Nov 2026, 09:00"),
+    overview_item(3, "Infos", "Abgabetermin", "Keine Abgabefrist"),
+)
+
+
+def test_parse_overview_page():
+    """Regression: over assignments ("Beendet am") had no deadline."""
+    found = [(a.ass_id, a.title, a.due_at) for a in parse_overview_page(LIST_PAGE, TZ, REF)]
+    assert found == [
+        ("1", "Übungsblatt 3", at(2026, 11, 8, 9, 0)),
+        ("2", "Übungsblatt 4", at(2026, 11, 23, 9, 0)),
+        ("3", "Infos", None),
     ]
 
 
-def test_parse_exercise_detail_page():
-    ((title, when),) = parse_exercise_page(DETAIL_PAGE, TZ, REF)
-    assert title == "Assignment 2"
-    assert when == at(2026, 11, 9)  # "Heute" = REF
+def test_parse_assignment_page_is_named_after_the_assignment():
+    """Regression: the title was the h1, i.e. the exercise ("Abgabe für Übungsblätter")."""
+    page = assignment_page("Übungsblatt 4", "Abgabetermin: Heute, 23:59")
+    found = parse_assignment_page(page, "2", TZ, REF)
+    assert found is not None
+    assert (found.title, found.due_at) == ("Übungsblatt 4", at(2026, 11, 9))  # "Heute" = REF
 
 
 def ilias_deadline(value: str, today: dt.date = REF) -> dt.datetime | None:
-    page = f"""<div class="il-item"><div class="il-item-title">Blatt 1</div>
-    <div>Abgabetermin</div><div>{value}</div></div>"""
-    found = parse_exercise_page(page, TZ, today)
-    return found[0][1] if found else None
+    page = overview_page(overview_item(1, "Blatt 1", "Abgabetermin", value))
+    return parse_overview_page(page, TZ, today)[0].due_at
 
 
 @pytest.mark.parametrize(
@@ -144,11 +166,11 @@ def test_relative_days_use_the_local_date_not_utc():
     assert ilias_deadline("Gestern, 10:00", today) == at(2026, 12, 5, 10, 0)
 
 
-def test_page_without_deadline():
-    assert (
-        parse_exercise_page("<html><body><h1>Kurs</h1><p>Willkommen</p></body></html>", TZ, REF)
-        == []
-    )
+def test_pages_without_assignments_or_deadline():
+    course = "<html><body><h1>Kurs</h1><p>Willkommen</p></body></html>"
+    assert parse_overview_page(course, TZ, REF) == []
+    found = parse_assignment_page(course, "1", TZ, REF)
+    assert found is not None and found.due_at is None
 
 
 def write_run(root, crawler, run, pages):
@@ -163,21 +185,63 @@ def write_run(root, crawler, run, pages):
 
 
 def test_read_exercise_deadlines_uses_newest_run_and_cleans_up(tmp_path):
-    old = write_run(tmp_path, "os", "2026-11-01_10-00-00", [("x?ass_id=1", LIST_PAGE)])
+    old = write_run(tmp_path, "os", "2026-11-01_10-00-00", [(EXERCISE_URL, LIST_PAGE)])
     new = write_run(
         tmp_path,
         "os",
         "2026-11-09_10-00-00",
-        [("https://ilias/goto.php?ref_id=5", LIST_PAGE), ("x?ref_id=5&ass_id=1", LIST_PAGE)],
+        [("https://ilias/goto.php?ref_id=5", LIST_PAGE), (EXERCISE_URL, LIST_PAGE)],
     )
     found = read_exercise_deadlines(tmp_path, TZ, REF)
-    # only the ass_id page is read; duplicates by title collapse
+    # duplicates collapse
     assert [(d.crawler, d.title) for d in found] == [
         ("os", "Übungsblatt 3"),
         ("os", "Übungsblatt 4"),
     ]
     assert not old.exists() and new.exists()
     assert read_exercise_deadlines(tmp_path / "missing", TZ, REF) == []
+
+
+def test_every_assignment_of_an_exercise_keeps_its_deadline(tmp_path):
+    """Regression: all assignment pages of an exercise share one h1, so only the first
+    deadline per course survived, under a title without a sheet number."""
+    pages = [
+        (ASSIGNMENT_URL.format(n), assignment_page(f"Übungsblatt {n}", f"Abgabetermin: {when}"))
+        for n, when in [(4, "12. Jan 2027, 11:00"), (5, "26. Jan 2027, 11:00")]
+    ]
+    submission = "<html><body><h1>Abgabe für Übungsblätter</h1>Datei</body></html>"
+    pages.append((ASSIGNMENT_URL.format(4) + "&cmdClass=ilExSubmissionFileGUI", submission))
+    write_run(tmp_path, "tgi", "2026-12-28_12-00-00", pages)
+    found = read_exercise_deadlines(tmp_path, TZ, dt.date(2026, 12, 28))
+    assert [(d.title, d.due_at) for d in found] == [
+        ("Übungsblatt 4", at(2027, 1, 12, 11, 0)),
+        ("Übungsblatt 5", at(2027, 1, 26, 11, 0)),
+    ]
+
+
+def test_overview_wins_over_the_assignment_page(tmp_path):
+    overview = overview_page(overview_item(7, "Blatt 7", "Abgabetermin", "11. Jan 2027, 13:15"))
+    page = assignment_page("Blatt 7", "Abgabetermin: 4. Jan 2027, 13:15")  # e.g. in the text
+    write_run(
+        tmp_path,
+        "ti",
+        "2026-12-28_12-00-00",
+        [(EXERCISE_URL, overview), (ASSIGNMENT_URL.format(7), page)],
+    )
+    (found,) = read_exercise_deadlines(tmp_path, TZ, dt.date(2026, 12, 28))
+    assert (found.title, found.due_at) == ("Blatt 7", at(2027, 1, 11, 13, 15))
+
+
+async def test_same_sheet_number_in_two_courses_keeps_the_latest_deadline(session, add_modules):
+    """A module can have two ILIAS courses that both have a sheet 7; the deadline must not
+    flip between them on every crawl."""
+    await add_modules(session, {"ti": "Technische Informatik"})
+    crawlers = {"ti.1": "ti", "ti.2": "ti"}
+    current = ExerciseDeadline("ti.1", "Übungsblatt 7", at(2027, 1, 11, 13, 15))
+    previous = ExerciseDeadline("ti.2", "Übungsblatt 7", at(2026, 6, 22, 13, 15))
+    report = await apply_deadlines(session, [current, previous], crawlers)
+    assert report.changed == ["ti#7: 2027-01-11T13:15:00+01:00"]
+    assert (await apply_deadlines(session, [previous, current], crawlers)).changed == []
 
 
 async def test_deadlines_only_from_ilias(session, tmp_path, pdf, add_modules):

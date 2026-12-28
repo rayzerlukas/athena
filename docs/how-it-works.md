@@ -62,8 +62,8 @@ and numbers with more than two digits are never sheets. The rules run on every i
 an improved rule also fixes older files.
 
 **Deadlines** come only from ILIAS. PFERD saves every crawled page to
-`<data_dir>/.pferd-pages/`; athena reads the exercise assignment pages of the newest run
-and takes the title (sheet number) and the labelled deadline. A changed deadline is
+`<data_dir>/.pferd-pages/`; athena reads the exercise pages of the newest run
+and takes each assignment's title (sheet number) and labelled deadline, also of past ones. A changed deadline is
 updated and logged; a deadline that disappears is kept. A date without a time is due at
 23:59.
 

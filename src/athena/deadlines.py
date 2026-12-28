@@ -85,15 +85,18 @@ async def apply_deadlines(
     """Set sheet deadlines from ILIAS assignments and commit.
 
     `crawler_modules` maps PFERD crawler names to module keys. An assignment
-    for a sheet athena hasn't indexed yet creates the sheet.
+    for a sheet athena hasn't indexed yet creates the sheet. If several assignments name
+    the same sheet (e.g. "Blatt 7" in both ILIAS courses of a module), the latest
+    deadline counts.
     """
     report = DeadlineReport()
     modules = {m.key: m for m in (await session.scalars(select(Module))).all()}
 
+    latest: dict[tuple[str, int], tuple[Module, ExerciseDeadline]] = {}
     for d in exercise_deadlines:
         key = crawler_modules.get(d.crawler)
         module = modules.get(key) if key else None
-        if module is None:
+        if key is None or module is None:
             if d.crawler not in report.unknown_crawlers:
                 report.unknown_crawlers.append(d.crawler)
             continue
@@ -101,9 +104,14 @@ async def apply_deadlines(
         if number is None:
             report.unmatched.append(f"{d.crawler}: {d.title}")
             continue
+        report.from_ilias += 1
+        current = latest.get((key, number))
+        if current is None or d.due_at > current[1].due_at:
+            latest[key, number] = (module, d)
+
+    for (_, number), (module, d) in latest.items():
         item = await _sheet(session, module, number, d.title)
         await _update(session, item, module, d.due_at, report)
-        report.from_ilias += 1
 
     await session.commit()
     return report

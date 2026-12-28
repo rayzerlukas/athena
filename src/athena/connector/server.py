@@ -40,7 +40,8 @@ How to use it:
   the relevant pages. Documents without bookmarks have no outline; search and read them.
 - Use list_modules to see the courses, list_files to browse a course's documents, and
   open_assignments for the open exercise sheets. A sheet is finished once it was
-  handed in on ILIAS or its deadline has passed; until then it is open. athena knows
+  handed in on ILIAS or its deadline has passed, and without a deadline some time after
+  it appeared (two weeks by default); until then it is open. athena knows
   no semesters, exam dates or lecture schedules; the modules are the current ones.
 - For exam preparation, find past exams of the module with list_files (folders and file
   names like "Klausur", "Altklausur", "Exam") or search_documents, read them with

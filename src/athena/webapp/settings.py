@@ -11,16 +11,18 @@ from sqlalchemy import func, select
 from starlette.requests import Request
 from starlette.responses import Response
 
-from athena import env_file, live_config
+from athena import env_file, jobs, live_config
 from athena.common.logging import get_logger
 from athena.config import Settings
-from athena.db.models import File
+from athena.db.models import File, Job, JobKind, JobState
 from athena.env_file import EnvFileError
 from athena.health import (
     Beat,
+    CrawlRecord,
     backup_problem,
     fmt_age,
     heartbeats,
+    last_crawls,
     parse_time,
     worker_interval,
 )
@@ -151,12 +153,19 @@ def _token(settings: Settings | None) -> str | None:
 UNKNOWN = Line("Unknown", "muted")
 
 
-def ilias_line(settings: Settings | None, sync: Sync | None) -> Line:
+def login_tested(test: Job | None, last: CrawlRecord | None) -> bool:
+    """A login test succeeded after the last sync: a failed sync is out of date."""
+    if test is None or test.state != JobState.DONE or test.finished_at is None:
+        return False
+    return last is None or test.finished_at > last.at
+
+
+def ilias_line(settings: Settings | None, sync: Sync | None, tested: bool) -> Line:
     if settings is None:
         return UNKNOWN
     if not settings.ilias_configured:
         return Line("Not set up", "warn")
-    if sync is not None and sync.check_login:
+    if sync is not None and sync.check_login and not tested:
         return Line("Check login", "warn")
     return Line("Login saved", "muted")
 
@@ -187,6 +196,8 @@ async def page(
         n_files = await session.scalar(select(func.count(File.id))) or 0
         n_unreadable = await count_unreadable(session)
         sync = await load_sync(session, now, site.tz)
+        last, _ = await last_crawls(session)
+        test = next(iter(await jobs.latest_jobs(session, JobKind.TEST_LOGIN, limit=1)), None)
     worker = beats.get("worker")
     fallback = settings.crawl_interval_minutes if settings else site.crawl_interval_minutes
     overridden = live_config.overridden()
@@ -202,7 +213,7 @@ async def page(
             "videos_fixed": VIDEOS in overridden,
             "env_file": env_file.path(),
             "intervals": interval_options(form.interval),
-            "ilias": ilias_line(settings, sync),
+            "ilias": ilias_line(settings, sync, login_tested(test, last)),
             "claude": claude_line(settings),
             "readable": settings is not None,
             "sync_header": sync,

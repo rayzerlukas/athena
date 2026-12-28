@@ -256,6 +256,12 @@ async def test_a_failed_sync(sessions, client):
     assert '<span class="g">ILIAS</span><span class="red">Check login</span>' in (
         http.get("/settings").text
     )
+    # a login test that succeeded since then clears it
+    async with sessions() as session:
+        now = dt.datetime.now(dt.UTC)
+        session.add(Job(kind="test_login", state=JobState.DONE, finished_at=now))
+        await session.commit()
+    assert '<span class="dim">Login saved</span>' in http.get("/settings").text
     # the header of the other pages says it too
     assert '<button class="sync num red" type="submit"' in http.get("/modules").text
 

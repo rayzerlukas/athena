@@ -54,17 +54,26 @@ if (new URLSearchParams(location.search).has("done")) {
   history.replaceState(null, "", location.pathname);
 }
 
-// Settings: save on change (without JavaScript there is a button). Shortly after it, since
-// arrow keys step through the values of a select; then the focus returns to the field.
+// Settings: save on change (without JavaScript there is a button). For a select shortly
+// after it, since arrow keys step through its values; leaving the page before that still
+// saves. After saving, the focus returns to the field.
 const FOCUS = "athena-focus";
 document.querySelectorAll("form[data-autosave]").forEach((form) => {
   let timer;
   form.addEventListener("change", (event) => {
     clearTimeout(timer);
-    timer = setTimeout(() => {
+    const save = () => {
+      timer = undefined;
       sessionStorage.setItem(FOCUS, event.target.id);
       form.requestSubmit();
-    }, 400);
+    };
+    if (event.target.tagName === "SELECT") timer = setTimeout(save, 400);
+    else save();
+  });
+  window.addEventListener("pagehide", () => {
+    if (timer === undefined) return;
+    clearTimeout(timer);
+    navigator.sendBeacon(form.action, new URLSearchParams(new FormData(form)));
   });
   const id = sessionStorage.getItem(FOCUS);
   sessionStorage.removeItem(FOCUS);

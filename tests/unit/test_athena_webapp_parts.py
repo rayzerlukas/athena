@@ -137,6 +137,7 @@ def test_jobs_and_a_dead_worker():
     running = sync(crawl_job(JobState.RUNNING), beat=dead, last=record(3))
     assert (running.state, running.text) == ("bad", "Syncing: The worker does not respond.")
     assert running.job and running.job.active and not running.job.poll
+    assert running.short == "Worker not running"  # in the header of the other pages
     # waiting long is normal while the worker is alive (a long crawl)
     waiting = crawl_job(JobState.QUEUED)
     waiting.requested_at = NOW - dt.timedelta(minutes=11)

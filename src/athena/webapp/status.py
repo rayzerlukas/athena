@@ -120,7 +120,8 @@ def sync_state(
         view = job_view(recent, worker, now)
         if view.active:
             state = "run" if view.poll else "bad"
-            return Sync(state, f"{view.title}: {view.text}", view.title, job=view)
+            short = view.title if view.poll else "Worker not running"
+            return Sync(state, f"{view.title}: {view.text}", short, job=view)
         # a job that failed without a crawl of its own (the worker stopped meanwhile)
         ended = recent.finished_at
         if view.state == "warn" and ended and (last is None or ended > last.at):

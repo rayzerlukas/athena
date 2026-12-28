@@ -225,6 +225,14 @@ def test_ilias_login_and_login_test(page: Page, indexed):
         page.goto("/settings")
         page.get_by_label("Sync", exact=True).select_option("Off")  # saved on change
         expect(message(page)).to_have_text("Saved")
+        # leaving the page at once still saves
+        page.get_by_label("Sync", exact=True).select_option("Every 6 hours")
+        nav(page, "Overview").click()
+        expect(page).to_have_url(f"{WEB_URL}/")
+        page.goto("/settings")
+        expect(page.get_by_label("Sync", exact=True)).to_have_value("360")
+        page.get_by_label("Sync", exact=True).select_option("Off")
+        expect(message(page)).to_have_text("Saved")
         wait_for_interval(env, "0")
 
         page.goto("/")

@@ -38,6 +38,7 @@ async def test_crawl_downloads_modules_from_the_database(session, settings, pdf,
     data = settings.data_dir
     (data / "os").mkdir(parents=True)
     (data / "os" / "Blatt01.pdf").write_bytes(pdf(["Übungsblatt 1"]))
+    (data / "os" / "Blatt02.pdf").write_bytes(pdf(["Abgabe: 23.11.2099, 09:00 Uhr"]))
     (data / "unknown").mkdir()
     url = "https://ilias.invalid/ilias.php?ass_id=1"
     for crawler in ("os", "gone"):  # `gone`: pages of a removed module, ignored
@@ -57,10 +58,15 @@ async def test_crawl_downloads_modules_from_the_database(session, settings, pdf,
 
     assert crawled == [("os", 11, data.resolve() / "os")]
     assert result.download_ok is True and result.status == "ok"
-    assert result.index.added == ["os/Blatt01.pdf"]
+    assert result.index.added == ["os/Blatt01.pdf", "os/Blatt02.pdf"]
     assert result.index.unknown_dirs == ["unknown"]
     sheet = await session.scalar(select(Item).where(Item.number == 1))
     assert sheet.due_at == dt.datetime(2099, 11, 16, 9, 0, tzinfo=TZ)
+    second = await session.scalar(select(Item).where(Item.number == 2))  # not in ILIAS
+    assert (second.due_at, second.due_source) == (
+        dt.datetime(2099, 11, 23, 9, 0, tzinfo=TZ),
+        "sheet",
+    )
 
     crawled.clear()
     await crawl_job.crawl_once(settings)

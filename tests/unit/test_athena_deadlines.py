@@ -240,15 +240,15 @@ async def test_same_sheet_number_in_two_courses_keeps_the_latest_deadline(sessio
     current = ExerciseDeadline("ti.1", "Übungsblatt 7", at(2027, 1, 11, 13, 15))
     previous = ExerciseDeadline("ti.2", "Übungsblatt 7", at(2026, 6, 22, 13, 15))
     report = await apply_deadlines(session, [current, previous], crawlers)
-    assert report.changed == ["ti#7: 2027-01-11T13:15:00+01:00"]
+    assert report.changed == ["ti#7: 2027-01-11T13:15:00+01:00 (ilias)"]
     assert (await apply_deadlines(session, [previous, current], crawlers)).changed == []
 
 
-async def test_deadlines_only_from_ilias(session, tmp_path, pdf, add_modules):
+async def test_deadlines_from_ilias(session, tmp_path, pdf, add_modules):
     await add_modules(session, {"os": "Betriebssysteme"})
     os_dir = tmp_path / "os"
     os_dir.mkdir(parents=True)
-    # the sheet text announces a deadline; athena must not read it
+    # the sheet text announces a deadline; `apply_deadlines` leaves it to the next step
     (os_dir / "Blatt01.pdf").write_bytes(pdf(["Übungsblatt 1\nAbgabe bis 28.10.2026, 12:00 Uhr"]))
     (os_dir / "Blatt03.pdf").write_bytes(pdf(["Übungsblatt 3\nAbgabe bis 11.11.2026 10:00"]))
     await index_files(session, tmp_path)
@@ -284,4 +284,4 @@ async def test_deadlines_only_from_ilias(session, tmp_path, pdf, add_modules):
     assert again.changed == []
     extended = [ExerciseDeadline("os", "Übungsblatt 3", at(2026, 11, 15, 9, 0))]
     later = await apply_deadlines(session, extended, {"os": "os"})
-    assert later.changed == ["os#3: 2026-11-15T09:00:00+01:00"]
+    assert later.changed == ["os#3: 2026-11-15T09:00:00+01:00 (ilias)"]

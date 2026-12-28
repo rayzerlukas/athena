@@ -2,8 +2,8 @@
 
 A sheet is **finished** as soon as its submission was found in ILIAS or its deadline has
 passed, whichever comes first; until then it is **open**. Without a deadline it counts as
-finished `max_age_days` after it appeared (`ATHENA_OPEN_SHEET_MAX_AGE_DAYS`): many
-modules give no deadlines in ILIAS, and their old sheets must not pile up. Nobody marks
+finished `max_age_days` after it appeared (`ATHENA_OPEN_SHEET_MAX_AGE_DAYS`): some
+sheets have no deadline that athena can read, and old ones must not pile up. Nobody marks
 sheets by hand. The connector and the web app both use this rule. All times are
 timezone-aware; "now" is passed in so the functions are easy to test.
 """

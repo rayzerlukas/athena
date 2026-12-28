@@ -17,11 +17,7 @@
     <div class="acts">{{ sync_button("Start first sync", go=True) }}</div>
   {% else %}
     <h1>{% if n_open %}{{ n_open }} open sheet{{ "s" if n_open != 1 }}{% else %}Nothing open{% endif %}</h1>
-    {% if sync.job %}
-    {% with job = sync.job %}{% include "_job.html" %}{% endwith %}
-    {% else %}
-    <p class="st num{% if sync.state == 'bad' %} red{% endif %}" role="status">{{ sync.text }}</p>
-    {% endif %}
+    {% with job = sync.job %}{% include "_sync.html" %}{% endwith %}
     {% if sync.note %}<p class="st num">{{ sync.note }}</p>{% endif %}
     <div class="acts">
       {% if sync.check_login %}<a class="b go" href="/ilias">Check login</a>{% endif %}

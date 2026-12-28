@@ -157,6 +157,66 @@ async def test_overview_before_the_first_crawl(sessions, client):
     assert re.search(r'<button class="b go" type="submit">.*?Start first sync</button>', html, re.S)
 
 
+async def test_first_start_after_the_workers_first_crawl(sessions, client, env):
+    """The worker crawls right after its start. Without a login or modules nothing is
+    downloaded: the first-start screens stay."""
+    async with sessions() as session:
+        await health.beat(session, "worker", {"state": "crawling"})
+    http = client()
+    assert "<h1>One step to go</h1>" in http.get("/").text  # also while it runs
+    async with sessions() as session:
+        await health.beat(session, "worker", {"state": "idle"})
+        nothing = {"status": "ok", "download_ok": None}
+        session.add(Event(source="crawler", action="crawl", data=nothing))
+        await session.commit()
+    assert "<h1>One step to go</h1>" in http.get("/").text
+    await a_module(sessions)
+    html = http.get("/").text
+    assert "<h1>Ready to go</h1>" in html and "Start first sync" in html
+    assert "Not synced yet" in http.get("/modules").text
+
+
+async def test_files_indexed_without_a_login_are_shown(sessions, client, env, data_dir, pdf):
+    env.write_text("")
+    (data_dir / "os").mkdir()
+    (data_dir / "os" / "Blatt01.pdf").write_bytes(pdf(["Aufgabe 1"]))
+    await a_module(sessions)
+    async with sessions() as session:
+        await index_files(session, data_dir)
+        nothing = {"status": "ok", "download_ok": None}
+        session.add(Event(source="crawler", action="crawl", data=nothing))
+        await session.commit()
+    html = client().get("/").text
+    assert "<h1>1 open sheet</h1>" in html and "Not synced yet" in html
+    assert "ILIAS login" in html  # the step left
+
+
+async def test_a_scheduled_crawl_is_polled(sessions, client, data_dir, pdf):
+    await populate(sessions, data_dir, pdf)
+    async with sessions() as session:
+        await health.beat(session, "worker", {"state": "crawling"})
+    http = client()
+    html = http.get("/").text
+    assert 'data-poll="/sync"' in html and "<noscript><meta" in html
+    assert 'data-poll="/sync"' in http.get("/sync").text
+    async with sessions() as session:
+        await health.beat(session, "worker", {"state": "idle"})
+    fragment = http.get("/sync").text
+    assert 'id="job"' in fragment and "Last sync" in fragment and "data-poll" not in fragment
+
+
+async def test_sheet_without_deadline_finishes_after_the_limit(sessions, client, data_dir, pdf):
+    await populate(sessions, data_dir, pdf)
+    async with sessions() as session:
+        old = dt.datetime.now(TZ) - dt.timedelta(days=10)
+        await session.execute(update(Item).where(Item.number == 3).values(created_at=old))
+        await session.commit()
+    assert "<b>Sheet 3</b>" in client().get("/").text
+    http = client(open_sheet_max_age_days=9)
+    assert "<b>Sheet 3</b>" not in http.get("/").text
+    assert "OS Sheet 3, No date, Finished" in http.get("/semester").text
+
+
 async def test_overview_nothing_open(sessions, client, data_dir, pdf):
     (data_dir / "os").mkdir()
     (data_dir / "os" / "Skript.pdf").write_bytes(pdf(["Kapitel 1"]))
@@ -164,7 +224,9 @@ async def test_overview_nothing_open(sessions, client, data_dir, pdf):
     async with sessions() as session:
         await index_files(session, data_dir)
         await extract_pending(session, data_dir)
-        session.add(Event(source="crawler", action="crawl", data={"status": "ok"}))
+        session.add(
+            Event(source="crawler", action="crawl", data={"status": "ok", "download_ok": True})
+        )
         await session.commit()
     html = client().get("/").text
     assert "<h1>Nothing open</h1>" in html and 'class="owl sleep"' in html
@@ -191,6 +253,9 @@ async def test_a_failed_sync(sessions, client):
     html = http.get("/").text
     assert "ILIAS rejected the login or could not be reached." in html
     assert '<a class="b go" href="/ilias">Check login</a>' in html
+    assert '<span class="g">ILIAS</span><span class="red">Check login</span>' in (
+        http.get("/settings").text
+    )
     # the header of the other pages says it too
     assert '<button class="sync num red" type="submit"' in http.get("/modules").text
 
@@ -242,6 +307,8 @@ async def test_sync_now(sessions, client):
     page = http.get("/").text
     assert "noscript" not in page and "The worker does not respond" in page
     assert "disabled" in button(page)
+    async with sessions() as session:
+        await health.beat(session, "worker", {"state": "crawling"})
     running = await set_job(state=JobState.RUNNING, progress="download")
     assert "Syncing: downloading" in running and "data-poll" in running
     done = await set_job(
@@ -359,6 +426,16 @@ async def test_modules_list_and_add(sessions, client):
     async with sessions() as session:
         la = await session.scalar(select(Module).where(Module.key == "la"))
     assert la is not None and la.ilias_refs == [77] and la.name == "la"
+
+
+async def test_module_input_is_forgiving(sessions, client):
+    """Keys are shown in capitals, so they are typed like that; ILIAS has short links."""
+    http = client()
+    refs = "https://ilias.example/goto.php/crs/2801101 https://ilias.example/goto.php?target=crs_7"
+    assert post(http, "/modules", {"key": "OS", "refs": refs}).status_code == 303
+    async with sessions() as session:
+        (module,) = await session.scalars(select(Module))
+    assert (module.key, module.ilias_refs) == ("os", [2801101, 7])
 
 
 @pytest.mark.parametrize(
@@ -609,6 +686,11 @@ async def test_settings_config_error_and_unreadable_settings(client, monkeypatch
     http = client(load_settings=broken)
     page = http.get("/settings")
     assert page.status_code == 200 and "can&#39;t be read" in page.text
+    # nothing invented: ILIAS, Claude, the interval and the next sync are unknown
+    assert page.text.count("Not set up") == 1  # the backup
+    assert page.text.count(">Unknown</") == 4
+    assert re.search(r'<select class="sel" id="interval"[^>]* disabled>', page.text)
+    assert "a value that is not valid" in http.get("/").text
     assert SECRET not in page.text
     response = post(http, "/settings", {"interval": "30"}, page="/settings")
     assert response.status_code == 400 and SECRET not in response.text

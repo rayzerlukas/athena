@@ -104,6 +104,7 @@ def _serve_web(settings: Settings) -> None:
         max_pages=settings.mcp_max_pages,
         tz=ZoneInfo(settings.timezone),
         crawl_interval_minutes=settings.crawl_interval_minutes,
+        open_sheet_max_age_days=settings.open_sheet_max_age_days,
     )
     log.info("web process listening", host=settings.web_host, port=settings.web_port)
     uvicorn.run(app, host=settings.web_host, port=settings.web_port, log_level="warning")

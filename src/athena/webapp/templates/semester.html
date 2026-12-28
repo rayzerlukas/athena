@@ -10,7 +10,7 @@
   <div><p class="n" data-show="title">{{ selected.title }}</p><p class="num dim" data-show="due">{{ selected.due }}</p></div>
   <span data-show="state">{{ selected.state }}</span>
 </div>
-<div class="map w{{ columns|length }}">
+<div class="map w{{ columns|length }}{% if rows|length > 5 %} many{% endif %}">
   <div class="wk c0"></div>
   {% for c in columns %}
   <div class="wk num{% if c.now %} now{% endif %}"{% if c.now %} aria-label="This week, from {{ c.day }} {{ c.month }}"{% endif %}>{% if c.month %}<b>{{ c.day }}</b>{{ c.month }}{% else %}{{ c.day }}{% endif %}</div>

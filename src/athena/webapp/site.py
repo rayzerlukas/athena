@@ -17,9 +17,11 @@ from starlette.exceptions import HTTPException
 from starlette.requests import Request
 from starlette.responses import HTMLResponse, RedirectResponse
 
+from athena.assignments import DEFAULT_MAX_AGE_DAYS, is_finished
 from athena.common.logging import get_logger
 from athena.common.version import app_version
 from athena.config import Settings
+from athena.db.models import Item
 from athena.modules import KEY_PATTERN
 from athena.webapp.csrf import FIELD, Csrf
 from athena.webapp.status import Sync, load_sync
@@ -82,6 +84,8 @@ class Site:
     tz: ZoneInfo
     crawl_interval_minutes: int = 180
     """The web process's own setting; the worker's heartbeat wins (`health.worker_interval`)."""
+    open_sheet_max_age_days: int = DEFAULT_MAX_AGE_DAYS
+    """How long a sheet without a deadline counts as open (`athena.assignments`)."""
     load_settings: Callable[[], Settings] = Settings.load
     """Current settings, read again on each request (the settings page)."""
     csrf: Csrf = field(default_factory=Csrf)
@@ -94,6 +98,9 @@ class Site:
             lstrip_blocks=True,
         )
     )
+
+    def finished(self, item: Item, now: dt.datetime) -> bool:
+        return is_finished(item, now, self.open_sheet_max_age_days)
 
     def now(self) -> dt.datetime:
         return dt.datetime.now(self.tz)

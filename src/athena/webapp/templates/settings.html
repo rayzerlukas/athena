@@ -1,8 +1,8 @@
 {% extends "_page.html" %}
 {% block title %}Settings · athena{% endblock %}
 {% block heading %}Settings{% endblock %}
-{% macro row(href, title, text, bad) %}
-<a class="r" href="{{ href }}"><span class="g">{{ title }}</span><span class="{{ 'red' if bad else 'dim' }}">{{ text }}</span>{{ ui.icon("go") }}</a>
+{% macro row(href, title, line) %}
+<a class="r" href="{{ href }}"><span class="g">{{ title }}</span><span class="{{ 'red' if line.state == 'warn' else 'dim' }}">{{ line.text }}</span>{{ ui.icon("go") }}</a>
 {% endmacro %}
 {% macro state(line) %}
 <span class="{{ 'red' if line.state == 'warn' else 'dim' if line.state == 'muted' else '' }}">{{ line.text }}</span>{% if line.note %}<br><small class="dim">{{ line.note }}</small>{% endif %}
@@ -12,13 +12,13 @@
 {% if not env_file %}<p class="note red">There is no settings file (<code>ATHENA_ENV_FILE</code>), so nothing can be saved here.</p>{% endif %}
 <div class="cols">
   <div class="box">
-    {{ row("/ilias", "ILIAS", "Login saved" if ilias_set else "Not set up", not ilias_set) }}
-    {{ row("/connector", "Claude", "Token set" if token_set else "Not set up", not token_set) }}
+    {{ row("/ilias", "ILIAS", ilias) }}
+    {{ row("/connector", "Claude", claude) }}
     <form method="post" action="/settings" data-autosave>
       <input type="hidden" name="{{ csrf_field }}" value="{{ csrf_token }}">
       <div class="r">
         <label class="g" for="interval">Sync{% if form.errors.get("interval") %}<small id="interval-error" class="error">{{ form.errors.get("interval") }}</small>{% endif %}</label>
-        <select class="sel" id="interval" name="interval"{% if form.errors.get("interval") %} aria-invalid="true" aria-describedby="interval-error"{% endif %}{% if interval_fixed or not env_file %} disabled{% endif %}>
+        <select class="sel" id="interval" name="interval"{% if form.errors.get("interval") %} aria-invalid="true" aria-describedby="interval-error"{% endif %}{% if interval_fixed or not env_file or not readable %} disabled{% endif %}>
           {% for value, label in intervals %}
           <option value="{{ value }}"{% if value == form.interval %} selected{% endif %}>{{ label }}</option>
           {% endfor %}
@@ -26,9 +26,9 @@
       </div>
       <div class="r">
         <label class="g" for="videos">Download videos</label>
-        <input class="sw" type="checkbox" role="switch" id="videos" name="videos"{% if form.videos %} checked{% endif %}{% if videos_fixed or not env_file %} disabled{% endif %}>
+        <input class="sw" type="checkbox" role="switch" id="videos" name="videos"{% if form.videos %} checked{% endif %}{% if videos_fixed or not env_file or not readable %} disabled{% endif %}>
       </div>
-      <noscript><div class="r"><button class="b" type="submit"{% if not env_file or (interval_fixed and videos_fixed) %} disabled{% endif %}>Save</button></div></noscript>
+      <noscript><div class="r"><button class="b" type="submit"{% if not env_file or not readable or (interval_fixed and videos_fixed) %} disabled{% endif %}>Save</button></div></noscript>
     </form>
   </div>
   <dl class="box kv num">

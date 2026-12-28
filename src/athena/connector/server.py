@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from athena.assignments import open_sheets, sheet_is_open
+from athena.assignments import DEFAULT_MAX_AGE_DAYS, open_sheets, sheet_is_open
 from athena.db.models import (
     File,
     Item,
@@ -202,6 +202,7 @@ def build_server(
     max_pages: int = 20,
     tz: ZoneInfo = DEFAULT_TZ,
     crawl_interval_minutes: int = 180,
+    open_sheet_max_age_days: int = DEFAULT_MAX_AGE_DAYS,
 ) -> MCPServer:
     """The MCP server; times in results are converted to `tz`.
 
@@ -366,7 +367,7 @@ def build_server(
         files = select(func.count(File.id)).where(File.module_id == Module.id).scalar_subquery()
         n_open_sheets = (
             select(func.count(Item.id))
-            .where(Item.module_id == Module.id, sheet_is_open(now))
+            .where(Item.module_id == Module.id, sheet_is_open(now, open_sheet_max_age_days))
             .scalar_subquery()
         )
         stmt = select(Module, files, n_open_sheets).order_by(Module.key)
@@ -423,12 +424,13 @@ def build_server(
 
         A sheet is open until it was handed in on ILIAS or its deadline has passed,
         whichever comes first. Sheets without a deadline in ILIAS (due_at null: deadline
-        unknown) stay open until they are handed in. Times are local with their UTC offset.
+        unknown) are listed only for a while after they appeared (two weeks by default),
+        so an old one may be missing here. Times are local with their UTC offset.
         crawl says how fresh athena's data is; mention it to the user if crawl.stale.
         """
         now = dt.datetime.now(dt.UTC)
         async with sessions() as session:
-            sheets = await open_sheets(session, now)
+            sheets = await open_sheets(session, now, open_sheet_max_age_days)
             items = {
                 i.id: i
                 for i in (

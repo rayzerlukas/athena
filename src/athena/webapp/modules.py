@@ -25,7 +25,7 @@ MAX_NAME = 200
 MAX_REFS = 20
 _KEY = re.compile(KEY_PATTERN)
 _REF_IN_URL = re.compile(r"[?&]ref_id=(\d+)")
-_TARGET_IN_URL = re.compile(r"target=[a-z]+_(\d+)")
+_TARGET_IN_URL = re.compile(r"target=[a-z]+_(\d+)|goto\.php/[a-z]+/(\d+)")
 
 
 @dataclass
@@ -42,7 +42,7 @@ class ModuleForm:
             if not part:
                 continue
             match = _REF_IN_URL.search(part) or _TARGET_IN_URL.search(part)
-            number = match.group(1) if match else part
+            number = next(filter(None, match.groups())) if match else part
             if not number.isascii() or not number.isdigit() or int(number) <= 0:
                 self.errors["refs"] = (
                     f"“{part[:60]}” is not an ILIAS course link (nor the number after ref_id=)."
@@ -87,7 +87,7 @@ async def form_page(site: Site, request: Request, form: ModuleForm | None = None
 async def add(site: Site, request: Request) -> Response:
     data = await site.form(request)
     form = ModuleForm(
-        key=str(data.get("key") or "").strip(),
+        key=str(data.get("key") or "").strip().lower(),
         name=" ".join(str(data.get("name") or "").split()),
         refs=str(data.get("refs") or ""),
     )

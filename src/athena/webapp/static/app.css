@@ -73,8 +73,8 @@ progress::-webkit-progress-bar{background:#2c3548}progress::-webkit-progress-val
 .eye.n .f{fill:var(--sky)}.eye.n .p{fill:#0b1020}
 .eye.d{stroke:#6d7a96}
 .map{display:grid;grid-template-columns:170px repeat(var(--w),minmax(0,1fr))}
-/* the number of week columns (semester.py: MAX_WEEKS + 2); no inline styles, see the CSP */
-.w1{--w:1}.w2{--w:2}.w3{--w:3}.w4{--w:4}.w5{--w:5}.w6{--w:6}.w7{--w:7}.w8{--w:8}.w9{--w:9}.w10{--w:10}.w11{--w:11}.w12{--w:12}.w13{--w:13}.w14{--w:14}.w15{--w:15}.w16{--w:16}.w17{--w:17}.w18{--w:18}.w19{--w:19}.w20{--w:20}.w21{--w:21}.w22{--w:22}.w23{--w:23}.w24{--w:24}.w25{--w:25}.w26{--w:26}
+/* the number of week columns (semester.py: MAX_WEEKS + 3); no inline styles, see the CSP */
+.w1{--w:1}.w2{--w:2}.w3{--w:3}.w4{--w:4}.w5{--w:5}.w6{--w:6}.w7{--w:7}.w8{--w:8}.w9{--w:9}.w10{--w:10}.w11{--w:11}.w12{--w:12}.w13{--w:13}.w14{--w:14}.w15{--w:15}.w16{--w:16}.w17{--w:17}.w18{--w:18}.w19{--w:19}.w20{--w:20}.w21{--w:21}.w22{--w:22}.w23{--w:23}.w24{--w:24}.w25{--w:25}.w26{--w:26}.w27{--w:27}
 .map>*{border-top:1px solid var(--line);min-height:76px;display:flex;flex-wrap:wrap;align-items:center;justify-content:center}
 .map .wk{border:0;flex-wrap:nowrap;min-height:52px;flex-direction:column;font-size:14px;line-height:1.2;color:var(--dim)}
 .map .wk b{font-weight:500;color:var(--ink);font-size:16px}
@@ -129,6 +129,9 @@ summary{cursor:pointer;min-height:44px;display:flex;align-items:center;color:var
  .map .wk{align-items:flex-start;font-size:13px}.map .wk.now,.map .now.z{border-radius:0}.map .wk.now{padding-left:8px}
  .map .m small{display:none}.map .m{justify-content:center;padding:0;border:0;color:var(--sky);font-weight:600}.map .m .s{display:inline}.map .m .l{display:none}.map .c0{border:0}
  .map a{flex-direction:row;max-width:76px;min-height:44px}
+ /* more than five modules: the number below the eye; from about nine on the map scrolls */
+ .many{overflow-x:auto;grid-auto-columns:minmax(36px,1fr)}.many .wk{position:sticky;left:0;z-index:1;background:var(--bg)}.many .wk.now{background:var(--up)}
+ .many a{flex-direction:column;gap:2px;padding-block:4px}.many .m{font-size:14px}
 }
 @media(max-width:700px){
  .in{padding-inline:16px}

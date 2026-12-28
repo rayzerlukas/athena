@@ -149,10 +149,11 @@ def test_dashboard(indexed):
     """The overview renders the fixture data; `/files/<id>` serves an indexed PDF."""
     env = indexed["env"]
     deadline = time.monotonic() + 90
-    while "Last sync" not in (page := httpx.get(WEB_URL + "/").text):
+    while "<h1>2 open sheets</h1>" not in (page := httpx.get(WEB_URL + "/").text):
         assert time.monotonic() < deadline, "worker did not record its crawl"
         time.sleep(2)
-    assert "<h1>2 open sheets</h1>" in page and "0 of 2 finished" in page
+    assert "0 of 2 finished" in page
+    assert "Not synced yet" in page  # local files only: there is no ILIAS login
     assert re.search(r"<b>Sheet 1</b><span>[^<]+, 09:00</span>", page)  # from ILIAS
     assert '<b>Sheet 2</b><span class="dim">No date</span>' in page
 

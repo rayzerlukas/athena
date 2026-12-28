@@ -15,6 +15,7 @@ marked 🔒; they belong in the env file, never in the database or git.
 | `ATHENA_LOG_LEVEL` | `INFO` | `DEBUG`, `INFO`, `WARNING`, `ERROR` |
 | `ATHENA_LOG_JSON` | `true` | JSON logs; `false` for readable console output |
 | `ATHENA_TIMEZONE` | `Europe/Berlin` | Interprets dates on ILIAS pages; connector and web app show times in it, with UTC offset |
+| `ATHENA_OPEN_SHEET_MAX_AGE_DAYS` | `14` | Sheets without a deadline count as open for this many days after they appeared, then as finished |
 | `ATHENA_HEALTHCHECK_URL` | – | URL the worker requests (GET) after every successful crawl, e.g. a healthchecks.io ping |
 | `ATHENA_ILIAS_USERNAME` | – | KIT account (`uxxxx`); without it the worker only indexes local files |
 | `ATHENA_ILIAS_PASSWORD` 🔒 | – | KIT password |

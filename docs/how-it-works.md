@@ -71,7 +71,8 @@ updated and logged; a deadline that disappears is kept. A date without a time is
 Submissions are left out of search unless requested.
 
 A sheet is **finished** once it is submitted or its deadline has passed, whichever comes
-first; until then it is **open**. A sheet with neither stays open. Sheets cannot be marked
+first; until then it is **open**. Without a deadline in ILIAS it counts as open for
+`ATHENA_OPEN_SHEET_MAX_AGE_DAYS` after it appeared, then as finished. Sheets cannot be marked
 by hand; those marked as submitted in an earlier version stay finished.
 
 ## Extraction and search

@@ -3,6 +3,7 @@ wrong, and the setup steps on a first start. Also the job line the page polls an
 `/files/<id>`."""
 
 import datetime as dt
+from collections.abc import Callable
 from dataclasses import dataclass
 from urllib.parse import quote
 from zoneinfo import ZoneInfo
@@ -13,15 +14,14 @@ from starlette.requests import Request
 from starlette.responses import FileResponse, Response
 
 from athena import jobs
-from athena.assignments import is_finished
 from athena.common.logging import get_logger
 from athena.config import Settings
 from athena.db.models import File, Item, ItemKind, JobKind, Module
-from athena.health import heartbeats, last_crawls, worker_interval
+from athena.health import heartbeats, last_crawls, last_download_at, worker_interval
 from athena.live_config import usable_token
 from athena.timefmt import fmt_when
 from athena.webapp.site import Site, not_found, path_id, redirect
-from athena.webapp.status import POLL_SECONDS, alerts, job_view, sync_state
+from athena.webapp.status import POLL_SECONDS, Alert, alerts, job_view, load_sync, sync_state
 
 log = get_logger("athena.webapp")
 
@@ -64,7 +64,10 @@ async def load_sheets(session: AsyncSession) -> list[tuple[Module, list[Item]]]:
 
 
 def module_views(
-    sheets: list[tuple[Module, list[Item]]], now: dt.datetime, tz: ZoneInfo
+    sheets: list[tuple[Module, list[Item]]],
+    now: dt.datetime,
+    tz: ZoneInfo,
+    is_finished: Callable[[Item], bool],
 ) -> list[ModuleView]:
     """The modules by their next deadline; those without one, then those without open
     sheets, come last."""
@@ -74,7 +77,7 @@ def module_views(
 
     found: list[tuple[tuple[int, dt.datetime], ModuleView]] = []
     for module, items in sheets:
-        still_open = sorted((i for i in items if not is_finished(i, now)), key=due)
+        still_open = sorted((i for i in items if not is_finished(i)), key=due)
         views = [
             SheetView(sheet_label(i), fmt_when(i.due_at, now, tz) if i.due_at else "")
             for i in still_open
@@ -139,12 +142,21 @@ async def dashboard(site: Site, request: Request) -> Response:
         last, success_at = await last_crawls(session)
         latest = next(iter(await jobs.latest_jobs(session, JobKind.CRAWL, limit=1)), None)
         sheets = await load_sheets(session)
+        synced_at = await last_download_at(session)
+        has_files = await session.scalar(select(File.id).limit(1)) is not None
     worker = beats.get("worker")
     interval = worker_interval(worker, site.crawl_interval_minutes)
-    sync = sync_state(now, site.tz, latest, worker, last, success_at)
+    sync = sync_state(now, site.tz, latest, worker, last, synced_at)
     settings = current_settings(site)
     steps = setup_steps(settings, len(sheets))
-    open_items = [i for _, items in sheets for i in items if not is_finished(i, now)]
+    open_items = [i for _, items in sheets for i in items if not site.finished(i, now)]
+    # Nothing here yet. The worker crawls right after its start, without a login or modules
+    # too: such a crawl is no sync (`sync_state`), and while it runs the setup stays. Files
+    # indexed without a download are never hidden behind the setup.
+    fresh = not has_files and (sync.state == "none" or (sync.poll and synced_at is None))
+    found = alerts(now, site.tz, beats, last, success_at, interval)
+    if settings is None:
+        found.insert(0, Alert("Settings", "The settings file has a value that is not valid."))
     return await site.render(
         request,
         "dashboard.html",
@@ -152,19 +164,17 @@ async def dashboard(site: Site, request: Request) -> Response:
             "active": "overview",
             "sync_header": None,  # the page itself shows it
             "sync": sync,
-            "alerts": alerts(now, site.tz, beats, last, success_at, interval),
+            "alerts": found,
             "setup": steps,
             "next_step": next((s for s in steps if not s.done), None),
             "steps_left": sum(not s.done for s in steps),
-            # a crawl without a login still indexes files already there, so a setup that
-            # is not finished doesn't hide what athena already has
-            "first_start": sync.state == "none" and bool(steps),
-            "ready": sync.state == "none" and settings is not None and not steps,
-            "modules": module_views(sheets, now, site.tz),
+            "first_start": fresh and bool(steps),
+            "ready": fresh and sync.state == "none" and settings is not None and not steps,
+            "modules": module_views(sheets, now, site.tz, lambda i: site.finished(i, now)),
             "n_open": len(open_items),
             "mood": mood(open_items, sync.state == "run", now, site.tz),
             "poll_seconds": POLL_SECONDS,
-            "head_refresh": POLL_SECONDS * 2 if sync.job and sync.job.poll else None,
+            "head_refresh": POLL_SECONDS * 2 if sync.poll or (sync.job and sync.job.poll) else None,
         },
     )
 
@@ -193,13 +203,27 @@ async def job_fragment(site: Site, request: Request) -> Response:
         raise not_found()
     async with site.sessions() as session:
         job = await jobs.get_job(session, job_id)
+        worker = (await heartbeats(session)).get("worker")
     if job is None:
         raise not_found()
     return await site.render(
         request,
         "_job.html",
-        {"job": job_view(job), "poll_seconds": POLL_SECONDS, "sync_header": None},
+        {
+            "job": job_view(job, worker, site.now()),
+            "poll_seconds": POLL_SECONDS,
+            "sync_header": None,
+        },
     )
+
+
+async def sync_fragment(site: Site, request: Request) -> Response:
+    """The line of a scheduled crawl, for the polling script: once it no longer polls,
+    the script reloads the overview."""
+    async with site.sessions() as session:
+        sync = await load_sync(session, site.now(), site.tz)
+    context = {"sync": sync, "job": sync.job if sync else None, "poll_seconds": POLL_SECONDS}
+    return await site.render(request, "_sync.html", context | {"sync_header": None})
 
 
 async def document(site: Site, request: Request) -> Response:

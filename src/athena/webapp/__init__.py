@@ -39,6 +39,7 @@ from starlette.responses import JSONResponse, RedirectResponse, Response
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
+from athena.assignments import DEFAULT_MAX_AGE_DAYS
 from athena.config import Settings
 from athena.webapp import connector, dashboard, documents, ilias, modules, semester, settings
 from athena.webapp.csrf import Csrf
@@ -68,6 +69,7 @@ def create_site(
     data_dir: Path,
     tz: ZoneInfo,
     crawl_interval_minutes: int = 180,
+    open_sheet_max_age_days: int = DEFAULT_MAX_AGE_DAYS,
     load_settings: Callable[[], Settings] = Settings.load,
     csrf: Csrf | None = None,
 ) -> Starlette:
@@ -77,6 +79,7 @@ def create_site(
         data_dir,
         tz,
         crawl_interval_minutes=crawl_interval_minutes,
+        open_sheet_max_age_days=open_sheet_max_age_days,
         load_settings=load_settings,
         csrf=csrf or Csrf(),
     )
@@ -95,6 +98,7 @@ def create_site(
         routes=[
             route("/", dashboard.dashboard),
             route("/crawl", dashboard.crawl_now, ["POST"]),
+            route("/sync", dashboard.sync_fragment),
             route("/jobs/{job_id:int}", dashboard.job_fragment),
             route("/files/{file_id:int}", dashboard.document),
             route("/modules", modules.modules_page),

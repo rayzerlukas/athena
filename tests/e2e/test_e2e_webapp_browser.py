@@ -180,8 +180,9 @@ def test_module_crawl_sheets_and_delete(page: Page, indexed):
         page.get_by_role("button", name="Sync now").click()
         expect(job_box(page)).to_be_visible()
         # the line polls /jobs/<id> (app.js), then the page reloads itself
-        expect(page.get_by_text("Last sync")).to_be_visible(timeout=JOB_TIMEOUT_MS)
-        expect(job_box(page)).to_have_count(0)
+        note = page.get_by_text("Nothing was downloaded: there is no ILIAS login.")
+        expect(note).to_be_visible(timeout=JOB_TIMEOUT_MS)
+        expect(page.locator("[data-poll]")).to_have_count(0)
         expect(page).to_have_url(f"{WEB_URL}/")
         expect(page.get_by_role("button", name="Sync now")).to_be_enabled()
 

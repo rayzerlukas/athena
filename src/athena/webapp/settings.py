@@ -28,6 +28,7 @@ from athena.live_config import ConfigError
 from athena.timefmt import fmt_past
 from athena.webapp.documents import count_unreadable
 from athena.webapp.site import Site, redirect
+from athena.webapp.status import Sync, load_sync
 
 log = get_logger("athena.webapp")
 
@@ -134,8 +135,10 @@ def backup_line(backup: Beat | None, now: dt.datetime, tz: ZoneInfo) -> Line:
 
 
 def interval_options(current: str) -> list[tuple[str, str]]:
+    if not current:  # the settings can't be read
+        return [("", "Unknown")]
     options = [(str(minutes), label) for minutes, label in INTERVALS.items()]
-    if current and current not in dict(options):
+    if current not in dict(options):
         options.insert(0, (current, f"Every {current} min" if current.isdigit() else current))
     return options
 
@@ -143,6 +146,27 @@ def interval_options(current: str) -> list[tuple[str, str]]:
 def _token(settings: Settings | None) -> str | None:
     secret = settings.mcp_token if settings else None
     return secret.get_secret_value() if secret else None
+
+
+UNKNOWN = Line("Unknown", "muted")
+
+
+def ilias_line(settings: Settings | None, sync: Sync | None) -> Line:
+    if settings is None:
+        return UNKNOWN
+    if not settings.ilias_configured:
+        return Line("Not set up", "warn")
+    if sync is not None and sync.check_login:
+        return Line("Check login", "warn")
+    return Line("Login saved", "muted")
+
+
+def claude_line(settings: Settings | None) -> Line:
+    if settings is None:
+        return UNKNOWN
+    if live_config.usable_token(_token(settings)) is None:
+        return Line("Not set up", "warn")
+    return Line("Token set", "muted")
 
 
 async def page(
@@ -162,6 +186,7 @@ async def page(
         beats = await heartbeats(session)
         n_files = await session.scalar(select(func.count(File.id))) or 0
         n_unreadable = await count_unreadable(session)
+        sync = await load_sync(session, now, site.tz)
     worker = beats.get("worker")
     fallback = settings.crawl_interval_minutes if settings else site.crawl_interval_minutes
     overridden = live_config.overridden()
@@ -177,8 +202,10 @@ async def page(
             "videos_fixed": VIDEOS in overridden,
             "env_file": env_file.path(),
             "intervals": interval_options(form.interval),
-            "ilias_set": bool(settings and settings.ilias_configured),
-            "token_set": live_config.usable_token(_token(settings)) is not None,
+            "ilias": ilias_line(settings, sync),
+            "claude": claude_line(settings),
+            "readable": settings is not None,
+            "sync_header": sync,
             "worker": worker_line(worker, now),
             "next_sync": next_sync(worker, worker_interval(worker, fallback), now, site.tz),
             "backup": backup_line(beats.get("backup"), now, site.tz),

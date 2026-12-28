@@ -11,7 +11,7 @@ from starlette.testclient import TestClient
 from test_athena_web import ACCEPT, INITIALIZE, serving
 from test_athena_webapp import ORIGIN, post, token, web_events
 
-from athena import env_file, jobs, live_config
+from athena import env_file, health, jobs, live_config
 from athena.db.models import Event, Job, JobState
 from athena.modules import add_module
 from athena.web import create_web_app
@@ -206,6 +206,8 @@ async def test_login_test_job(sessions, client, env):
     stuck = await set_job(requested_at=dt.datetime.now(dt.UTC) - dt.timedelta(minutes=11))
     assert "The worker does not respond" in stuck
     assert "data-poll" not in stuck
+    async with sessions() as session:
+        await health.beat(session, "worker", {"state": "idle"})
     running = await set_job(state=JobState.RUNNING, progress="login")
     assert "Testing: logging in to ILIAS" in running and "data-poll" in running
     done = await set_job(
@@ -221,6 +223,11 @@ async def test_login_test_job(sessions, client, env):
     )
     assert "Login failed: ILIAS rejected the login" in failed
     assert "Login failed" in http.get("/ilias").text
+    # another setting changes nothing; after a new password the result is out of date
+    assert post(http, "/settings", {"interval": "60"}, page="/settings").status_code == 303
+    assert "Login failed" in http.get("/ilias").text
+    assert post(http, "/ilias", {"password": "neu"}, page="/ilias").status_code == 303
+    assert "Login failed" not in http.get("/ilias").text
 
 
 async def test_login_test_needs_credentials_and_a_queue(sessions, client, env, monkeypatch):
@@ -411,7 +418,9 @@ async def test_open_steps_after_the_first_crawl(sessions, client, env):
     remove(env, "ATHENA_MCP_TOKEN")
     async with sessions() as session:
         await add_module(session, "os", [1], "Betriebssysteme")
-        session.add(Event(source="crawler", action="crawl", data={"status": "ok"}))
+        session.add(
+            Event(source="crawler", action="crawl", data={"status": "ok", "download_ok": True})
+        )
         await session.commit()
     http = client()
     html = http.get("/").text

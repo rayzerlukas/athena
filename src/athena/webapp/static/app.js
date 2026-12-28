@@ -54,9 +54,21 @@ if (new URLSearchParams(location.search).has("done")) {
   history.replaceState(null, "", location.pathname);
 }
 
-// Settings: save on change (without JavaScript there is a button).
+// Settings: save on change (without JavaScript there is a button). Shortly after it, since
+// arrow keys step through the values of a select; then the focus returns to the field.
+const FOCUS = "athena-focus";
 document.querySelectorAll("form[data-autosave]").forEach((form) => {
-  form.addEventListener("change", () => form.requestSubmit());
+  let timer;
+  form.addEventListener("change", (event) => {
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      sessionStorage.setItem(FOCUS, event.target.id);
+      form.requestSubmit();
+    }, 400);
+  });
+  const id = sessionStorage.getItem(FOCUS);
+  sessionStorage.removeItem(FOCUS);
+  if (id) document.getElementById(id)?.focus();
 });
 
 // Semester: show the clicked sheet without loading the page.

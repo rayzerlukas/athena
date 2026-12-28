@@ -24,6 +24,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from starlette.types import ASGIApp, Receive, Scope, Send
 
+from athena.assignments import DEFAULT_MAX_AGE_DAYS
 from athena.connector.app import MCP_PATH, BearerAuth, TokenProvider, create_mcp_app
 from athena.connector.server import DEFAULT_TZ
 from athena.live_config import MIN_TOKEN_LENGTH, usable_token
@@ -84,6 +85,7 @@ def create_web_app(
     max_pages: int = 20,
     tz: ZoneInfo = DEFAULT_TZ,
     crawl_interval_minutes: int = 180,
+    open_sheet_max_age_days: int = DEFAULT_MAX_AGE_DAYS,
 ) -> WebApp:
     """Build the ASGI app. Every `/mcp*` request needs the token, whatever the listen
     address: a proxy on the same machine (Tailscale Funnel, app_proxy) connects from
@@ -101,6 +103,7 @@ def create_web_app(
             max_pages=max_pages,
             tz=tz,
             crawl_interval_minutes=crawl_interval_minutes,
+            open_sheet_max_age_days=open_sheet_max_age_days,
         ),
         provider,
     )
@@ -109,5 +112,6 @@ def create_web_app(
         data_dir,
         tz,
         crawl_interval_minutes=crawl_interval_minutes,
+        open_sheet_max_age_days=open_sheet_max_age_days,
     )
     return WebApp(connector, site)

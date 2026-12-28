@@ -90,6 +90,8 @@ class CrawlRecord:
     """`ok`, `failed` (ILIAS download failed) or `error` (the crawl raised)."""
     error: str | None = None
     """For `error`: the exception's class name, never its message."""
+    downloaded: bool = True
+    """False when nothing was downloaded: no ILIAS login or no modules (or it failed)."""
 
 
 async def last_crawls(session: AsyncSession) -> tuple[CrawlRecord | None, dt.datetime | None]:
@@ -108,9 +110,23 @@ async def last_crawls(session: AsyncSession) -> tuple[CrawlRecord | None, dt.dat
         data = last.data or {}
         error = data.get("error")
         record = CrawlRecord(
-            last.created_at, str(data.get("status") or "?"), str(error) if error else None
+            last.created_at,
+            str(data.get("status") or "?"),
+            str(error) if error else None,
+            downloaded=data.get("download_ok") is True,
         )
     return record, success_at
+
+
+async def last_download_at(session: AsyncSession) -> dt.datetime | None:
+    """When a crawl last downloaded from ILIAS. A crawl without a login or modules is
+    `ok` too, but only indexes files that are already there."""
+    return await session.scalar(
+        select(Event.created_at)
+        .where(Event.action == "crawl", Event.data["download_ok"].as_boolean().is_(True))
+        .order_by(Event.id.desc())
+        .limit(1)
+    )
 
 
 WORKER_NOT_RUNNING = "worker not running, nothing is being crawled"

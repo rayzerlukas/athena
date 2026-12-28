@@ -8,17 +8,21 @@ its own checkbox. Keys set in the Compose environment are shown read-only.
 """
 
 import binascii
+import datetime as dt
 import re
 from dataclasses import dataclass, field
 
 from pyotp.totp import TOTP as Totp
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.requests import Request
 from starlette.responses import Response
 
 from athena import env_file, jobs, live_config
 from athena.common.logging import get_logger
-from athena.db.models import JobKind
+from athena.db.models import Event, Job, JobKind
 from athena.env_file import EnvFileError
+from athena.health import heartbeats
 from athena.live_config import ConfigError
 from athena.webapp.settings import NOT_WRITABLE, current, fixed_keys
 from athena.webapp.site import Site, redirect
@@ -63,6 +67,20 @@ class LoginForm:
     errors: dict[str, str] = field(default_factory=dict[str, str])
 
 
+async def login_changed_at(session: AsyncSession) -> dt.datetime | None:
+    """When the web app last saved a part of the login."""
+    changes = await session.execute(
+        select(Event.created_at, Event.data)
+        .where(Event.action == "config_changed")
+        .order_by(Event.id.desc())
+    )
+    return next((at for at, data in changes if set(KEYS) & set(data.get("keys") or [])), None)
+
+
+def tested_at(job: Job) -> dt.datetime:
+    return job.started_at or job.requested_at
+
+
 async def page(
     site: Site,
     request: Request,
@@ -75,8 +93,12 @@ async def page(
         form = LoginForm(username=(settings.ilias_username or "") if settings else "")
     async with site.sessions() as session:
         latest = next(iter(await jobs.latest_jobs(session, JobKind.TEST_LOGIN, limit=1)), None)
+        worker = (await heartbeats(session)).get("worker")
+        changed_at = await login_changed_at(session)
     now = site.now()
-    job = job_view(latest) if latest and shown_job(latest, now) else None
+    job = job_view(latest, worker, now) if latest and shown_job(latest, now) else None
+    if latest and job and not job.active and changed_at and changed_at > tested_at(latest):
+        job = None  # the result is about the login before the change
     state = {
         PASSWORD: bool(settings and settings.ilias_password),
         TOTP: bool(settings and settings.ilias_totp_secret),

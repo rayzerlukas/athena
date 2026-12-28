@@ -733,6 +733,11 @@ async def test_errors_static_and_health(client):
     assert "data-poll" in http.get("/static/app.js").text
     # an icon of its own: browsers don't ask for /favicon.ico (a 404 in the console)
     assert '<link rel="icon" href="/static/favicon.svg' in http.get("/").text
+    # the typeface comes from athena itself, together with its licence
+    assert "url(outfit.woff2)" in css.text and "http" not in css.text.split("}")[0]
+    font = http.get("/static/outfit.woff2")
+    assert font.status_code == 200 and font.content[:4] == b"wOF2"
+    assert "SIL OPEN FONT LICENSE" in http.get("/static/outfit-OFL.txt").text
     icon = http.get("/static/favicon.svg")
     assert icon.status_code == 200 and icon.headers["content-type"] == "image/svg+xml"
     assert http.get("/health").json() == {"status": "ok"}

@@ -1,4 +1,6 @@
 /* athena web app. Dark only. Page layout: .in; wide screens first, phones at the end. */
+/* Outfit, weights 400 to 600; SIL Open Font License, see outfit-OFL.txt */
+@font-face{font-family:Outfit;src:url(outfit.woff2) format("woff2");font-weight:400 600;font-display:swap}
 :root{color-scheme:dark;--bg:#0b0d13;--up:#141924;--up2:#1f2635;--ink:#eef2fc;--dim:#9aa6be;--line:#1f2533;--sky:#a9c3ff;--blue:#4a7bf0;--red:#ff9184;--font:Outfit,ui-rounded,system-ui,sans-serif}
 *{box-sizing:border-box;min-width:0}
 [hidden]{display:none!important}

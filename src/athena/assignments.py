@@ -1,16 +1,32 @@
-"""Open exercise sheets.
+"""Open and finished exercise sheets.
 
-Used by the connector and the web app. All times are timezone-aware; "now" is
-passed in so the functions are easy to test.
+A sheet is **finished** as soon as its submission was found in ILIAS or its deadline has
+passed, whichever comes first; until then it is **open**. A sheet with neither a
+submission nor a deadline stays open. Nobody marks sheets by hand. The connector and the
+web app both use this rule. All times are timezone-aware; "now" is passed in so the
+functions are easy to test.
 """
 
 import datetime as dt
 from dataclasses import dataclass
 
-from sqlalchemy import func, select
+from sqlalchemy import ColumnElement, and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from athena.db.models import File, Item, ItemKind, Module
+
+
+def is_finished(item: Item, now: dt.datetime) -> bool:
+    return bool(item.submitted) or (item.due_at is not None and item.due_at < now)
+
+
+def sheet_is_open(now: dt.datetime) -> ColumnElement[bool]:
+    """The same rule as a SQL condition on `Item`: an exercise sheet that is not finished."""
+    return and_(
+        Item.kind == ItemKind.EXERCISE_SHEET,
+        Item.submitted.is_not(True),
+        or_(Item.due_at.is_(None), Item.due_at >= now),
+    )
 
 
 @dataclass(frozen=True)
@@ -21,52 +37,20 @@ class OpenSheet:
     due_at: dt.datetime | None
     files: int
     item_id: int = 0
-    overdue: bool = False
 
 
-async def open_sheets(
-    session: AsyncSession,
-    now: dt.datetime,
-    max_age_days: int = 14,
-    include_overdue: bool = False,
-) -> list[OpenSheet]:
-    """Exercise sheets that still need work. Shared by the web app and the connector.
-
-    A sheet is open if it is not submitted and
-    - it has an ILIAS deadline that is not over (or `include_overdue`; then marked
-      `overdue`), or
-    - it has no deadline ("deadline unknown") and appeared at most `max_age_days` ago.
-    Sorted by deadline (unknown last), then module and number.
-    """
+async def open_sheets(session: AsyncSession, now: dt.datetime) -> list[OpenSheet]:
+    """The open sheets, sorted by deadline (unknown last), then module and number."""
     files = (
         select(func.count(File.id)).where(File.item_id == Item.id).correlate(Item).scalar_subquery()
     )
     stmt = (
         select(Item, Module, files)
         .join(Module, Module.id == Item.module_id)
-        .where(Item.kind == ItemKind.EXERCISE_SHEET, Item.submitted.is_not(True))
+        .where(sheet_is_open(now))
         .order_by(Item.due_at.asc().nulls_last(), Module.key, Item.number)
     )
-    cutoff = now - dt.timedelta(days=max_age_days)
-    result = []
-    for item, module, n_files in (await session.execute(stmt)).all():
-        if item.due_at is None:
-            if item.created_at < cutoff:
-                continue
-            overdue = False
-        else:
-            overdue = item.due_at < now
-            if overdue and not include_overdue:
-                continue
-        result.append(
-            OpenSheet(
-                module.key,
-                module.name,
-                item.number,
-                item.due_at,
-                n_files,
-                item_id=item.id,
-                overdue=overdue,
-            )
-        )
-    return result
+    return [
+        OpenSheet(module.key, module.name, item.number, item.due_at, n_files, item_id=item.id)
+        for item, module, n_files in (await session.execute(stmt)).all()
+    ]

@@ -1,6 +1,8 @@
-// athena web app: while a crawl job is queued or running, poll its box and swap it in;
-// when the job has finished, reload the page once (last crawl, documents). Without
-// JavaScript a <noscript> meta refresh does the same.
+// athena web app. Every page works without this script.
+//
+// While a job is queued or running, poll its line and swap it in; when the job has
+// finished, reload the page once. Without JavaScript a <noscript> meta refresh does the
+// same.
 //
 // The server stops the polling itself (no data-poll on the box) when a job has waited
 // too long for the worker. Here: stop when the job is gone (404), wait longer after
@@ -46,3 +48,45 @@ function poll(box, errors = 0) {
 }
 
 document.querySelectorAll("[data-poll]").forEach((box) => poll(box));
+
+// The message of the last form (?done=…) must not come back on a reload.
+if (new URLSearchParams(location.search).has("done")) {
+  history.replaceState(null, "", location.pathname);
+}
+
+// Settings: save on change (without JavaScript there is a button).
+document.querySelectorAll("form[data-autosave]").forEach((form) => {
+  form.addEventListener("change", () => form.requestSubmit());
+});
+
+// Semester: show the clicked sheet without loading the page.
+const pick = document.getElementById("pick");
+document.querySelectorAll(".map a").forEach((link) => {
+  link.addEventListener("click", (event) => {
+    if (event.metaKey || event.ctrlKey || event.shiftKey) return;
+    event.preventDefault();
+    document.querySelector(".map a[aria-current]")?.removeAttribute("aria-current");
+    link.setAttribute("aria-current", "true");
+    pick.querySelector("svg").replaceWith(link.querySelector("svg").cloneNode(true));
+    pick.querySelectorAll("[data-show]").forEach((part) => {
+      part.textContent = link.dataset[part.dataset.show];
+    });
+    history.replaceState(null, "", link.href);
+  });
+});
+
+// Copy buttons. The clipboard needs HTTPS or localhost; elsewhere (http://umbrel.local)
+// the text is selected instead, ready for Ctrl+C.
+document.querySelectorAll("[data-copy]").forEach((button) => {
+  const text = document.getElementById(button.dataset.copy);
+  button.hidden = false;
+  button.addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(text.textContent);
+      button.textContent = "Copied";
+    } catch (_) {
+      window.getSelection().selectAllChildren(text);
+      button.textContent = "Selected";
+    }
+  });
+});

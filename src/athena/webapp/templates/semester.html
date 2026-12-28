@@ -1,0 +1,31 @@
+{% extends "_page.html" %}
+{% block title %}Semester · athena{% endblock %}
+{% block heading %}Semester{% endblock %}
+{% block body %}
+{% if not selected %}
+<p class="dim">No sheets yet</p>
+{% else %}
+<div class="pick" id="pick" role="status">
+  {{ ui.eye(selected.eye) }}
+  <div><p class="n" data-show="title">{{ selected.title }}</p><p class="num dim" data-show="due">{{ selected.due }}</p></div>
+  <span data-show="state">{{ selected.state }}</span>
+</div>
+<div class="map w{{ columns|length }}">
+  <div class="wk c0"></div>
+  {% for c in columns %}
+  <div class="wk num{% if c.now %} now{% endif %}"{% if c.now %} aria-label="This week, from {{ c.day }} {{ c.month }}"{% endif %}>{% if c.month %}<b>{{ c.day }}</b>{{ c.month }}{% else %}{{ c.day }}{% endif %}</div>
+  {% endfor %}
+  {% for row in rows %}
+  {% set last = loop.last %}
+  <div class="m"><span class="l">{{ row.name }}<small class="num">{{ row.finished }} of {{ row.total }}</small></span><span class="s cut">{{ row.key|upper }}</span></div>
+  {% for cell in row.cells %}
+  <div class="{% if columns[loop.index0].now %}now{% if last %} z{% endif %}{% endif %}">
+    {% for s in cell %}
+    <a href="/semester?sheet={{ s.id }}" data-title="{{ s.title }}" data-due="{{ s.due }}" data-state="{{ s.state }}" aria-label="{{ s.title }}, {{ s.due }}, {{ s.state }}"{% if s.id == selected.id %} aria-current="true"{% endif %}>{{ ui.eye(s.eye) }}<span class="num">{{ s.number }}</span></a>
+    {% endfor %}
+  </div>
+  {% endfor %}
+  {% endfor %}
+</div>
+{% endif %}
+{% endblock %}

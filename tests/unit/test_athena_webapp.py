@@ -23,7 +23,7 @@ from athena.webapp.csrf import COOKIE, FIELD
 ORIGIN = "http://testserver"
 
 
-def token(http: TestClient, path: str = "/") -> str:
+def token(http: TestClient, path: str = "/settings") -> str:
     page = http.get(path)
     match = re.search(rf'name="{FIELD}" value="([0-9a-f]+)"', page.text)
     assert match, page.text
@@ -35,7 +35,7 @@ def post(
     path: str,
     data: dict[str, str] | None = None,
     *,
-    page: str = "/",
+    page: str = "/settings",
     headers: dict[str, str] | None = None,
 ) -> httpx.Response:
     """POST a form as the browser would: token from `page`, same-origin `Origin`."""
@@ -103,62 +103,61 @@ async def web_events(sessions) -> list[Event]:
 # --- dashboard ----------------------------------------------------------------------
 
 
-async def test_dashboard(sessions, client, data_dir, pdf):
+async def test_overview(sessions, client, data_dir, pdf):
     await populate(sessions, data_dir, pdf)
     page = client().get("/")
     assert page.status_code == 200
     html = page.text
-    assert "Alles in Ordnung" in html and 'role="alert"' not in html
-    assert "<b>Betriebssysteme</b> Blatt 2" in html and "(in 3 Tagen)" in html
-    assert "<b>Betriebssysteme</b> Blatt 3" in html and "Abgabe unbekannt" in html
-    assert "Blatt 1</span>" not in html  # submitted in ILIAS
-    assert "Letzter Crawl" in html and '<span class="ok">ok</span>' in html
-    assert "1 neue, 0 geänderte Dateien" in html and "os/Blatt02.pdf" in html
-    assert "<b>1</b> ohne Text" in html and "os/Scan.pdf" in html
-    assert "1</b> mit Extraktionsfehler" in html and "os/Kaputt.pdf" in html
-    assert 'Worker</span><span><span class="ok">läuft</span>' in html
-    assert 'Backup</span><span><span class="muted">nicht eingerichtet' in html
-    assert "Version dev" in html
-    assert "<script>" not in html  # scripts only from /static (CSP)
+    assert '<html lang="en">' in html and 'role="alert"' not in html
+    assert "<h1>2 open sheets</h1>" in html
+    due = dt.datetime.now(TZ) + dt.timedelta(days=3)
+    assert re.search(rf"<b>Sheet 2</b><span>\w{{3}} {due.day} \w{{3}}, {due:%H:%M}</span>", html)
+    assert '<b>Sheet 3</b><span class="dim">No date</span>' in html
+    assert "<b>Sheet 1</b>" not in html  # submitted in ILIAS
+    assert '<progress max="3" value="1" aria-label="Finished"></progress>1 of 3 finished' in html
+    assert re.search(r"Last sync \d\d:\d\d, OK", html)
+    assert ">Sync now</button>" in html and "Sync now</button>" in html
+    assert "<script>" not in html and "style=" not in html  # only from /static (CSP)
     assert "script-src 'self'" in page.headers["content-security-policy"]
     assert page.headers["x-content-type-options"] == "nosniff"
     assert COOKIE in page.cookies
 
 
-async def test_dashboard_empty_database(client):
-    """First start: nothing set up, nothing crawled. Nothing says all is fine (green),
-    and "Jetzt crawlen" is disabled until there is a module."""
+async def test_a_sheet_finishes_when_its_deadline_passes(sessions, client, data_dir, pdf):
+    """Nobody marks sheets: overview, progress and semester map follow the deadline."""
+    await populate(sessions, data_dir, pdf)
+    second, third = await sheet_id(sessions, 2), await sheet_id(sessions, 3)
+    past = dt.datetime.now(TZ) - dt.timedelta(minutes=1)
+    async with sessions() as session:
+        await session.execute(update(Item).where(Item.id == second).values(due_at=past))
+        await session.commit()
+    http = client()
+    html = http.get("/").text
+    assert "<h1>1 open sheet</h1>" in html and "2 of 3 finished" in html
+    assert "<b>Sheet 2</b>" not in html and "<b>Sheet 3</b>" in html  # no date: stays open
+    assert 'data-show="state">Finished<' in http.get(f"/semester?sheet={second}").text
+    assert 'data-show="state">Open<' in http.get(f"/semester?sheet={third}").text
+    assert http.post(f"/sheets/{third}", data={"submitted": "1"}).status_code == 404
+
+
+async def test_overview_empty_database(client, env):
+    """First start with the ILIAS login and the token set: only the modules are missing,
+    and nothing can be synced yet."""
     html = client().get("/").text
-    assert '<p class="muted">Noch keine Blätter: Es sind keine Module angelegt.</p>' in html
-    assert "Noch kein Crawl aufgezeichnet" in html
-    assert '<p class="muted">Noch keine Dokumente.' in html
-    assert "Keine offenen Blätter" not in html and "Alle Dokumente haben Text" not in html
-    assert (
-        '<button type="submit" aria-describedby="crawl-hint" disabled>Jetzt crawlen</button>'
-        in html
-    )
-    assert (
-        '<p id="crawl-hint" class="muted small">Erst <a href="/modules">Module anlegen</a>' in html
-    )
-    assert "Worker läuft nicht" in html  # no heartbeat yet
+    assert "<h1>One step to go</h1>" in html
+    assert '<a class="b go" href="/modules">Add modules</a>' in html
+    assert "Sync now" not in html and "Nothing open" not in html
+    assert "Worker not running" in html  # no heartbeat yet
 
 
-async def test_dashboard_with_modules_before_the_first_crawl(sessions, client, env):
+async def test_overview_before_the_first_crawl(sessions, client):
     await a_module(sessions)
-    env_file.update(
-        dict.fromkeys(("ATHENA_ILIAS_USERNAME", "ATHENA_ILIAS_PASSWORD")),
-        env,
-        allowed=live_config.LIVE_KEYS,
-    )
     html = client().get("/").text
-    assert '<p class="muted">Noch keine Blätter: Es gab noch keinen Crawl.</p>' in html
-    assert '<button type="submit">Jetzt crawlen</button>' in html
-    # without a login a crawl still indexes the files already there: allowed, with a hint
-    assert 'Ohne <a href="/ilias">ILIAS-Login</a> lädt ein Crawl nichts herunter' in html
+    assert "<h1>Ready to go</h1>" in html
+    assert re.search(r'<button class="b go" type="submit">.*?Start first sync</button>', html, re.S)
 
 
-async def test_dashboard_all_fine_after_a_crawl(sessions, client, data_dir, pdf):
-    """Module, login, a crawl, a document with text, no open sheet: now green."""
+async def test_overview_nothing_open(sessions, client, data_dir, pdf):
     (data_dir / "os").mkdir()
     (data_dir / "os" / "Skript.pdf").write_bytes(pdf(["Kapitel 1"]))
     await a_module(sessions)
@@ -168,50 +167,61 @@ async def test_dashboard_all_fine_after_a_crawl(sessions, client, data_dir, pdf)
         session.add(Event(source="crawler", action="crawl", data={"status": "ok"}))
         await session.commit()
     html = client().get("/").text
-    assert '<p class="ok">Keine offenen Blätter.</p>' in html
-    assert '<p class="ok">Alle Dokumente haben Text.</p>' in html
-    assert '<button type="submit">Jetzt crawlen</button>' in html
-    assert 'Ohne <a href="/ilias">ILIAS-Login</a>' not in html  # credentials are set
-    assert 'id="crawl-hint"' not in html
+    assert "<h1>Nothing open</h1>" in html and 'class="owl sleep"' in html
+    assert "No sheets yet" in html and "<progress" not in html
 
 
-async def test_crawl_now_without_modules_is_refused(sessions, client):
+async def test_sync_without_modules_is_refused(sessions, client):
     response = post(client(), "/crawl")
-    assert response.status_code == 400 and "<h1>Nicht möglich</h1>" in response.text
-    assert "Es sind keine Module angelegt, also gibt es nichts zu crawlen" in response.text
+    assert response.status_code == 400 and "<h1>Not possible</h1>" in response.text
+    assert "There are no modules, so there is nothing to sync" in response.text
     async with sessions() as session:
         assert await jobs.latest_jobs(session) == []
 
 
-async def test_dashboard_banner_for_a_failed_crawl(sessions, client):
+async def test_a_failed_sync(sessions, client):
+    await a_module(sessions)
     async with sessions() as session:
         await health.beat(session, "worker", {"state": "idle"})
         session.add(
             Event(source="crawler", action="crawl", data={"status": "failed", "download_ok": False})
         )
         await session.commit()
-    html = client().get("/").text
-    assert 'role="alert"' in html and "Letzter Crawl fehlgeschlagen" in html
-    assert "konnte nichts aus ILIAS herunterladen" in html
-    assert "ILIAS-Download fehlgeschlagen" in html
+    http = client()
+    html = http.get("/").text
+    assert "ILIAS rejected the login or could not be reached." in html
+    assert '<a class="b go" href="/ilias">Check login</a>' in html
+    # the header of the other pages says it too
+    assert '<button class="sync num red" type="submit"' in http.get("/modules").text
 
 
-async def test_crawl_now(sessions, client):
+async def test_header_shows_the_last_sync(sessions, client, data_dir, pdf):
+    http = client()
+    assert 'class="sync num' not in http.get("/modules").text  # nothing to sync yet
+    await populate(sessions, data_dir, pdf)
+    assert re.search(r'aria-label="Synced \d\d:\d\d, sync now">', http.get("/modules").text)
+    assert 'class="sync num' not in http.get("/").text  # the overview shows it itself
+
+
+async def test_sync_now(sessions, client):
     await a_module(sessions)
     http = client()
     response = post(http, "/crawl")
-    assert response.status_code == 303
-    assert response.headers["location"] == "/?done=crawl_requested"
+    assert response.status_code == 303 and response.headers["location"] == "/"
     async with sessions() as session:
         (job,) = await jobs.latest_jobs(session)
     assert job.kind == "crawl" and job.state == JobState.QUEUED
     assert [e.action for e in await web_events(sessions)] == ["job_requested"]
 
-    html = http.get("/?done=crawl_requested").text
-    assert "Crawl angefordert. Der Worker beginnt" in html
-    assert f'data-poll="/jobs/{job.id}"' in html
-    assert '<button type="submit" disabled>Jetzt crawlen</button>' in html
-    assert '<noscript><meta http-equiv="refresh" content="4; url=/">' in html  # no ?done=
+    def button(html: str) -> str:
+        found = re.search(r'<button class="b"( type="submit"[^>]*)>.*?</button>', html, re.S)
+        assert found, html
+        return found.group(1)
+
+    html = http.get("/").text
+    assert f'data-poll="/jobs/{job.id}"' in html and "disabled" in button(html)
+    assert '<noscript><meta http-equiv="refresh" content="4; url=/">' in html
+    assert re.search(r'class="sync num"[^>]* disabled>Sync requested', http.get("/modules").text)
     assert post(http, "/crawl").status_code == 303  # a double click queues one job
     async with sessions() as session:
         assert len(await jobs.latest_jobs(session)) == 1
@@ -225,29 +235,29 @@ async def test_crawl_now(sessions, client):
         assert fragment.status_code == 200
         return fragment.text
 
-    assert "wartet auf den Worker" in await set_job()
+    assert "Sync requested: waiting for the worker" in await set_job()
     # still queued after 10 minutes: the worker doesn't take it; polling stops
     stuck = await set_job(requested_at=dt.datetime.now(dt.UTC) - dt.timedelta(minutes=11))
-    assert "Der Worker nimmt den Auftrag nicht an. Läuft er?" in stuck
-    assert "data-poll" not in stuck and "spinner" not in stuck
+    assert "The worker does not respond" in stuck and "data-poll" not in stuck
     page = http.get("/").text
-    assert "noscript" not in page and "Läuft er?" in page
-    assert '<button type="submit" disabled>Jetzt crawlen</button>' in page
+    assert "noscript" not in page and "The worker does not respond" in page
+    assert "disabled" in button(page)
     running = await set_job(state=JobState.RUNNING, progress="download")
-    assert "Crawl läuft</strong>: Download aus ILIAS" in running and "data-poll" in running
+    assert "Syncing: downloading" in running and "data-poll" in running
     done = await set_job(
         state=JobState.DONE,
         finished_at=dt.datetime.now(dt.UTC),
         progress=None,
-        result={"status": "ok", "added_count": 2, "note": "no_credentials"},
+        result={"status": "ok", "note": "no_credentials"},
     )
-    assert "Crawl abgeschlossen" in done and "2 neue" in done and "data-poll" not in done
-    assert "Ohne ILIAS-Login wurde nichts heruntergeladen" in done
-    failed = await set_job(state=JobState.FAILED, error="ILIAS hat die Anmeldung abgelehnt.")
-    assert "Crawl fehlgeschlagen" in failed and "Anmeldung abgelehnt" in failed
-    assert "Crawl fehlgeschlagen" in http.get("/").text  # shown for an hour after it ended
+    assert "Sync finished. Nothing was downloaded: there is no ILIAS login." in done
+    assert "data-poll" not in done
+    failed = await set_job(state=JobState.FAILED, error="The worker stopped.")
+    assert "Sync failed: The worker stopped." in failed
+    page = http.get("/").text  # shown for an hour after it ended
+    assert "Sync failed: The worker stopped." in page and "disabled" not in button(page)
     await set_job(finished_at=dt.datetime.now(dt.UTC) - dt.timedelta(hours=2))
-    assert 'id="job"' not in http.get("/").text
+    assert "Sync failed" not in http.get("/").text
 
     assert http.get("/jobs/999").status_code == 404
     assert http.get("/jobs/abc").status_code == 404
@@ -262,7 +272,7 @@ async def test_crawl_now_when_the_job_cannot_be_queued(sessions, client, monkeyp
     monkeypatch.setattr(jobs, "request_job", refuse)
     response = post(client(), "/crawl")
     assert response.status_code == 503
-    assert "Der Crawl ließ sich gerade nicht anfordern" in response.text
+    assert "The sync could not be requested" in response.text
 
 
 # --- CSRF --------------------------------------------------------------------------
@@ -282,7 +292,7 @@ async def test_csrf_rejections(sessions, client):
     for data, headers in cases:
         response = http.post("/crawl", data=data, headers=headers)
         assert response.status_code == 403, (data, headers)
-        assert "Sicherheitsprüfung" in response.text
+        assert "security check" in response.text
     # a token of another process (restart) or for another cookie doesn't fit
     other = client()
     assert other.post("/crawl", data={FIELD: good}, headers={"Origin": ORIGIN}).status_code == 403
@@ -290,7 +300,7 @@ async def test_csrf_rejections(sessions, client):
     assert http.post("/crawl", data={FIELD: good}, headers={"Origin": ORIGIN}).status_code == 403
     async with sessions() as session:
         assert await jobs.latest_jobs(session) == []
-    for path in ("/modules", "/settings", "/sheets/1", "/modules/os/delete"):
+    for path in ("/modules", "/settings", "/modules/os/delete"):
         assert http.post(path, data={}).status_code == 403, path
 
 
@@ -314,7 +324,7 @@ async def test_csrf_accepts_referer_and_forwarded_host(sessions, client):
 
 async def test_modules_list_and_add(sessions, client):
     http = client()
-    assert "Noch keine Module" in http.get("/modules").text
+    assert "No modules yet" in http.get("/modules").text
     response = post(
         http,
         "/modules",
@@ -323,7 +333,7 @@ async def test_modules_list_and_add(sessions, client):
             "name": "  Betriebs   systeme ",
             "refs": "https://ilias.studium.kit.edu/ilias.php?baseClass=x&ref_id=2876543, 2876544",
         },
-        page="/modules",
+        page="/modules/new",
     )
     assert response.status_code == 303
     assert response.headers["location"] == "/modules?done=module_added&key=os"
@@ -339,11 +349,12 @@ async def test_modules_list_and_add(sessions, client):
     assert event.action == "module_added" and event.entity_id == "os"
 
     html = http.get("/modules?done=module_added&key=os").text
-    assert "Modul os angelegt" in html
-    assert "ILIAS 2876543, 2876544 · 0 Dateien · 0 Blätter" in html
+    assert "os added" in html and "Betriebs systeme" in html and "Waiting for sync" in html
     assert 'href="/modules/os/delete"' in html
 
-    goto = post(http, "/modules", {"key": "la", "refs": "goto.php?target=crs_77"}, page="/modules")
+    goto = post(
+        http, "/modules", {"key": "la", "refs": "goto.php?target=crs_77"}, page="/modules/new"
+    )
     assert goto.status_code == 303
     async with sessions() as session:
         la = await session.scalar(select(Module).where(Module.key == "la"))
@@ -353,21 +364,21 @@ async def test_modules_list_and_add(sessions, client):
 @pytest.mark.parametrize(
     ("form", "field", "text"),
     [
-        ({"key": "", "refs": "1"}, "key", "Bitte einen Schlüssel angeben"),
-        ({"key": "Os!", "refs": "1"}, "key", "Nur Kleinbuchstaben"),
-        ({"key": "os", "refs": ""}, "refs", "Mindestens eine ILIAS-Ref"),
-        ({"key": "os", "refs": "12, abc"}, "refs", "„abc“ ist keine ILIAS-Ref"),
-        ({"key": "os", "refs": "0"}, "refs", "„0“ ist keine ILIAS-Ref"),
-        ({"key": "os", "refs": " ".join(["1"] * 21)}, "refs", "Höchstens 20"),
-        ({"key": "os", "name": "x" * 201, "refs": "1"}, "name", "Höchstens 200 Zeichen"),
-        ({"key": "dup", "refs": "1"}, "key", "Ein Modul „dup“ gibt es schon"),
+        ({"key": "", "refs": "1"}, "key", "Enter a short name"),
+        ({"key": "Os!", "refs": "1"}, "key", "Only lowercase letters"),
+        ({"key": "os", "refs": ""}, "refs", "Enter at least one course link"),
+        ({"key": "os", "refs": "12, abc"}, "refs", "“abc” is not an ILIAS course link"),
+        ({"key": "os", "refs": "0"}, "refs", "“0” is not an ILIAS course link"),
+        ({"key": "os", "refs": " ".join(["1"] * 21)}, "refs", "At most 20"),
+        ({"key": "os", "name": "x" * 201, "refs": "1"}, "name", "At most 200 characters"),
+        ({"key": "dup", "refs": "1"}, "key", "“dup” exists already"),
     ],
 )
 async def test_module_validation_errors(sessions, client, form, field, text):
     async with sessions() as session:
         await add_module(session, "dup", [5])
     http = client()
-    response = post(http, "/modules", form, page="/modules")
+    response = post(http, "/modules", form, page="/modules/new")
     assert response.status_code == 400
     assert f'id="{field}-error" class="error">{text}' in response.text
     assert f'id="{field}" name="{field}"' in response.text
@@ -384,15 +395,15 @@ async def test_delete_module_with_confirmation(sessions, client, data_dir, pdf):
     page = http.get("/modules/os/delete")
     assert page.status_code == 200
     html = page.text
-    assert "Modul os löschen?" in html
-    assert "<b>7</b> Dateien" in html and "<b>3</b> Blättern" in html
+    assert "<h1>Delete Betriebssysteme?</h1>" in html
+    assert "Removes 7 files, 3 sheets" in html
     assert f"<code>{data_dir.resolve() / 'os'}</code>" in html
-    assert "crawlt gerade" not in html
+    assert "athena is syncing" not in html
 
     assert 'name="confirm" value="os"' in html
     for confirm in ({}, {"confirm": ""}, {"confirm": "la"}):  # not from the confirmation
         refused = post(http, "/modules/os/delete", confirm, page="/modules/os/delete")
-        assert refused.status_code == 400 and "nicht bestätigt" in refused.text
+        assert refused.status_code == 400 and "Not confirmed" in refused.text
     assert (data_dir / "os").is_dir()
     async with sessions() as session:
         assert await session.scalar(select(Module.key)) == "os"
@@ -407,7 +418,7 @@ async def test_delete_module_with_confirmation(sessions, client, data_dir, pdf):
         assert await session.scalar(select(File)) is None
     (event,) = [e for e in await web_events(sessions) if e.action == "module_removed"]
     assert event.data["files"] == 7 and event.data["sheets"] == 3
-    assert "Modul os gelöscht" in http.get("/modules?done=module_removed&key=os").text
+    assert "os deleted" in http.get("/modules?done=module_removed&key=os").text
 
     assert http.get("/modules/os/delete").status_code == 404
     gone = http.post("/modules/os/delete", data={FIELD: token(http)}, headers={"Origin": ORIGIN})
@@ -420,13 +431,13 @@ async def test_delete_warns_while_crawling_and_refuses_a_symlink(sessions, clien
         await add_module(session, "os", [1])
         await health.beat(session, "worker", {"state": "crawling"})
     http = client()
-    assert "Der Worker crawlt gerade" in http.get("/modules/os/delete").text
+    assert "athena is syncing" in http.get("/modules/os/delete").text
 
     (data_dir.parent / "elsewhere").mkdir()
     (data_dir / "os").symlink_to(data_dir.parent / "elsewhere")
     page = http.get("/modules/os/delete")
     assert page.status_code == 400 and "symlink" in page.text
-    assert "Endgültig löschen" not in page.text
+    assert "Delete</button>" not in page.text
     response = post(http, "/modules/os/delete", {"confirm": "os"}, page="/modules")
     assert response.status_code == 303 and response.headers["location"] == "/modules/os/delete"
     assert (data_dir.parent / "elsewhere").is_dir()
@@ -445,58 +456,50 @@ async def test_left_over_folders_are_reported(sessions, client, data_dir, monkey
     assert response.headers["location"] == "/modules?done=module_removed_left_over&key=os"
 
 
-# --- sheets ------------------------------------------------------------------------
+# --- semester ----------------------------------------------------------------------
 
 
-async def test_sheets_page_and_manual_marks(sessions, client, data_dir, pdf):
+async def test_semester(sessions, client, data_dir, pdf):
     await populate(sessions, data_dir, pdf)
     first, second = await sheet_id(sessions, 1), await sheet_id(sessions, 2)
     http = client()
-    html = http.get("/sheets").text
-    assert "Betriebssysteme" in html
-    assert re.search(rf'id="sheet-{first}">.*?in ILIAS abgegeben.*?</li>', html, re.S)
-    assert f'action="/sheets/{first}"' not in html  # nothing to mark: ILIAS wins
-    assert f'action="/sheets/{second}"' in html and "offen" in html
-    assert 'aria-label="Blatt 2 als abgegeben markieren">Als abgegeben markieren</button>' in html
-    assert re.search(r"<b>Blatt 3</b> <span[^>]*>· Abgabe unbekannt</span>", html)
+    html = http.get("/semester").text
+    # the next deadline is selected
+    assert '<p class="n" data-show="title">OS Sheet 2</p>' in html
+    assert re.search(rf'href="/semester\?sheet={second}"[^>]*aria-current="true"', html)
+    assert 'aria-label="OS Sheet 1, No date, Finished"' in html  # handed in, without a deadline
+    assert "Betriebssysteme<small" in html and "1 of 3</small>" in html
+    # weeks, "No date"; the number of columns is a class (no inline styles)
+    columns = html.count('class="wk num')
+    assert f'<div class="map w{columns}">' in html and "style=" not in html
+    assert "<form" not in html.split("<main>")[1]  # nothing to mark
 
-    response = post(http, f"/sheets/{second}", {"submitted": "1"}, page="/sheets")
-    assert response.status_code == 303
-    assert response.headers["location"] == f"/sheets#sheet-{second}"
-    html = http.get("/sheets").text
-    assert "abgegeben (manuell)" in html and ">Als nicht abgegeben markieren</button>" in html
-    assert "Blatt 2" not in http.get("/").text  # no longer open
-
-    assert post(http, f"/sheets/{second}", {"submitted": "0"}, page="/sheets").status_code == 303
-    async with sessions() as session:
-        sheet = await session.get(Item, second)
-        assert sheet is not None and sheet.submitted is False
-    marks = [e.data for e in await web_events(sessions) if e.action == "sheet_marked"]
-    assert marks == [
-        {"sheet": "os#2", "submitted": True},
-        {"sheet": "os#2", "submitted": False},
-    ]
+    html = http.get(f"/semester?sheet={first}").text
+    assert '<p class="n" data-show="title">OS Sheet 1</p>' in html
+    for unknown in ("99999", "abc", ""):
+        assert "OS Sheet 2</p>" in http.get(f"/semester?sheet={unknown}").text
 
 
-async def test_sheet_mark_errors(sessions, client, data_dir, pdf):
-    await populate(sessions, data_dir, pdf)
-    first = await sheet_id(sessions, 1)
+async def test_semester_without_sheets_and_the_old_address(client):
     http = client()
-    refused = post(http, f"/sheets/{first}", {"submitted": "0"}, page="/sheets")
-    assert refused.status_code == 400
-    assert "Für dieses Blatt liegt in ILIAS eine Abgabe vor" in refused.text
-    invalid = post(http, f"/sheets/{first}", {"submitted": "vielleicht"}, page="/sheets")
-    assert invalid.status_code == 400 and "Ungültige Angabe" in invalid.text
-    unknown = post(http, "/sheets/99999", {"submitted": "1"}, page="/sheets")
-    assert unknown.status_code == 400 and "Dieses Blatt gibt es nicht" in unknown.text
-    assert post(http, "/sheets/abc", {"submitted": "1"}, page="/sheets").status_code == 404
-    too_large = post(http, f"/sheets/{2**31}", {"submitted": "1"}, page="/sheets")
-    assert too_large.status_code == 400 and "Dieses Blatt gibt es nicht" in too_large.text
-    assert [e for e in await web_events(sessions) if e.action == "sheet_marked"] == []
+    assert "No sheets yet" in http.get("/semester").text
+    old = http.get("/sheets", follow_redirects=False)  # a bookmark
+    assert old.status_code == 301 and old.headers["location"] == "/semester"
 
 
-async def test_sheets_page_without_sheets(client):
-    assert "Noch keine Blätter" in client().get("/sheets").text
+# --- documents ---------------------------------------------------------------------
+
+
+async def test_unreadable_files(sessions, client, data_dir, pdf):
+    http = client()
+    assert "/unreadable" not in http.get("/settings").text
+    assert "Every document has text" in http.get("/unreadable").text
+    await populate(sessions, data_dir, pdf)
+    assert '<a class="link" href="/unreadable">2</a>' in http.get("/settings").text
+    html = http.get("/unreadable").text
+    assert "No text (scanned): 1" in html and ">os/Scan.pdf</a>" in html
+    assert "Not readable: 1" in html and ">os/Kaputt.pdf</a>" in html
+    assert "os/Blatt01.pdf" not in html
 
 
 # --- settings ----------------------------------------------------------------------
@@ -505,9 +508,10 @@ async def test_sheets_page_without_sheets(client):
 async def test_settings_save(sessions, client, env):
     http = client()
     html = http.get("/settings").text
-    assert 'name="interval" type="number"' in html and 'value="180"' in html
+    assert '<option value="180" selected>Every 3 hours</option>' in html
     assert 'name="videos">' in html  # not checked
-    assert "In Compose festgelegt" not in html
+    assert "Not seen yet" in html and "Not set up" in html  # worker, backup
+    assert "Set in the Compose file" not in html
 
     response = post(http, "/settings", {"interval": "45", "videos": "on"}, page="/settings")
     assert response.status_code == 303
@@ -521,7 +525,8 @@ async def test_settings_save(sessions, client, env):
         "ATHENA_CRAWL_VIDEOS": "true",
     }
     html = http.get("/settings?done=settings_saved").text
-    assert "Gespeichert." in html and 'value="45"' in html and "checked" in html
+    assert "Saved" in html and "checked" in html
+    assert '<option value="45" selected>Every 45 min</option>' in html  # not one of the presets
 
     unchanged = post(http, "/settings", {"interval": "45", "videos": "on"}, page="/settings")
     assert unchanged.headers["location"] == "/settings?done=settings_unchanged"
@@ -532,7 +537,7 @@ async def test_settings_save(sessions, client, env):
 
 @pytest.mark.parametrize(
     ("interval", "text"),
-    [("abc", "ganze Zahl"), ("-5", "Zwischen 0 (aus) und 10080"), ("99999", "Zwischen 0")],
+    [("abc", "whole minutes"), ("-5", "Between 0 (off) and 10080"), ("99999", "Between 0")],
 )
 async def test_settings_validation(sessions, client, env, interval, text):
     http = client()
@@ -550,12 +555,11 @@ async def test_settings_fixed_in_compose(sessions, client, env, monkeypatch):
         await health.beat(session, "worker", {"crawl_interval_minutes": 60})
     http = client()
     html = http.get("/settings").text
-    assert "In Compose festgelegt" in html
-    assert "Crawl-Intervall <code" in html and "60 min" in html
-    assert "Connector-Token <code" in html and "gesetzt" in html
+    assert "Set in the Compose file" in html
+    assert "<dt>Sync interval<br><code>ATHENA_CRAWL_INTERVAL_MINUTES" in html and "60 min" in html
+    assert "<dt>Connector token<br><code>ATHENA_MCP_TOKEN</code></dt><dd>set</dd>" in html
     assert "compose-token" not in html
     assert re.search(r'name="interval"[^>]* disabled>', html)
-    assert "Der Worker crawlt derzeit alle 60 min" in html
 
     # the fixed key is left alone, the other one is saved
     response = post(http, "/settings", {"interval": "5", "videos": "on"}, page="/settings")
@@ -569,23 +573,23 @@ async def test_settings_interval_out_of_range_by_hand(sessions, client, env):
     block the videos toggle: the interval is validated only when it changes."""
     env_file.update({"ATHENA_CRAWL_INTERVAL_MINUTES": "20000"}, env, allowed=live_config.LIVE_KEYS)
     http = client()
-    assert 'value="20000"' in http.get("/settings").text
+    assert '<option value="20000" selected>' in http.get("/settings").text
     response = post(http, "/settings", {"interval": "20000", "videos": "on"}, page="/settings")
     assert response.status_code == 303
     assert env_file.read(env)["ATHENA_CRAWL_VIDEOS"] == "true"
     assert env_file.read(env)["ATHENA_CRAWL_INTERVAL_MINUTES"] == "20000"
     changed = post(http, "/settings", {"interval": "20001", "videos": "on"}, page="/settings")
-    assert changed.status_code == 400 and "Zwischen 0 (aus) und 10080" in changed.text
+    assert changed.status_code == 400 and "Between 0 (off) and 10080" in changed.text
 
 
 async def test_settings_without_env_file(sessions, client, monkeypatch):
     monkeypatch.delenv("ATHENA_ENV_FILE")
     http = client()
     html = http.get("/settings").text
-    assert "keine Einstellungsdatei eingerichtet" in html
-    assert '<button type="submit" disabled>Speichern</button>' in html
+    assert "There is no settings file" in html
+    assert re.search(r'name="interval" disabled>', html)
     response = post(http, "/settings", {"interval": "30"}, page="/settings")
-    assert response.status_code == 400 and "Konnte nicht speichern" in response.text
+    assert response.status_code == 400 and "Not saved" in response.text
     assert await web_events(sessions) == []
 
 
@@ -597,16 +601,16 @@ async def test_settings_config_error_and_unreadable_settings(client, monkeypatch
     http = client()
     response = post(http, "/settings", {"interval": "30"}, page="/settings")
     assert response.status_code == 400
-    assert "Konnte nicht speichern: ATHENA_CRAWL_VIDEOS: invalid value" in response.text
+    assert "Not saved: ATHENA_CRAWL_VIDEOS: invalid value" in response.text
 
     def broken() -> Settings:
         raise ValueError(SECRET)  # a validation message can quote a value
 
     http = client(load_settings=broken)
     page = http.get("/settings")
-    assert page.status_code == 200 and "lassen sich nicht lesen" in page.text
+    assert page.status_code == 200 and "can&#39;t be read" in page.text
     assert SECRET not in page.text
-    response = post(http, "/settings", {"interval": "30"}, page="/")
+    response = post(http, "/settings", {"interval": "30"}, page="/settings")
     assert response.status_code == 400 and SECRET not in response.text
 
 
@@ -616,28 +620,28 @@ async def test_settings_config_error_and_unreadable_settings(client, monkeypatch
 async def test_no_secret_on_any_page(sessions, client, data_dir, pdf):
     await populate(sessions, data_dir, pdf)
     http = client()
-    for path in ("/", "/modules", "/modules/os/delete", "/sheets", "/settings"):
+    for path in ("/", "/semester", "/modules", "/modules/os/delete", "/unreadable", "/settings"):
         page = http.get(path)
         assert page.status_code == 200, path
         assert SECRET not in page.text and TOKEN not in page.text, path
-        assert 'aria-current="page"' in page.text or path.endswith("/delete")
+        assert 'aria-current="page"' in page.text, path
 
 
 async def test_messages_are_fixed_texts(client):
     http = client()
     html = http.get("/modules", params={"done": "module_added", "key": "<script>x"}).text
-    assert "Modul  angelegt" in html and "<script>x" not in html
-    assert 'class="message' not in http.get("/modules?done=gibtsnicht").text
+    assert '<p class="toast ok" role="status"> added</p>' in html and "<script>x" not in html
+    assert 'class="toast' not in http.get("/modules?done=gibtsnicht").text
 
 
 async def test_errors_static_and_health(client):
     http = client()
     missing = http.get("/gibtsnicht")
-    assert missing.status_code == 404 and "Nicht gefunden" in missing.text
+    assert missing.status_code == 404 and "Not found" in missing.text
     wrong_method = http.get("/crawl")
-    assert wrong_method.status_code == 405 and "Fehler 405" in wrong_method.text
+    assert wrong_method.status_code == 405 and "Error 405" in wrong_method.text
     css = http.get("/static/app.css")
-    assert css.status_code == 200 and "prefers-color-scheme: dark" in css.text
+    assert css.status_code == 200 and "--sky" in css.text
     assert "data-poll" in http.get("/static/app.js").text
     # an icon of its own: browsers don't ask for /favicon.ico (a 404 in the console)
     assert '<link rel="icon" href="/static/favicon.svg' in http.get("/").text

@@ -1,18 +1,32 @@
-"""Settings (`/settings`): crawl interval and videos, written with `live_config.save`
-into the env file. Keys set in the Compose environment win and are shown read-only."""
+"""Settings (`/settings`): links to the ILIAS login and the connector, crawl interval and
+videos (written with `live_config.save` into the env file), and the state of the
+processes. Keys set in the Compose environment win and are shown read-only."""
 
+import datetime as dt
 import os
 from dataclasses import dataclass, field
+from zoneinfo import ZoneInfo
 
+from sqlalchemy import func, select
 from starlette.requests import Request
 from starlette.responses import Response
 
 from athena import env_file, live_config
 from athena.common.logging import get_logger
 from athena.config import Settings
+from athena.db.models import File
 from athena.env_file import EnvFileError
-from athena.health import heartbeats, worker_interval
+from athena.health import (
+    Beat,
+    backup_problem,
+    fmt_age,
+    heartbeats,
+    parse_time,
+    worker_interval,
+)
 from athena.live_config import ConfigError
+from athena.timefmt import fmt_past
+from athena.webapp.documents import count_unreadable
 from athena.webapp.site import Site, redirect
 
 log = get_logger("athena.webapp")
@@ -21,13 +35,23 @@ INTERVAL = "ATHENA_CRAWL_INTERVAL_MINUTES"
 VIDEOS = "ATHENA_CRAWL_VIDEOS"
 MAX_INTERVAL = 7 * 24 * 60
 """A week: a longer interval is almost certainly a typo."""
+INTERVALS = {
+    60: "Every hour",
+    180: "Every 3 hours",
+    360: "Every 6 hours",
+    720: "Every 12 hours",
+    1440: "Every day",
+    0: "Off",
+}
+"""What the page offers; another value (set by hand) is listed as well."""
+NOT_WRITABLE = "Not saved: there is no settings file (ATHENA_ENV_FILE) or it can't be written."
 LABELS = {
-    INTERVAL: "Crawl-Intervall",
-    VIDEOS: "Videos herunterladen",
-    "ATHENA_ILIAS_USERNAME": "ILIAS-Benutzername",
-    "ATHENA_ILIAS_PASSWORD": "ILIAS-Passwort",
-    "ATHENA_ILIAS_TOTP_SECRET": "TOTP-Secret",
-    "ATHENA_MCP_TOKEN": "Connector-Token",
+    INTERVAL: "Sync interval",
+    VIDEOS: "Download videos",
+    "ATHENA_ILIAS_USERNAME": "KIT username",
+    "ATHENA_ILIAS_PASSWORD": "Password",
+    "ATHENA_ILIAS_TOTP_SECRET": "TOTP secret",
+    "ATHENA_MCP_TOKEN": "Connector token",
 }
 """Every live key (`live_config.LIVE_KEYS`), for the list of keys fixed in Compose."""
 
@@ -37,7 +61,7 @@ class Fixed:
     key: str
     label: str
     value: str
-    """The value for the interval and videos; for secrets and the login only "gesetzt"."""
+    """The value for the interval and videos; for secrets and the login only "set"."""
 
 
 @dataclass
@@ -50,7 +74,7 @@ class SettingsForm:
 def fixed_keys() -> list[Fixed]:
     found = []
     for key in sorted(live_config.overridden(), key=list(LABELS).index):
-        value = "gesetzt"
+        value = "set"
         if key == INTERVAL:
             value = f"{os.environ[key]} min"
         elif key == VIDEOS:
@@ -65,9 +89,60 @@ def current(site: Site) -> tuple[Settings | None, str | None]:
     except Exception as e:  # by name only: a validation message quotes values
         log.error("could not load the settings", error=type(e).__name__)
         return None, (
-            "Die Einstellungen lassen sich nicht lesen (ungültiger Wert in der "
-            "Einstellungsdatei oder in .env). Das Protokoll des Web-Prozesses nennt den Fehler."
+            "The settings can't be read: a value in the settings file is not valid. The log of "
+            "the web process has the error."
         )
+
+
+@dataclass(frozen=True)
+class Line:
+    """The state of a process: `state` is a CSS class (`warn`, `muted` or none)."""
+
+    text: str
+    state: str = ""
+    note: str = ""
+
+
+def worker_line(worker: Beat | None, now: dt.datetime) -> Line:
+    if worker is None:
+        return Line("Not seen yet", "muted")
+    if not worker.alive(now):
+        return Line("Not running", "warn", f"No sign of life for {fmt_age(worker.age(now))}")
+    return Line("Syncing" if worker.data.get("state") == "crawling" else "Running")
+
+
+def next_sync(worker: Beat | None, interval: int, now: dt.datetime, tz: ZoneInfo) -> str:
+    if interval <= 0:
+        return "Off"
+    if worker is None or not worker.alive(now):
+        return "Unknown"
+    planned = parse_time(worker.data.get("next_crawl_at"))
+    return fmt_past(planned, now, tz) if planned else "Unknown"
+
+
+def backup_line(backup: Beat | None, now: dt.datetime, tz: ZoneInfo) -> Line:
+    if backup is None:
+        return Line("Not set up", "muted")
+    last = parse_time(backup.data.get("last_success"))
+    when = fmt_past(last, now, tz) if last else "Never"
+    trouble = backup_problem(now, backup)
+    if trouble is None:
+        return Line(when, note=str(backup.data.get("file") or ""))
+    if trouble.kind == "backup_failed":
+        return Line("Failed", "warn", str(backup.data.get("error") or ""))
+    return Line(when, "warn", "Overdue")
+
+
+def interval_options(current: str) -> list[tuple[str, str]]:
+    options = [(str(minutes), label) for minutes, label in INTERVALS.items()]
+    if current and current not in dict(options):
+        options.insert(0, (current, f"Every {current} min" if current.isdigit() else current))
+    return options
+
+
+def _token(settings: Settings | None) -> str | None:
+    secret = settings.mcp_token if settings else None
+    return secret.get_secret_value() if secret else None
 
 
 async def page(
@@ -82,11 +157,15 @@ async def page(
         if settings is not None:
             form.interval = str(settings.crawl_interval_minutes)
             form.videos = settings.crawl_videos
+    now = site.now()
     async with site.sessions() as session:
-        worker = (await heartbeats(session)).get("worker")
+        beats = await heartbeats(session)
+        n_files = await session.scalar(select(func.count(File.id))) or 0
+        n_unreadable = await count_unreadable(session)
+    worker = beats.get("worker")
     fallback = settings.crawl_interval_minutes if settings else site.crawl_interval_minutes
     overridden = live_config.overridden()
-    return site.render(
+    return await site.render(
         request,
         "settings.html",
         {
@@ -97,8 +176,14 @@ async def page(
             "interval_fixed": INTERVAL in overridden,
             "videos_fixed": VIDEOS in overridden,
             "env_file": env_file.path(),
-            "worker_interval": worker_interval(worker, fallback) if worker else None,
-            "max_interval": MAX_INTERVAL,
+            "intervals": interval_options(form.interval),
+            "ilias_set": bool(settings and settings.ilias_configured),
+            "token_set": live_config.usable_token(_token(settings)) is not None,
+            "worker": worker_line(worker, now),
+            "next_sync": next_sync(worker, worker_interval(worker, fallback), now, site.tz),
+            "backup": backup_line(beats.get("backup"), now, site.tz),
+            "n_files": n_files,
+            "n_unreadable": n_unreadable,
         },
         status_code=400 if (form.errors or error) else 200,
     )
@@ -125,10 +210,10 @@ async def save(site: Site, request: Request) -> Response:
         try:
             interval = int(form.interval)
         except ValueError:
-            form.errors["interval"] = "Bitte eine ganze Zahl von Minuten angeben (0 = aus)."
+            form.errors["interval"] = "Enter whole minutes (0 = off)."
         else:
             if not 0 <= interval <= MAX_INTERVAL:
-                form.errors["interval"] = f"Zwischen 0 (aus) und {MAX_INTERVAL} Minuten."
+                form.errors["interval"] = f"Between 0 (off) and {MAX_INTERVAL} minutes."
             elif interval != settings.crawl_interval_minutes:
                 changes[INTERVAL] = str(interval)
     if VIDEOS not in overridden and form.videos != settings.crawl_videos:
@@ -146,9 +231,8 @@ async def save(site: Site, request: Request) -> Response:
                 site,
                 request,
                 form,
-                "Konnte nicht speichern: es gibt keine Einstellungsdatei (ATHENA_ENV_FILE) "
-                "oder sie lässt sich nicht schreiben.",
+                NOT_WRITABLE,
             )
         except ConfigError as e:
-            return await page(site, request, form, f"Konnte nicht speichern: {e}")
+            return await page(site, request, form, f"Not saved: {e}")
     return redirect("/settings", done="settings_saved")

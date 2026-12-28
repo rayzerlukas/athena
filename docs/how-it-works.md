@@ -68,11 +68,11 @@ updated and logged; a deadline that disappears is kept. A date without a time is
 23:59.
 
 **Submissions.** Files in an exercise's submission folder mark that sheet as submitted.
-An ILIAS submission wins over a manual mark; a manual mark holds until then. Submissions
-are left out of search unless requested.
+Submissions are left out of search unless requested.
 
-A sheet is **open** when it is not submitted and its deadline is not over, or it has no
-deadline and appeared within `ATHENA_OPEN_SHEET_MAX_AGE_DAYS`.
+A sheet is **finished** once it is submitted or its deadline has passed, whichever comes
+first; until then it is **open**. A sheet with neither stays open. Sheets cannot be marked
+by hand; those marked as submitted in an earlier version stay finished.
 
 ## Extraction and search
 
@@ -103,7 +103,7 @@ polls every 5 seconds and claims it with `SELECT … FOR UPDATE SKIP LOCKED`.
 
 - Jobs and crawls never run in parallel; queued jobs go first, oldest first.
 - States: `queued` → `running` (with `progress`) → `done` or `failed` (with a plain
-  German `error`, never a secret).
+  `error`, never a secret).
 - Requesting a job while one of the same kind is queued returns that one.
 - A job left `running` by a stopped worker is marked failed at the next start.
 

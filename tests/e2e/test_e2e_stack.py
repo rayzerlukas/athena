@@ -3,6 +3,7 @@
 import datetime as dt
 import http.client
 import json
+import re
 import subprocess
 import time
 from zoneinfo import ZoneInfo
@@ -145,16 +146,15 @@ async def test_modules_cli(indexed):
 
 
 def test_dashboard(indexed):
-    """The dashboard renders the fixture data; `/files/<id>` serves an indexed PDF."""
+    """The overview renders the fixture data; `/files/<id>` serves an indexed PDF."""
     env = indexed["env"]
     deadline = time.monotonic() + 90
-    while "Noch kein Crawl" in (page := httpx.get(WEB_URL + "/").text):
+    while "Last sync" not in (page := httpx.get(WEB_URL + "/").text):
         assert time.monotonic() < deadline, "worker did not record its crawl"
         time.sleep(2)
-    assert "<b>Betriebssysteme</b> Blatt 1" in page and "Abgabe " in page
-    assert "<b>Betriebssysteme</b> Blatt 2" in page and "Abgabe unbekannt" in page
-    assert '<span class="ok">ok</span>' in page and "ohne ILIAS-Download" in page
-    assert "Version " in page
+    assert "<h1>2 open sheets</h1>" in page and "0 of 2 finished" in page
+    assert re.search(r"<b>Sheet 1</b><span>[^<]+, 09:00</span>", page)  # from ILIAS
+    assert '<b>Sheet 2</b><span class="dim">No date</span>' in page
 
     file_id = sql("SELECT id FROM files WHERE path = 'os/VL01_Speicher.pdf'", env)
     pdf = httpx.get(f"{WEB_URL}/files/{file_id}")
@@ -187,10 +187,10 @@ def test_web_app_only_published_locally(stack):
     assert ports and all(p["host_ip"] == "127.0.0.1" for p in ports), ports
 
 
-def test_dashboard_shows_processes(indexed):
-    page = httpx.get(WEB_URL + "/").text
-    assert 'Worker</span><span><span class="ok">läuft</span>' in page
-    assert "Telegram" not in page
+def test_settings_show_processes(indexed):
+    page = httpx.get(WEB_URL + "/settings").text
+    # "Syncing" while a crawl runs (every minute in this stack)
+    assert re.search(r"<dt>Worker</dt><dd>\s*<span class=\"\">(Running|Syncing)</span>", page)
 
 
 def test_backup_and_restore(indexed):
@@ -212,5 +212,6 @@ def test_backup_and_restore(indexed):
     restored = backup_sh("psql", "-tAc", count, extra_env={"PGDATABASE": "athena_restore"})
     assert restored.strip() == original
 
-    page = httpx.get(WEB_URL + "/").text
-    assert 'Backup</span><span><span class="ok">ok</span>' in page
+    page = httpx.get(WEB_URL + "/settings").text
+    assert re.search(r"<dt>Backup</dt><dd>\s*<span class=\"\">\d\d:\d\d</span>", page)
+    assert dump in page

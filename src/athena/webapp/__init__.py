@@ -1,22 +1,23 @@
 """The admin web app at `/`, served by `athena web` next to the connector.
 
 Server-rendered (Starlette + Jinja2 templates in `templates/`, plain CSS and one small
-script in `static/`, no build step). German texts.
+script in `static/`, no build step). English texts.
 
 | Path | Page |
 |---|---|
-| `GET /` | dashboard: setup checklist, problems, last crawl, "Jetzt crawlen", sheets, … |
+| `GET /` | overview: open sheets and progress per module, last sync, problems, setup steps |
 | `POST /crawl` | queue a `crawl` job (`athena.jobs`) |
-| `GET /jobs/<id>` | the job box alone, polled by the dashboard while a job runs |
-| `GET /modules`, `POST /modules` | list and add modules |
+| `GET /jobs/<id>` | the job line alone, polled by the page while a job runs |
+| `GET /semester` | every sheet by week and module (`/sheets` redirects here) |
+| `GET /modules`, `GET /modules/new`, `POST /modules` | list and add modules |
 | `GET/POST /modules/<key>/delete` | confirmation, then delete |
-| `GET /sheets`, `POST /sheets/<id>` | sheets; mark as submitted or not |
 | `GET /ilias`, `POST /ilias` | ILIAS login: username, password, TOTP secret (`live_config.save`) |
-| `POST /ilias/test` | queue a `test_login` job; the page polls it like the dashboard |
+| `POST /ilias/test` | queue a `test_login` job; the page polls it like the overview |
 | `GET /connector` | connector token state, URL, how to add it in Claude |
 | `GET /connector/rotate` | confirmation before replacing the token |
 | `POST /connector/token` | generate (or, confirmed, rotate) the token; shown once, in this answer |
-| `GET /settings`, `POST /settings` | crawl interval and videos (`live_config.save`) |
+| `GET /settings`, `POST /settings` | interval and videos (`live_config.save`), process states |
+| `GET /unreadable` | documents without text or with an extraction error |
 | `GET /files/<id>` | a document from the index (PDF inline) |
 | `GET /health` | `{"status": "ok"}` |
 
@@ -34,12 +35,12 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from starlette.applications import Starlette
 from starlette.exceptions import HTTPException
 from starlette.requests import Request
-from starlette.responses import JSONResponse, Response
+from starlette.responses import JSONResponse, RedirectResponse, Response
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
 from athena.config import Settings
-from athena.webapp import connector, dashboard, ilias, modules, settings, sheets
+from athena.webapp import connector, dashboard, documents, ilias, modules, semester, settings
 from athena.webapp.csrf import Csrf
 from athena.webapp.site import STATIC, Forbidden, Site
 
@@ -58,11 +59,14 @@ async def _health(_: Request) -> Response:
     return JSONResponse({"status": "ok"})
 
 
+async def _old_sheets(_: Request) -> Response:
+    return RedirectResponse("/semester", status_code=301)
+
+
 def create_site(
     sessions: async_sessionmaker[AsyncSession],
     data_dir: Path,
     tz: ZoneInfo,
-    max_age_days: int = 14,
     crawl_interval_minutes: int = 180,
     load_settings: Callable[[], Settings] = Settings.load,
     csrf: Csrf | None = None,
@@ -72,7 +76,6 @@ def create_site(
         sessions,
         data_dir,
         tz,
-        max_age_days=max_age_days,
         crawl_interval_minutes=crawl_interval_minutes,
         load_settings=load_settings,
         csrf=csrf or Csrf(),
@@ -82,11 +85,11 @@ def create_site(
         return Route(path, _bind(site, handler), methods=methods or ["GET"])
 
     async def forbidden(request: Request, _: Exception) -> Response:
-        return site.render(request, "error.html", {"status": 403}, status_code=403)
+        return await site.render(request, "error.html", {"status": 403}, status_code=403)
 
     async def http_error(request: Request, exc: Exception) -> Response:
         status = exc.status_code if isinstance(exc, HTTPException) else 500
-        return site.render(request, "error.html", {"status": status}, status_code=status)
+        return await site.render(request, "error.html", {"status": status}, status_code=status)
 
     return Starlette(
         routes=[
@@ -96,10 +99,12 @@ def create_site(
             route("/files/{file_id:int}", dashboard.document),
             route("/modules", modules.modules_page),
             route("/modules", modules.add, ["POST"]),
+            route("/modules/new", modules.form_page),
             route("/modules/{key}/delete", modules.confirm_delete),
             route("/modules/{key}/delete", modules.delete, ["POST"]),
-            route("/sheets", sheets.sheets_page),
-            route("/sheets/{item_id:int}", sheets.mark, ["POST"]),
+            route("/semester", semester.semester_page),
+            Route("/sheets", _old_sheets),
+            route("/unreadable", documents.unreadable_page),
             route("/ilias", ilias.ilias_page),
             route("/ilias", ilias.save, ["POST"]),
             route("/ilias/test", ilias.request_login_test, ["POST"]),

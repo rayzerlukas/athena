@@ -31,10 +31,11 @@ HEARTBEAT_SECONDS = 60
 STALE_AFTER = dt.timedelta(minutes=5)
 """A heartbeat older than this means the process hangs or is gone."""
 
-WORKER_DOWN = "Der Worker meldet sich seit {age} nicht mehr. Es wird nicht gecrawlt."
-NO_CRAWL = "Seit {age} kein Crawl abgeschlossen (Intervall {interval})."
-BACKUP_FAILED = "Datenbank-Backup fehlgeschlagen ({error})."
-BACKUP_MISSING = "Letztes erfolgreiches Datenbank-Backup ist {age} alt."
+WORKER_DOWN = "No sign of life for {age}. Nothing is synced."
+WORKER_NEVER_SEEN = "No sign of life yet. Nothing is synced."
+NO_CRAWL = "No sync has finished for {age} (interval {interval})."
+BACKUP_FAILED = "The database backup failed ({error})."
+BACKUP_MISSING = "The last good database backup is {age} old."
 
 BACKUP_MAX_AGE = dt.timedelta(hours=26)
 """Backups run daily; older than this means at least one was missed."""
@@ -186,7 +187,7 @@ def fmt_age(age: dt.timedelta) -> str:
         return f"{minutes} min"
     if minutes < 48 * 60:
         return f"{minutes // 60} h"
-    return f"{minutes // (24 * 60)} Tagen"
+    return f"{minutes // (24 * 60)} days"
 
 
 @dataclass(frozen=True)
@@ -209,8 +210,8 @@ def problem(
       worker's start and the last crawl: crawls hang or never finish.
     """
     if worker is None or not worker.alive(now):
-        age = fmt_age(worker.age(now)) if worker else "dem Start"
-        return Problem("worker_down", WORKER_DOWN.format(age=age))
+        text = WORKER_DOWN.format(age=fmt_age(worker.age(now))) if worker else WORKER_NEVER_SEEN
+        return Problem("worker_down", text)
     crawl_interval_minutes = worker_interval(worker, crawl_interval_minutes)
     if crawl_interval_minutes <= 0:
         return None
@@ -233,7 +234,7 @@ def backup_problem(now: dt.datetime, backup: Beat | None) -> Problem | None:
     if backup is None:
         return None
     if backup.data.get("ok") is False:
-        error = str(backup.data.get("error") or "unbekannter Fehler")[:200]
+        error = str(backup.data.get("error") or "unknown error")[:200]
         return Problem("backup_failed", BACKUP_FAILED.format(error=error))
     last = parse_time(backup.data.get("last_success")) or backup.at
     if now - last > BACKUP_MAX_AGE:

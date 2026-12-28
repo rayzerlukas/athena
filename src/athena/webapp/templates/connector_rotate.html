@@ -1,16 +1,18 @@
-{% extends "base.html" %}
-{% block title %}Token erneuern · athena{% endblock %}
-{% block content %}
-<h1>Token erneuern?</h1>
-<section>
-  <p>athena erzeugt einen neuen Token und zeigt ihn einmal an. Der bisherige Token (endet auf <code>…{{ token_tail }}</code>) ist <b>sofort ungültig</b>: Claude erreicht athena erst wieder, wenn du den neuen Token in den Connector-Einstellungen von Claude einträgst.</p>
-  <div class="actions">
+{% extends "_page.html" %}
+{% block title %}Replace token · athena{% endblock %}
+{% block width %}slim{% endblock %}
+{% block back %}<a class="b sq" href="/connector" aria-label="Back">{{ ui.icon("back") }}</a>{% endblock %}
+{% block heading %}Replace token?{% endblock %}
+{% block body %}
+<div class="f">
+  <p class="dim">Claude loses access until you enter the new one.</p>
+  <div class="acts">
+    <a class="b" href="/connector">Cancel</a>
     <form method="post" action="/connector/token">
       <input type="hidden" name="{{ csrf_field }}" value="{{ csrf_token }}">
       <input type="hidden" name="confirm" value="{{ confirm }}">
-      <button type="submit" class="danger">Neuen Token erzeugen</button>
+      <button class="b del" type="submit">Replace</button>
     </form>
-    <a class="button secondary" href="/connector">Abbrechen</a>
   </div>
-</section>
+</div>
 {% endblock %}

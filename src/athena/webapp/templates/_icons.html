@@ -1,0 +1,43 @@
+{# Icons, the owl and the eyes. The owl is the one of the store icon; `mood` is `up`
+   (something is due soon), `calm`, `sleep` (nothing open) or `read` (syncing). A sheet is
+   an eye: `n` next deadline, `o` open, `d` finished (closed). #}
+{% macro icon(name, class="") %}
+<svg class="i {{ class }}" viewBox="0 0 24 24" aria-hidden="true">
+{%- if name == "sync" %}<path d="M20 11a8 8 0 0 0-14-4.500L4 9M4 4v5h5M4 13a8 8 0 0 0 14 4.500L20 15M20 20v-5h-5"/>
+{%- elif name == "go" %}<path d="m9 5 7 7-7 7"/>
+{%- elif name == "back" %}<path d="m15 5-7 7 7 7"/>
+{%- elif name == "plus" %}<path d="M12 5v14M5 12h14"/>
+{%- elif name == "bin" %}<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>
+{%- endif %}</svg>
+{%- endmacro %}
+
+{% macro owl_eye(x, mood, id) %}
+{% if mood == "sleep" %}
+<path d="M{{ x - 68 }} 238a68 68 0 0 0 136 0"/>
+{% else %}
+<circle cx="{{ x }}" cy="238" r="68"/>
+{% if mood == "calm" %}<path d="M{{ x - 62 }} 214h124"/>{% endif %}
+<circle class="pu" cx="{{ x }}" cy="{{ 250 if mood == 'calm' else 238 }}" r="22" fill="url(#{{ id }})" stroke="none"/>
+{% endif %}
+{% endmacro %}
+
+{% macro owl(mood, class) %}
+{% set id = "g-" ~ class %}
+<svg class="{{ class }} {{ mood }}" viewBox="84 84 344 336" aria-hidden="true">
+<defs><linearGradient id="{{ id }}" gradientUnits="userSpaceOnUse" x1="140" y1="90" x2="372" y2="422"><stop stop-color="#a9c3ff"/><stop offset="1" stop-color="#4a7bf0"/></linearGradient></defs>
+<g fill="none" stroke="url(#{{ id }})" stroke-width="{{ 26 if class == 'owl' else 35 }}">
+<path{% if mood == "sleep" %} transform="translate(0 46)"{% endif %} d="M104 108C146 146 200 156 256 156s110-10 152-48"/>
+<path d="M112 238v14c0 92 60 150 144 150s144-58 144-150v-14"/>
+<g{% if mood in ("up", "calm") %} class="lids"{% endif %}>{{ owl_eye(180, mood, id) }}{{ owl_eye(332, mood, id) }}</g>
+</g>
+<path d="M256 280l26 32-26 38-26-38Z" fill="url(#{{ id }})"/>
+</svg>
+{% endmacro %}
+
+{% macro eye(kind) %}
+<svg class="eye {{ kind }}" viewBox="0 0 30 30" aria-hidden="true">
+{%- if kind == "o" %}<circle cx="15" cy="15" r="10"/><circle class="p" cx="15" cy="15" r="3.500"/>
+{%- elif kind == "n" %}<circle class="f" cx="15" cy="15" r="12"/><circle class="p" cx="15" cy="15" r="4.500"/>
+{%- else %}<path d="M5 13a10 10 0 0 0 20 0"/>
+{%- endif %}</svg>
+{%- endmacro %}

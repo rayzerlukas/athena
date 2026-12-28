@@ -1,23 +1,23 @@
 import datetime as dt
 from zoneinfo import ZoneInfo
 
-from athena.timefmt import fmt_date, relative_days
+from athena.timefmt import fmt_past, fmt_when
 
 TZ = ZoneInfo("Europe/Berlin")
 NOW = dt.datetime(2026, 11, 11, 10, 0, tzinfo=dt.UTC)  # Wednesday
 
 
-def test_fmt_date():
-    assert fmt_date(dt.datetime(2026, 11, 16, 8, 0, tzinfo=dt.UTC), TZ) == "Mo 16.11. 09:00"
-    assert fmt_date(dt.datetime(2026, 11, 16, 8, 0, tzinfo=dt.UTC), TZ, with_time=False) == (
-        "Mo 16.11."
+def test_fmt_when():
+    assert fmt_when(NOW + dt.timedelta(hours=3), NOW, TZ) == "Today, 14:00"
+    assert fmt_when(NOW + dt.timedelta(days=1), NOW, TZ) == "Tomorrow, 11:00"
+    # local days: 23:30 UTC is already the day after tomorrow in Berlin
+    assert (
+        fmt_when(dt.datetime(2026, 11, 12, 23, 30, tzinfo=dt.UTC), NOW, TZ) == "Fri 13 Nov, 00:30"
     )
-    assert fmt_date(dt.date(2026, 11, 15), TZ) == "So 15.11."
+    assert fmt_when(dt.datetime(2027, 1, 14, 22, 59, tzinfo=dt.UTC), NOW, TZ) == "Thu 14 Jan, 23:59"
+    assert fmt_when(NOW - dt.timedelta(days=365), NOW, TZ) == "Tue 11 Nov 2025, 11:00"
 
 
-def test_relative_days():
-    assert relative_days(NOW + dt.timedelta(hours=3), NOW, TZ) == "heute"
-    assert relative_days(NOW + dt.timedelta(days=1), NOW, TZ) == "morgen"
-    assert relative_days(NOW + dt.timedelta(days=5), NOW, TZ) == "in 5 Tagen"
-    assert relative_days(NOW - dt.timedelta(days=1), NOW, TZ) == "gestern"
-    assert relative_days(NOW - dt.timedelta(days=4), NOW, TZ) == "vor 4 Tagen"
+def test_fmt_past():
+    assert fmt_past(NOW - dt.timedelta(hours=2), NOW, TZ) == "09:00"
+    assert fmt_past(NOW - dt.timedelta(days=1), NOW, TZ) == "Yesterday, 11:00"

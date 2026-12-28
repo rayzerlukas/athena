@@ -1,0 +1,10 @@
+{# A page with a heading. #}
+{% extends "base.html" %}
+{% block content %}
+<div class="in page fade">
+<div class="{% block width %}{% endblock %}">
+<div class="head">{% block back %}{% endblock %}<h1>{% block heading %}{% endblock %}</h1>{% block action %}{% endblock %}</div>
+{% block body %}{% endblock %}
+</div>
+</div>
+{% endblock %}

@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from pydantic import Field, SecretStr
+from pydantic import SecretStr
 from pydantic_settings import SettingsConfigDict
 
 from athena.common.config import BaseAppSettings
@@ -16,9 +16,6 @@ class Settings(BaseAppSettings):
 
     timezone: str = "Europe/Berlin"
     """Local timezone: for dates on ILIAS pages ("Heute, 23:59") and times in connector output."""
-
-    open_sheet_max_age_days: int = Field(default=14, ge=0)
-    """Sheets without an ILIAS deadline count as open for this many days after they appeared."""
 
     # --- ILIAS (KIT) ---
     ilias_username: str | None = None
@@ -44,6 +41,6 @@ class Settings(BaseAppSettings):
     web_port: int = 8080
     mcp_token: SecretStr | None = None
     """Bearer token Claude must send for /mcp. Without one, `athena web` starts but refuses
-    every /mcp request; the web app generates one (page Connector)."""
+    every /mcp request; the web app generates one (Settings → Claude)."""
     mcp_max_pages: int = 20
     """Maximum pages returned by one read_document call."""

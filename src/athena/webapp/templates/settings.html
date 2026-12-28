@@ -1,37 +1,47 @@
-{% extends "base.html" %}
-{% block title %}Einstellungen · athena{% endblock %}
-{% block content %}
-<h1>Einstellungen</h1>
-{% if error %}<p class="message warn" role="alert">{{ error }}</p>{% endif %}
-<section aria-labelledby="h-crawl">
-  <h2 id="h-crawl">Crawlen</h2>
-  {% if not env_file %}
-  <p class="warn">Es ist keine Einstellungsdatei eingerichtet (<code>ATHENA_ENV_FILE</code>), daher lässt sich hier nichts speichern.</p>
-  {% endif %}
-  <form method="post" action="/settings" class="stack" novalidate>
-    <input type="hidden" name="{{ csrf_field }}" value="{{ csrf_token }}">
-    <label for="interval">Crawl-Intervall in Minuten</label>
-    <input id="interval" name="interval" type="number" inputmode="numeric" min="0" max="{{ max_interval }}" step="1" value="{{ form.interval }}" aria-describedby="interval-help{% if form.errors.get("interval") %} interval-error{% endif %}"{% if form.errors.get("interval") %} aria-invalid="true"{% endif %}{% if interval_fixed %} disabled{% endif %}>
-    <p id="interval-help" class="help">Pause zwischen zwei Crawls. 0 schaltet das automatische Crawlen aus; „Jetzt crawlen“ geht trotzdem.{% if worker_interval is not none %} Der Worker crawlt derzeit {% if worker_interval > 0 %}alle {{ worker_interval }} min{% else %}nicht automatisch{% endif %}.{% endif %}</p>
-    {% if form.errors.get("interval") %}<p id="interval-error" class="error">{{ form.errors.get("interval") }}</p>{% endif %}
-
-    <label class="check"><input type="checkbox" name="videos"{% if form.videos %} checked{% endif %}{% if videos_fixed %} disabled{% endif %}> Vorlesungsvideos herunterladen</label>
-    <p class="help">Videos sind groß und Claude kann sie nicht ansehen; meist bleibt das aus.</p>
-
-    <div><button type="submit"{% if not env_file or (interval_fixed and videos_fixed) %} disabled{% endif %}>Speichern</button></div>
-  </form>
-  <p class="muted small">Der Worker liest die Einstellungen vor jedem Crawl neu; ein Neustart ist nicht nötig.</p>
-</section>
-
-{% if fixed %}
-<section aria-labelledby="h-fixed">
-  <h2 id="h-fixed">In Compose festgelegt</h2>
-  <p class="muted">Diese Werte stehen im <code>environment:</code> der Compose-Datei. Sie haben Vorrang vor der Einstellungsdatei und lassen sich deshalb nur dort ändern (danach die Container neu starten).</p>
-  <ul class="rows">
-    {% for f in fixed %}
-    <li><span>{{ f.label }} <code class="small">{{ f.key }}</code></span><span class="muted">{{ f.value }}</span></li>
-    {% endfor %}
-  </ul>
-</section>
-{% endif %}
+{% extends "_page.html" %}
+{% block title %}Settings · athena{% endblock %}
+{% block heading %}Settings{% endblock %}
+{% macro row(href, title, text, bad) %}
+<a class="r" href="{{ href }}"><span class="g">{{ title }}</span><span class="{{ 'red' if bad else 'dim' }}">{{ text }}</span>{{ ui.icon("go") }}</a>
+{% endmacro %}
+{% macro state(line) %}
+<span class="{{ 'red' if line.state == 'warn' else 'dim' if line.state == 'muted' else '' }}">{{ line.text }}</span>{% if line.note %}<br><small class="dim">{{ line.note }}</small>{% endif %}
+{% endmacro %}
+{% block body %}
+{% if error %}<p class="note red" role="alert">{{ error }}</p>{% endif %}
+{% if not env_file %}<p class="note red">There is no settings file (<code>ATHENA_ENV_FILE</code>), so nothing can be saved here.</p>{% endif %}
+<div class="cols">
+  <div class="box">
+    {{ row("/ilias", "ILIAS", "Login saved" if ilias_set else "Not set up", not ilias_set) }}
+    {{ row("/connector", "Claude", "Token set" if token_set else "Not set up", not token_set) }}
+    <form method="post" action="/settings" data-autosave>
+      <input type="hidden" name="{{ csrf_field }}" value="{{ csrf_token }}">
+      <div class="r">
+        <label class="g" for="interval">Sync{% if form.errors.get("interval") %}<small id="interval-error" class="error">{{ form.errors.get("interval") }}</small>{% endif %}</label>
+        <select class="sel" id="interval" name="interval"{% if form.errors.get("interval") %} aria-invalid="true" aria-describedby="interval-error"{% endif %}{% if interval_fixed or not env_file %} disabled{% endif %}>
+          {% for value, label in intervals %}
+          <option value="{{ value }}"{% if value == form.interval %} selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="r">
+        <label class="g" for="videos">Download videos</label>
+        <input class="sw" type="checkbox" role="switch" id="videos" name="videos"{% if form.videos %} checked{% endif %}{% if videos_fixed or not env_file %} disabled{% endif %}>
+      </div>
+      <noscript><div class="r"><button class="b" type="submit"{% if not env_file or (interval_fixed and videos_fixed) %} disabled{% endif %}>Save</button></div></noscript>
+    </form>
+  </div>
+  <dl class="box kv num">
+    <div><dt>Next sync</dt><dd>{{ next_sync }}</dd></div>
+    <div><dt>Worker</dt><dd>{{ state(worker) }}</dd></div>
+    <div><dt>Backup</dt><dd>{{ state(backup) }}</dd></div>
+    <div><dt>Documents</dt><dd>{{ n_files }}</dd></div>
+    {% if n_unreadable %}
+    <div><dt>Unreadable files</dt><dd><a class="link" href="/unreadable">{{ n_unreadable }}</a></dd></div>
+    {% endif %}
+    <div><dt>Version</dt><dd>{{ version }}</dd></div>
+    <div><dt>Help</dt><dd><a class="link" href="{{ docs }}/setup.md" target="_blank" rel="noreferrer">Setup guide</a></dd></div>
+  </dl>
+</div>
+{% include "_fixed.html" %}
 {% endblock %}

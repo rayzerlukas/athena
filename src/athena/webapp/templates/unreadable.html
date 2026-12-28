@@ -1,0 +1,20 @@
+{% extends "_page.html" %}
+{% block title %}Unreadable files · athena{% endblock %}
+{% block back %}<a class="b sq" href="/settings" aria-label="Back">{{ ui.icon("back") }}</a>{% endblock %}
+{% block heading %}Unreadable files{% endblock %}
+{% block body %}
+<p class="note dim">Claude can't read or search these.</p>
+{% for title, files, count in groups if count %}
+<section class="files">
+  <h2>{{ title }}: {{ count }}</h2>
+  <ul class="box">
+    {% for f in files %}
+    <li class="r"><div class="g"><p><a class="link" href="/files/{{ f.id }}">{{ f.path }}</a></p>{% if f.extraction_error %}<p>{{ f.extraction_error }}</p>{% endif %}</div></li>
+    {% endfor %}
+    {% if count > files|length %}<li class="r dim">and {{ count - files|length }} more</li>{% endif %}
+  </ul>
+</section>
+{% else %}
+<p>None. Every document has text.</p>
+{% endfor %}
+{% endblock %}

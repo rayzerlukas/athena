@@ -102,7 +102,6 @@ def _serve_web(settings: Settings) -> None:
         data_dir=settings.data_dir,
         token=live_config.current_token,  # read live: a rotated token applies at once
         max_pages=settings.mcp_max_pages,
-        open_sheet_max_age_days=settings.open_sheet_max_age_days,
         tz=ZoneInfo(settings.timezone),
         crawl_interval_minutes=settings.crawl_interval_minutes,
     )

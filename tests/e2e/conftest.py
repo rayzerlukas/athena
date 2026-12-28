@@ -274,7 +274,7 @@ def mcp_status(authorization: str | None) -> int:
         conn.close()
 
 
-def csrf_token(http: httpx.Client, path: str = "/") -> str:
+def csrf_token(http: httpx.Client, path: str = "/settings") -> str:
     match = re.search(r'name="csrf_token" value="([0-9a-f]+)"', http.get(path).text)
     assert match, path
     return match.group(1)

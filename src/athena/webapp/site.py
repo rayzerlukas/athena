@@ -10,28 +10,34 @@ from urllib.parse import urlencode
 from zoneinfo import ZoneInfo
 
 from jinja2 import Environment, FileSystemLoader, StrictUndefined
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from starlette.datastructures import FormData
 from starlette.exceptions import HTTPException
 from starlette.requests import Request
 from starlette.responses import HTMLResponse, RedirectResponse
 
+from athena.common.logging import get_logger
 from athena.common.version import app_version
 from athena.config import Settings
 from athena.modules import KEY_PATTERN
 from athena.webapp.csrf import FIELD, Csrf
+from athena.webapp.status import Sync, load_sync
+
+log = get_logger("athena.webapp")
 
 HERE = Path(__file__).parent
 TEMPLATES = HERE / "templates"
 STATIC = HERE / "static"
 
+DOCS = "https://github.com/rayzerlukas/athena/blob/main/docs"
+"""Where the pages link to for more help."""
+
 NAV = [
-    ("/", "Übersicht", "dashboard"),
-    ("/modules", "Module", "modules"),
-    ("/sheets", "Blätter", "sheets"),
-    ("/ilias", "ILIAS-Login", "ilias"),
-    ("/connector", "Connector", "connector"),
-    ("/settings", "Einstellungen", "settings"),
+    ("/", "Overview", "overview"),
+    ("/semester", "Semester", "semester"),
+    ("/modules", "Modules", "modules"),
+    ("/settings", "Settings", "settings"),
 ]
 
 SECURITY_HEADERS = {
@@ -46,24 +52,16 @@ SECURITY_HEADERS = {
 }
 
 MESSAGES = {
-    "crawl_requested": ("ok", "Crawl angefordert. Der Worker beginnt in wenigen Sekunden."),
-    "module_added": ("ok", "Modul {key} angelegt. Der nächste Crawl lädt es herunter."),
-    "module_removed": ("ok", "Modul {key} gelöscht."),
+    "module_added": ("ok", "{key} added"),
+    "module_removed": ("ok", "{key} deleted"),
     "module_removed_left_over": (
         "warn",
-        "Modul {key} gelöscht, aber nicht alle heruntergeladenen Ordner konnten gelöscht "
-        "werden. Das Protokoll des Web-Prozesses nennt sie; bitte von Hand löschen.",
+        "{key} deleted, but some of its download folders could not be removed. The log of the "
+        "web process names them; delete them by hand.",
     ),
-    "settings_saved": (
-        "ok",
-        "Gespeichert. Der Worker übernimmt die Einstellungen vor dem nächsten Crawl.",
-    ),
-    "settings_unchanged": ("muted", "Nichts geändert."),
-    "login_saved": (
-        "ok",
-        "ILIAS-Login gespeichert. Mit „Login testen“ prüfen, ob die Anmeldung klappt.",
-    ),
-    "login_test_requested": ("ok", "Login-Test angefordert."),
+    "settings_saved": ("ok", "Saved"),
+    "settings_unchanged": ("muted", "Nothing changed"),
+    "login_saved": ("ok", "Login saved"),
 }
 """Messages after a redirect (`?done=<code>&key=<module>`): fixed texts, so a link can't
 put words of its own on the page."""
@@ -82,7 +80,6 @@ class Site:
     sessions: async_sessionmaker[AsyncSession]
     data_dir: Path
     tz: ZoneInfo
-    max_age_days: int = 14
     crawl_interval_minutes: int = 180
     """The web process's own setting; the worker's heartbeat wins (`health.worker_interval`)."""
     load_settings: Callable[[], Settings] = Settings.load
@@ -101,29 +98,43 @@ class Site:
     def now(self) -> dt.datetime:
         return dt.datetime.now(self.tz)
 
-    def render(
+    async def render(
         self,
         request: Request,
         template: str,
         context: dict[str, Any] | None = None,
         status_code: int = 200,
     ) -> HTMLResponse:
+        """The page. Its header shows the state of syncing; a page that shows it itself
+        passes `sync_header` None."""
+        context = context or {}
+        if "sync_header" not in context:
+            context["sync_header"] = await self._sync()
         nonce, new = self.csrf.nonce(request)
         values: dict[str, Any] = {
             "nav": NAV,
             "active": "",
             "version": app_version(),
+            "docs": DOCS,
             "csrf_field": FIELD,
             "csrf_token": self.csrf.token(nonce),
             "message": message(request),
             "head_refresh": None,
             "refresh_url": request.url.path,
-        } | (context or {})
+        } | context
         html = self.env.get_template(template).render(values)
         response = HTMLResponse(html, status_code=status_code, headers=SECURITY_HEADERS)
         if new:
             self.csrf.set_cookie(response, nonce)
         return response
+
+    async def _sync(self) -> Sync | None:
+        try:
+            async with self.sessions() as session:
+                return await load_sync(session, self.now(), self.tz)
+        except (SQLAlchemyError, OSError) as e:  # the header must not break a page
+            log.error("could not load the state of syncing", error=type(e).__name__)
+            return None
 
     async def form(self, request: Request) -> FormData:
         """The posted form, after the CSRF checks (`Forbidden` if they fail)."""

@@ -11,7 +11,7 @@ from athena.app import _health
 from athena.config import Settings
 from athena.db.models import Event
 from athena.health import Beat, Problem
-from athena.webapp.dashboard import Line, backup_line, worker_line
+from athena.webapp.settings import Line, backup_line, next_sync, worker_line
 
 NOW = dt.datetime(2026, 11, 11, 12, 0, tzinfo=dt.UTC)
 TZ = dt.UTC
@@ -136,7 +136,7 @@ NO_CRAWL = Problem("no_crawl", "no crawl")
 
 @pytest.mark.parametrize(
     ("seconds", "text"),
-    [(-3, "0 s"), (42, "42 s"), (90, "1 min"), (7200, "2 h"), (3 * 86400, "3 Tagen")],
+    [(-3, "0 s"), (42, "42 s"), (90, "1 min"), (7200, "2 h"), (3 * 86400, "3 days")],
 )
 def test_fmt_age(seconds, text):
     assert health.fmt_age(dt.timedelta(seconds=seconds)) == text
@@ -247,16 +247,15 @@ def test_worker_line():
         NOW - dt.timedelta(seconds=20),
         {"state": "idle", "next_crawl_at": "2026-11-11T15:00:00+00:00"},
     )
-    assert worker_line(beat, 180, NOW, TZ) == Line(
-        "Worker", "ok", "läuft", ("vor 20 s", "nächster Crawl Mi 11.11. 15:00")
-    )
-    stale = Beat(NOW - dt.timedelta(minutes=30), {})
-    assert worker_line(stale, 180, NOW, TZ).text == "meldet sich seit 30 min nicht"
-    assert "crawlt gerade" in worker_line(Beat(NOW, {"state": "crawling"}), 180, NOW, TZ).detail
-    off = worker_line(Beat(NOW, {"next_crawl_at": "x"}), 0, NOW, TZ)
-    assert "automatisches Crawlen ist aus" in off.detail
-    assert worker_line(Beat(NOW, {"next_crawl_at": "kaputt"}), 180, NOW, TZ).detail == ("vor 0 s",)
-    assert worker_line(None, 180, NOW, TZ).text == "noch kein Lebenszeichen"
+    assert worker_line(beat, NOW) == Line("Running")
+    assert next_sync(beat, 180, NOW, TZ) == "15:00"
+    assert next_sync(beat, 0, NOW, TZ) == "Off"
+    stale = Beat(NOW - dt.timedelta(minutes=30), {"next_crawl_at": "2026-11-11T15:00:00+00:00"})
+    assert worker_line(stale, NOW) == Line("Not running", "warn", "No sign of life for 30 min")
+    assert next_sync(stale, 180, NOW, TZ) == "Unknown"
+    assert worker_line(Beat(NOW, {"state": "crawling"}), NOW).text == "Syncing"
+    assert next_sync(Beat(NOW, {"next_crawl_at": "broken"}), 180, NOW, TZ) == "Unknown"
+    assert worker_line(None, NOW).text == "Not seen yet"
 
 
 async def test_beat_events_are_not_logged(sessions):
@@ -369,13 +368,11 @@ def test_backup_problem():
 
 
 def test_backup_line():
-    assert backup_line(backup(), NOW, TZ) == Line(
-        "Backup", "ok", "ok", ("letztes Mi 11.11. 10:00", "athena-2026-11-11.dump")
-    )
-    assert backup_line(backup(file=None), NOW, TZ).detail == ("letztes Mi 11.11. 10:00",)
+    assert backup_line(backup(), NOW, TZ) == Line("10:00", note="athena-2026-11-11.dump")
+    assert backup_line(backup(file=None), NOW, TZ) == Line("10:00")
     failed = backup_line(backup(ok=False, error="<boom>"), NOW, TZ)
-    assert (failed.state, failed.text, failed.note) == ("warn", "fehlgeschlagen", "<boom>")
+    assert failed == Line("Failed", "warn", "<boom>")
     late = backup_line(backup(hours_since_success=50), NOW, TZ)
-    assert (late.text, late.detail) == ("überfällig", ("letztes Mo 09.11. 10:00",))
-    assert backup_line(Beat(NOW, {"ok": False, "error": "x"}), NOW, TZ).text == "fehlgeschlagen"
-    assert backup_line(None, NOW, TZ).text == "nicht eingerichtet"
+    assert late == Line("Mon 9 Nov, 10:00", "warn", "Overdue")
+    assert backup_line(Beat(NOW, {"ok": False, "error": "x"}), NOW, TZ).text == "Failed"
+    assert backup_line(None, NOW, TZ).text == "Not set up"

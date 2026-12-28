@@ -61,7 +61,7 @@ class Source(StrEnum):
     CRAWLER = "crawler"
     BOT = "bot"  # not written any more; kept for existing rows
     MANUAL = "manual"  # the `athena modules` CLI
-    WEB = "web"  # the web app: modules, sheet marks, configuration changes, requested jobs
+    WEB = "web"  # the web app: modules, configuration changes, requested jobs
 
 
 class TimestampMixin:
@@ -106,8 +106,8 @@ class Item(TimestampMixin, Base):
     due_source: Mapped[str | None] = mapped_column(String(16))
     """Where a sheet's deadline comes from: always `ilias` (null without a deadline)."""
     submitted: Mapped[bool | None]
-    """Set by the crawler when it finds an own ILIAS submission (never reset), or by hand in
-    the web app; an ILIAS submission wins (see athena.submissions)."""
+    """Set by the crawler when it finds an own ILIAS submission, never reset (see
+    athena.submissions). Rows from earlier versions may have been marked by hand."""
 
     module: Mapped[Module] = relationship(back_populates="items")
     files: Mapped[list["File"]] = relationship(back_populates="item")

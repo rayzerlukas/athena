@@ -3,7 +3,7 @@
 
 The new token is shown **once**, in the answer to the POST that generated it (no
 post/redirect/get: a redirect would need the token in the URL or stored for later).
-Every other page only says "gesetzt" and the token's last four characters. The web
+Every other page only shows the token's last four characters. The web
 process reads the token live (`live_config.current_token`), so the new one applies to
 the next `/mcp` request and the old one stops working at once; replacing an existing
 token therefore needs a confirmation (`/connector/rotate`), bound to the token it
@@ -23,14 +23,14 @@ from athena.common.logging import get_logger
 from athena.connector.app import MCP_PATH
 from athena.env_file import EnvFileError
 from athena.live_config import TOKEN_KEY, ConfigError
-from athena.webapp.settings import current
+from athena.webapp.settings import NOT_WRITABLE, current
 from athena.webapp.site import Site, redirect
 
 log = get_logger("athena.webapp")
 
 TOKEN_BYTES = 32
 """`secrets.token_urlsafe(32)`: 43 characters, above `live_config.MIN_TOKEN_LENGTH`."""
-PLACEHOLDER_URL = f"https://<dein-gerät>.<tailnet>.ts.net{MCP_PATH}"
+PLACEHOLDER_URL = f"https://<your-device>.<your-tailnet>.ts.net{MCP_PATH}"
 _TS_NET = re.compile(r"(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+ts\.net")
 
 
@@ -78,11 +78,11 @@ async def page(
 ) -> Response:
     state = State(site)
     url, derived = connector_url(request)
-    return site.render(
+    return await site.render(
         request,
         "connector.html",
         {
-            "active": "connector",
+            "active": "settings",
             "token_set": state.token is not None,
             "token_tail": state.token[-4:] if state.token else "",
             "too_short": state.too_short,
@@ -106,11 +106,11 @@ async def confirm_rotate(site: Site, request: Request) -> Response:
     state = State(site)
     if state.token is None or state.error:
         return redirect("/connector")
-    return site.render(
+    return await site.render(
         request,
         "connector_rotate.html",
         {
-            "active": "connector",
+            "active": "settings",
             "token_tail": state.token[-4:],
             "confirm": confirmation(site, state.token),
         },
@@ -118,9 +118,8 @@ async def confirm_rotate(site: Site, request: Request) -> Response:
 
 
 NOT_CONFIRMED = (
-    "Nicht bestätigt: Ein vorhandener Token wird nur über „Token erneuern“ ersetzt, weil der "
-    "alte dann sofort ungültig ist. Wurde die Seite mit dem neuen Token neu geladen, gilt "
-    "weiterhin der dort angezeigte Token."
+    "Not confirmed, so the token was not replaced. If you reloaded the page that showed a "
+    "new token, that token is still valid."
 )
 
 
@@ -145,10 +144,9 @@ async def generate(site: Site, request: Request) -> Response:
             return await page(
                 site,
                 request,
-                error="Konnte nicht speichern: es gibt keine Einstellungsdatei (ATHENA_ENV_FILE) "
-                "oder sie lässt sich nicht schreiben.",
+                error=NOT_WRITABLE,
             )
         except ConfigError as e:
-            return await page(site, request, error=f"Konnte nicht speichern: {e}")
+            return await page(site, request, error=f"Not saved: {e}")
     log.info("connector token generated", rotated=state.token is not None)
     return await page(site, request, created=created)

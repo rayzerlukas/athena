@@ -6,24 +6,23 @@ It starts without any settings and crawls nothing until it has an ILIAS login an
 
 ## First start
 
-Open athena from its icon in umbrelOS. The web app is in German. The page **Übersicht**
-shows the checklist **Einrichtung** with three steps, each linking to its page:
+Open athena from its icon in umbrelOS. **Overview** leads through three steps:
 
-1. **ILIAS-Login.** Enter Benutzername (your KIT account), Passwort and TOTP-Secret, then
-   `Speichern` and `Login testen`. The TOTP secret is the base32 text behind the QR code of
-   an authenticator token, not a 6-digit code. Create a separate TOTP token for athena in
+1. **ILIAS login.** Enter your KIT username, password and TOTP secret, then `Save` and
+   `Test login`. The TOTP secret is the base32 text behind the QR code of an
+   authenticator token, not a 6-digit code. Create a separate TOTP token for athena in
    the KIT account self-service: it can be revoked without touching the one on your phone.
-2. **Module.** For each course, enter a `Schlüssel` (e.g. `os`: lowercase letters,
-   digits, `-` and `_`; also the download folder), a `Name` and the `ILIAS-Refs` (the
-   number after `ref_id=` in the course URL, or the whole URL; several separated by
-   commas). Then click `Jetzt crawlen` on **Übersicht**. The first crawl takes a while.
-3. **Connector.** Click `Token erzeugen`. The token is shown once: store it in a password
+2. **Modules.** For each course, enter a name, a short name (e.g. `os`: lowercase letters,
+   digits, `-` and `_`; also the download folder) and the ILIAS course link (or only the
+   number after `ref_id=`; several separated by commas).
+3. **Claude.** Click `Create token`. The token is shown once: store it in a password
    manager. The page also shows the connector URL.
 
-Once all steps are done, the checklist disappears and **Übersicht** shows `Alles in
-Ordnung` or what needs attention.
+Then click `Start first sync`; it takes a while. Afterwards **Overview** shows the open
+sheets, the last sync and what needs attention. The ILIAS login and the token are under
+**Settings**.
 
-At the start of a semester, delete the old modules on **Module** and add the new ones.
+At the start of a semester, delete the old modules on **Modules** and add the new ones.
 Deleting a module removes its files, texts, sheets and download folder.
 
 ## Make the connector reachable
@@ -73,7 +72,7 @@ Connectors → Add custom connector**:
 The connector is then available in every Claude app, including mobile. Ask, for example,
 "Welche Abgaben sind noch offen?" or "Was ist auf Blatt 5 in OS zu tun?".
 
-To rotate the token, use `Token erneuern` on the page **Connector**. The old token stops
+To rotate the token, use `Replace` under **Settings → Claude**. The old token stops
 working at once; enter the new one in Claude.
 
 ## Updates
@@ -138,10 +137,11 @@ Logs: `sudo docker logs olymp-athena_worker_1` (and `_web_1`).
 | `ILIAS asks for a TOTP code, but ATHENA_ILIAS_TOTP_SECRET is not set` | Enter the TOTP secret |
 | `ILIAS Shibboleth entitlements changed` | Log in once in a browser and accept the consent screen |
 | `ILIAS credentials not set, skipping download` | No ILIAS login saved; the worker only indexes files already there |
-| `no connector token (ATHENA_MCP_TOKEN) is set` or `… is shorter than 32 characters` at web start | Generate a token on the page **Connector**; until then `/mcp` refuses every request |
+| `no connector token (ATHENA_MCP_TOKEN) is set` or `… is shorter than 32 characters` at web start | Generate a token under **Settings → Claude**; until then `/mcp` refuses every request |
 | `saved pages of an unknown crawler, ignored` | Saved ILIAS pages of a removed module: delete `files/.pferd-pages/<crawler>/` |
-| Banner `Worker läuft nicht` | No heartbeat for 5 minutes: check the worker logs, restart the app |
+| `Worker not running` | No heartbeat for 5 minutes: check the worker logs, restart the app |
 | Connector returns 401 | Missing or wrong `Authorization: Bearer` header, or no token generated yet |
-| `no text found (scanned document?)` | The PDF contains only images; athena does no OCR |
+| `Backup` warning | Check the backup logs (`olymp-athena_backup_1`) and the free disk space |
+| `no text found (scanned document?)`, or files under **Settings → Unreadable files** | Scans contain only images and athena does no OCR; files listed with an error could not be opened |
 | `directory does not belong to a module` | A folder in `files/` has no module: delete it, or add the module |
-| Open sheets have no deadline | The ILIAS assignment has none, or its title names no sheet number |
+| Open sheets have no deadline | The ILIAS assignment has none, or its title names no sheet number. The sheet stays open until it is handed in on ILIAS |

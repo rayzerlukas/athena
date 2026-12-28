@@ -5,7 +5,7 @@ non-interactive authenticators, in a fresh HTTP session without stored cookies, 
 current credentials are really checked. Afterwards it opens the ILIAS dashboard and
 checks with PFERD's own test that ILIAS shows a logged-in page. Nothing is downloaded.
 
-The outcome is a short message in plain German for the web app, never with a secret.
+The outcome is a short message in plain words for the web app, never with a secret.
 """
 
 import ssl
@@ -35,15 +35,15 @@ log = get_logger("athena.ilias.login")
 TIMEOUT_SECONDS = 30
 DASHBOARD = "/ilias.php?baseClass=ilDashboardGUI&cmd=show"
 
-OK = "Anmeldung bei ILIAS erfolgreich."
-NOT_CONFIGURED = "ILIAS-Zugangsdaten fehlen: Benutzername und Passwort eintragen."
-REJECTED = "ILIAS hat die Anmeldung abgelehnt: Benutzername, Passwort oder TOTP-Code falsch."
-BAD_SECRET = "Das TOTP-Secret ist kein gültiger Base32-Schlüssel (nicht der 6-stellige Code)."
-TOTP_MISSING = "ILIAS verlangt einen TOTP-Code, aber es ist kein TOTP-Secret eingetragen."
-UNREACHABLE = "ILIAS ist nicht erreichbar ({error}). Später noch einmal versuchen."
-NOT_LOGGED_IN = "Die Anmeldung lief durch, aber ILIAS zeigt keine angemeldete Seite."
-ILIAS_ERROR = "ILIAS meldet einen Fehler: {error}"
-UNEXPECTED = "Unerwarteter Fehler beim Anmelden ({error})."
+OK = "athena can log in to ILIAS."
+NOT_CONFIGURED = "The ILIAS login is missing: enter username and password."
+REJECTED = "ILIAS rejected the login: wrong username, password or TOTP code."
+BAD_SECRET = "The TOTP secret is not a valid base32 key (it is not the 6-digit code)."
+TOTP_MISSING = "ILIAS asks for a TOTP code, but no TOTP secret is saved."
+UNREACHABLE = "ILIAS could not be reached ({error}). Try again later."
+NOT_LOGGED_IN = "The login went through, but ILIAS does not show a logged-in page."
+ILIAS_ERROR = "ILIAS reports an error: {error}"
+UNEXPECTED = "Unexpected error while logging in ({error})."
 
 
 @dataclass(frozen=True)

@@ -254,7 +254,7 @@ async def test_test_login_job_against_fake_ilias(sessions, settings, pinged, mon
     async with sessions() as session:
         done = await jobs.get_job(session, job.id)
     assert (done.state, done.error) == (JobState.DONE, None)
-    assert done.result == {"ok": True, "message": "Anmeldung bei ILIAS erfolgreich."}
+    assert done.result == {"ok": True, "message": "athena can log in to ILIAS."}
     assert fake.logins == 1
 
 

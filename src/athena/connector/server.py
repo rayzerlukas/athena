@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from athena.assignments import open_sheets
+from athena.assignments import open_sheets, sheet_is_open
 from athena.db.models import (
     File,
     Item,
@@ -39,8 +39,9 @@ How to use it:
   within it, call outline on the file first to see its chapters and page ranges, then read
   the relevant pages. Documents without bookmarks have no outline; search and read them.
 - Use list_modules to see the courses, list_files to browse a course's documents, and
-  open_assignments for exercise sheets that are not marked as submitted yet. athena
-  knows no semesters, exam dates or lecture schedules; the modules are the current ones.
+  open_assignments for the open exercise sheets. A sheet is finished once it was
+  handed in on ILIAS or its deadline has passed; until then it is open. athena knows
+  no semesters, exam dates or lecture schedules; the modules are the current ones.
 - For exam preparation, find past exams of the module with list_files (folders and file
   names like "Klausur", "Altklausur", "Exam") or search_documents, read them with
   read_document, and relate them to the lecture via outline and search.
@@ -146,9 +147,6 @@ class Assignment(BaseModel):
         description="Submission deadline from ILIAS, local time with UTC offset. "
         "Null: deadline unknown, ILIAS gives none",
     )
-    overdue: bool = Field(
-        default=False, description="Deadline has passed (only with include_overdue)"
-    )
     file_ids: list[int] = []
 
 
@@ -202,7 +200,6 @@ async def _check_module(session: AsyncSession, module: str, by_name: bool = Fals
 def build_server(
     sessions: async_sessionmaker[AsyncSession],
     max_pages: int = 20,
-    open_sheet_max_age_days: int = 14,
     tz: ZoneInfo = DEFAULT_TZ,
     crawl_interval_minutes: int = 180,
 ) -> MCPServer:
@@ -365,20 +362,17 @@ def build_server(
 
         crawl says how fresh athena's data is; mention it to the user if crawl.stale.
         """
+        now = dt.datetime.now(dt.UTC)
         files = select(func.count(File.id)).where(File.module_id == Module.id).scalar_subquery()
-        open_sheets = (
+        n_open_sheets = (
             select(func.count(Item.id))
-            .where(
-                Item.module_id == Module.id,
-                Item.kind == ItemKind.EXERCISE_SHEET,
-                Item.submitted.is_not(True),
-            )
+            .where(Item.module_id == Module.id, sheet_is_open(now))
             .scalar_subquery()
         )
-        stmt = select(Module, files, open_sheets).order_by(Module.key)
+        stmt = select(Module, files, n_open_sheets).order_by(Module.key)
         async with sessions() as session:
             rows = (await session.execute(stmt)).all()
-            crawl = await crawl_status(session, dt.datetime.now(dt.UTC))
+            crawl = await crawl_status(session, now)
         modules = [
             ModuleInfo(
                 id=m.key,
@@ -424,25 +418,17 @@ def build_server(
         ]
 
     @server.tool(annotations=READ_ONLY)
-    async def open_assignments(include_overdue: bool = False) -> OpenAssignments:
-        """Exercise sheets that still need work.
+    async def open_assignments() -> OpenAssignments:
+        """Exercise sheets that still need work, by deadline.
 
-        A sheet is open if it is not marked as submitted and its ILIAS deadline is not over;
-        sheets without a deadline in ILIAS (due_at null: deadline unknown) count as open for
-        a limited time after they appeared. Times are local with their UTC offset.
+        A sheet is open until it was handed in on ILIAS or its deadline has passed,
+        whichever comes first. Sheets without a deadline in ILIAS (due_at null: deadline
+        unknown) stay open until they are handed in. Times are local with their UTC offset.
         crawl says how fresh athena's data is; mention it to the user if crawl.stale.
-
-        Args:
-            include_overdue: Also list sheets whose deadline has passed (marked overdue).
         """
         now = dt.datetime.now(dt.UTC)
         async with sessions() as session:
-            sheets = await open_sheets(
-                session,
-                now,
-                max_age_days=open_sheet_max_age_days,
-                include_overdue=include_overdue,
-            )
+            sheets = await open_sheets(session, now)
             items = {
                 i.id: i
                 for i in (
@@ -469,7 +455,6 @@ def build_server(
                 number=s.number,
                 title=items[s.item_id].title,
                 due_at=local(s.due_at, tz),
-                overdue=s.overdue,
                 file_ids=sorted(file_ids.get(s.item_id, [])),
             )
             for s in sheets

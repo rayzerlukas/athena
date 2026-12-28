@@ -2,8 +2,8 @@
 
 Playwright (Python) against the running compose stack of conftest.py, with the fake
 ILIAS: first start, connector token (generate, rotate), modules (add, delete with the
-confirmation page), "Jetzt crawlen", open sheets, marking a sheet, ILIAS login and
-"Login testen", and a pass on a phone-sized viewport. Every page is watched for console
+confirmation page), "Sync now", open sheets, the semester map, ILIAS login and
+"Test login", and a pass on a phone-sized viewport. Every page is watched for console
 errors and uncaught exceptions, so a script or style blocked by the Content-Security-
 Policy fails the test. No fixed sleeps: Playwright's `expect` waits for the page.
 
@@ -41,7 +41,8 @@ PREINSTALLED_CHROMIUM = Path("/opt/pw-browsers/chromium")
 JOB_TIMEOUT_MS = 120_000
 """A job waits for the worker's next poll and may queue behind a scheduled crawl."""
 LOGIN_KEYS = ("ATHENA_ILIAS_USERNAME", "ATHENA_ILIAS_PASSWORD", "ATHENA_ILIAS_TOTP_SECRET")
-PAGES = ["/", "/modules", "/sheets", "/ilias", "/connector", "/settings"]
+NAV_PAGES = ["/", "/semester", "/modules", "/settings"]
+PAGES = [*NAV_PAGES, "/modules/new", "/modules/os/delete", "/ilias", "/connector", "/unreadable"]
 
 
 def chromium_path() -> str | None:
@@ -96,7 +97,7 @@ def page(browser: Browser, indexed) -> Iterator[Page]:
 
 
 def message(page: Page):
-    return page.locator("p.message[role=status]")
+    return page.locator("p.toast")
 
 
 def job_box(page: Page):
@@ -108,49 +109,46 @@ def nav(page: Page, name: str):
 
 
 def test_first_start_and_connector_token(page: Page, indexed):
-    """Without a token the checklist shows the connector as open; the token generated in
+    """Without a token the setup steps list the connector; the token generated in
     the page opens `/mcp`; rotating it on the confirmation page locks the old one out."""
     env = indexed["env"]
     remove_token(env)
     try:
         page.goto("/")
-        setup = page.locator("section.setup")
-        expect(setup.get_by_role("heading", name="Einrichtung")).to_be_visible()
-        expect(setup.locator("li.todo", has_text="ILIAS-Login")).to_be_visible()
-        expect(setup.locator("li.done", has_text="Module")).to_be_visible()  # os, la
-        expect(setup.locator("li.todo", has_text="Connector")).to_be_visible()
-        expect(page.get_by_text("Alles in Ordnung")).to_have_count(0)
+        setup = page.get_by_role("region", name="Setup")
+        # the stack has crawled already: only the open steps are listed
+        expect(setup.locator("li")).to_contain_text(["ILIAS login", "Claude"])
         assert mcp_status(f"Bearer {MCP_TOKEN}") == 401
 
-        setup.get_by_role("link", name="Connector").click()
+        setup.get_by_role("link", name="Claude").click()
         expect(page).to_have_url(f"{WEB_URL}/connector")
-        expect(page.get_by_text("Noch kein Token gesetzt.")).to_be_visible()
-        page.get_by_role("button", name="Token erzeugen").click()
+        page.get_by_role("button", name="Create token").click()
         first = page.locator("#new-token").inner_text()
         assert len(first) >= 32
         assert mcp_status(f"Bearer {first}") == 200
 
-        nav(page, "Connector").click()
+        nav(page, "Settings").click()
+        page.get_by_role("main").get_by_role("link", name="Claude").click()
         expect(page.locator("#new-token")).to_have_count(0)  # shown once
-        expect(page.get_by_text(f"…{first[-4:]}")).to_be_visible()
-        page.get_by_role("link", name="Token erneuern …").click()
-        expect(page.get_by_role("heading", name="Token erneuern?")).to_be_visible()
-        page.get_by_role("button", name="Neuen Token erzeugen").click()
+        expect(page.get_by_text(f"••••{first[-4:]}")).to_be_visible()
+        page.get_by_role("link", name="Replace").click()
+        expect(page.get_by_role("heading", name="Replace token?")).to_be_visible()
+        page.get_by_role("button", name="Replace").click()
         second = page.locator("#new-token").inner_text()
         assert second and second != first
         assert mcp_status(f"Bearer {first}") == 401
         assert mcp_status(f"Bearer {second}") == 200
 
         page.goto("/")
-        expect(page.locator("section.setup li.done", has_text="Connector")).to_be_visible()
+        expect(setup.locator("li")).to_contain_text(["ILIAS login"])
     finally:
         save_config({"ATHENA_MCP_TOKEN": MCP_TOKEN}, env)
     assert mcp_status(f"Bearer {MCP_TOKEN}") == 200
 
 
 def test_module_crawl_sheets_and_delete(page: Page, indexed):
-    """A module added in the page, "Jetzt crawlen" until the job has finished in the
-    page, its sheet open on the dashboard, marked as submitted, then the module deleted
+    """A module added in the page, "Sync now" until the job has finished in the
+    page, its sheet open on the overview and the semester map, then the module deleted
     through its confirmation page. Crawls run without ILIAS credentials: they index what
     is in the module's folder (the fixture files written here). Scheduled crawls are
     switched off, so none starts between the crawl and the delete page (which warns
@@ -167,50 +165,47 @@ def test_module_crawl_sheets_and_delete(page: Page, indexed):
     try:
         wait_for_interval(env, "0")
         page.goto("/modules")
-        page.get_by_label("Schlüssel").fill("bt")
-        page.get_by_label("Name").fill("Browsertest")
-        page.get_by_label("ILIAS-Refs").fill("https://ilias.invalid/goto.php?target=crs_34567")
-        page.get_by_role("button", name="Hinzufügen").click()
-        expect(message(page)).to_have_text("Modul bt angelegt. Der nächste Crawl lädt es herunter.")
-        row = page.locator("ul.rows li", has_text="Browsertest")
-        expect(row).to_contain_text("ILIAS 34567")
+        page.get_by_role("link", name="Add").click()
+        page.get_by_label("Short name").fill("bt")
+        page.get_by_label("Name", exact=True).fill("Browsertest")
+        page.get_by_label("ILIAS course link").fill(
+            "https://ilias.invalid/goto.php?target=crs_34567"
+        )
+        page.get_by_role("button", name="Add").click()
+        expect(message(page)).to_have_text("bt added")
+        row = page.locator("main li", has_text="Browsertest")
+        expect(row).to_contain_text("Waiting for sync")
 
-        nav(page, "Übersicht").click()
-        page.get_by_role("button", name="Jetzt crawlen").click()
-        expect(message(page)).to_contain_text("Crawl angefordert")
-        # the box polls /jobs/<id> (app.js), then the page reloads itself without the message
-        expect(job_box(page)).to_contain_text("Crawl abgeschlossen", timeout=JOB_TIMEOUT_MS)
-        expect(job_box(page)).not_to_have_attribute("data-poll", re.compile(".*"))
+        nav(page, "Overview").click()
+        page.get_by_role("button", name="Sync now").click()
+        expect(job_box(page)).to_be_visible()
+        # the line polls /jobs/<id> (app.js), then the page reloads itself
+        expect(page.get_by_text("Last sync")).to_be_visible(timeout=JOB_TIMEOUT_MS)
+        expect(job_box(page)).to_have_count(0)
         expect(page).to_have_url(f"{WEB_URL}/")
-        expect(page.get_by_role("button", name="Jetzt crawlen")).to_be_enabled()
+        expect(page.get_by_role("button", name="Sync now")).to_be_enabled()
 
-        open_sheets = page.locator("section[aria-labelledby=h-open]")
-        sheet = open_sheets.locator("li", has_text="Browsertest")
-        expect(sheet).to_contain_text("Blatt 1")
-        expect(sheet).to_contain_text("Abgabe unbekannt")  # no deadline from ILIAS
+        sheet = page.locator("ul.mods > li", has_text="Browsertest")
+        expect(sheet).to_contain_text("Sheet 1")
+        expect(sheet).to_contain_text("No date")  # no deadline from ILIAS
+        expect(sheet).to_contain_text("0 of 1 finished")
 
-        open_sheets.get_by_role("link", name="Alle Blätter").click()
-        item = page.locator("section[aria-labelledby=h-bt] li", has_text="Blatt 1")
-        expect(item).to_contain_text("offen")
-        item.get_by_role("button", name="Blatt 1 als abgegeben markieren").click()
-        item = page.locator("section[aria-labelledby=h-bt] li", has_text="Blatt 1")
-        expect(item).to_contain_text("abgegeben (manuell)")
-        expect(
-            item.get_by_role("button", name="Blatt 1 als nicht abgegeben markieren")
-        ).to_be_visible()
-        nav(page, "Übersicht").click()
-        still_open = page.locator("section[aria-labelledby=h-open] li", has_text="Browsertest")
-        expect(still_open).to_have_count(0)
+        # a click on a sheet shows it without loading the page; the address follows
+        nav(page, "Semester").click()
+        page.evaluate("window.notReloaded = true")
+        page.get_by_role("link", name="BT Sheet 1, No date, Open").click()
+        expect(page.locator("#pick")).to_contain_text("BT Sheet 1")
+        expect(page).to_have_url(re.compile(r"/semester\?sheet=\d+$"))
+        assert page.evaluate("window.notReloaded") is True
 
-        nav(page, "Module").click()
-        row = page.locator("ul.rows li", has_text="Browsertest")
-        row.get_by_role("link", name="Löschen").click()
-        expect(page.get_by_role("heading", name="Modul bt löschen?")).to_be_visible()
-        expect(page.locator("main li", has_text="Dateien")).to_contain_text("2 Dateien")
-        expect(page.locator("main li", has_text="Blättern")).to_contain_text("1 Blättern")
-        page.get_by_role("button", name="Endgültig löschen").click()
-        expect(message(page)).to_have_text("Modul bt gelöscht.")
-        expect(page.locator("ul.rows li", has_text="Browsertest")).to_have_count(0)
+        nav(page, "Modules").click()
+        row = page.locator("main li", has_text="Browsertest")
+        row.get_by_role("link", name="Delete Browsertest").click()
+        expect(page.get_by_role("heading", name="Delete Browsertest?")).to_be_visible()
+        expect(page.get_by_text("Removes 2 files, 1 sheet and")).to_be_visible()
+        page.get_by_role("button", name="Delete").click()
+        expect(message(page)).to_have_text("bt deleted")
+        expect(page.locator("main li", has_text="Browsertest")).to_have_count(0)
         assert not folder.exists()
     finally:
         # the test failed before the delete: remove the module (a no-op if it is gone)
@@ -223,37 +218,36 @@ def test_module_crawl_sheets_and_delete(page: Page, indexed):
 def test_ilias_login_and_login_test(page: Page, indexed):
     """Crawling switched off in the settings page (and taken up by the worker) before the
     credentials are saved: a scheduled crawl would go to KIT's real ILIAS. Then the login
-    for the fake ILIAS, and "Login testen" until the result shows in the page."""
+    for the fake ILIAS, and "Test login" until the result shows in the page."""
     env = indexed["env"]
     try:
         page.goto("/settings")
-        page.get_by_label("Crawl-Intervall in Minuten").fill("0")
-        page.get_by_role("button", name="Speichern").click()
-        expect(message(page)).to_contain_text("Gespeichert")
+        page.get_by_label("Sync", exact=True).select_option("Off")  # saved on change
+        expect(message(page)).to_have_text("Saved")
         wait_for_interval(env, "0")
 
         page.goto("/")
-        page.locator("section.setup").get_by_role("link", name="ILIAS-Login").click()
-        expect(page.get_by_role("heading", name="ILIAS-Login", level=1)).to_be_visible()
-        expect(page.get_by_role("button", name="Login testen")).to_be_disabled()
-        page.get_by_label("Benutzername").fill(ILIAS_USER)
-        page.get_by_label("Passwort").fill(ILIAS_PASSWORD)
+        page.get_by_role("region", name="Setup").get_by_role("link", name="ILIAS login").click()
+        expect(page.get_by_role("heading", name="ILIAS", level=1)).to_be_visible()
+        expect(page.get_by_role("button", name="Test login")).to_be_disabled()
+        page.get_by_label("KIT username").fill(ILIAS_USER)
+        page.get_by_label("Password").fill(ILIAS_PASSWORD)
         # as copied from the portal: lower case, in blocks
         blocks = [ILIAS_TOTP_SECRET[i : i + 4] for i in range(0, len(ILIAS_TOTP_SECRET), 4)]
-        page.get_by_label("TOTP-Secret").fill(" ".join(blocks).lower())
-        page.get_by_role("button", name="Speichern").click()
-        expect(page.locator("label[for=password] .state")).to_have_text("gesetzt")
-        expect(page.locator("label[for=totp] .state")).to_have_text("gesetzt")
+        page.get_by_label("TOTP secret").fill(" ".join(blocks).lower())
+        page.get_by_role("button", name="Save").click()
+        expect(page.locator("#password")).to_have_attribute("placeholder", "Saved")
+        expect(page.locator("#totp")).to_have_attribute("placeholder", "Saved")
         for secret in (ILIAS_PASSWORD, ILIAS_TOTP_SECRET):
             assert secret not in page.content()
 
-        page.get_by_role("button", name="Login testen").click()
-        expect(job_box(page)).to_contain_text("Login erfolgreich", timeout=JOB_TIMEOUT_MS)
+        page.get_by_role("button", name="Test login").click()
+        expect(job_box(page)).to_contain_text("Login works", timeout=JOB_TIMEOUT_MS)
         expect(job_box(page)).not_to_have_attribute("data-poll", re.compile(".*"))
 
-        nav(page, "Übersicht").click()  # all three steps done: the checklist is gone
-        expect(page.get_by_role("heading", name="Letzter Crawl")).to_be_visible()
-        expect(page.locator("section.setup")).to_have_count(0)
+        nav(page, "Overview").click()  # all three steps done: none is listed
+        expect(page.get_by_role("heading", name="open sheets")).to_be_visible()
+        expect(page.get_by_role("region", name="Setup")).to_have_count(0)
     finally:
         save_config({**dict.fromkeys(LOGIN_KEYS), "ATHENA_CRAWL_INTERVAL_MINUTES": "1"}, env)
         wait_for_interval(env, "1")
@@ -274,10 +268,12 @@ def test_phone_viewport(browser: Browser, indexed):
         page = context.new_page()
         errors = watched(page)
         page.goto("/settings")
-        for path in PAGES:
+        for path in NAV_PAGES:
             page.locator(f"nav a[href='{path}']").tap()
             expect(page).to_have_url(f"{WEB_URL}{path}")
             expect(page.locator("nav a[aria-current=page]")).to_have_attribute("href", path)
+        for path in PAGES:
+            page.goto(path)
             overflow = page.evaluate(
                 "document.documentElement.scrollWidth - document.documentElement.clientWidth"
             )

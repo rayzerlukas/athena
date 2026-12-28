@@ -1,0 +1,25 @@
+{% extends "_page.html" %}
+{% block title %}Add module · athena{% endblock %}
+{% block width %}slim{% endblock %}
+{% block back %}<a class="b sq" href="/modules" aria-label="Back">{{ ui.icon("back") }}</a>{% endblock %}
+{% block heading %}Add module{% endblock %}
+{% macro field(id, label, value, placeholder, max) %}
+{% set error = form.errors.get(id) %}
+<label for="{{ id }}">{{ label }}
+  <input id="{{ id }}" name="{{ id }}" value="{{ value }}" placeholder="{{ placeholder }}" maxlength="{{ max }}" autocomplete="off" spellcheck="false"{% if id == "key" %} autocapitalize="none"{% endif %}{% if error %} aria-invalid="true" aria-describedby="{{ id }}-error"{% endif %}>
+  {% if error %}<small id="{{ id }}-error" class="error">{{ error }}</small>{% endif %}
+</label>
+{% endmacro %}
+{% block body %}
+<form class="f" method="post" action="/modules" novalidate>
+  <input type="hidden" name="{{ csrf_field }}" value="{{ csrf_token }}">
+  {{ field("name", "Name", form.name, "Betriebssysteme", 200) }}
+  {{ field("key", "Short name", form.key, "os", 64) }}
+  {{ field("refs", "ILIAS course link", form.refs, "https://ilias…?ref_id=2801101", 4000) }}
+  <div class="acts"><button class="b go" type="submit">Add</button></div>
+</form>
+<details>
+  <summary>More than one course?</summary>
+  <p>Separate the links with commas, for example lecture and exercise. The number after <code>ref_id=</code> is enough.</p>
+</details>
+{% endblock %}

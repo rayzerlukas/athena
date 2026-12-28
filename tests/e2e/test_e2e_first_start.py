@@ -4,7 +4,7 @@ The stack starts without a connector token (empty `ATHENA_MCP_TOKEN` in the env 
 of the containers, none in `athena.env`); `conftest.first_start` probes `/mcp` and
 generates the first token through the web app right after `up`. Then, through the web
 app's forms only: rotating the token, saving the ILIAS login for the fake ILIAS and
-"Login testen".
+"Test login".
 """
 
 import re
@@ -31,10 +31,9 @@ LOGIN_KEYS = ("ATHENA_ILIAS_USERNAME", "ATHENA_ILIAS_PASSWORD", "ATHENA_ILIAS_TO
 def test_web_starts_without_a_token_and_mcp_stays_closed(stack):
     observed = stack["first_start"]
     assert set(observed["before"].values()) == {401}, observed["before"]
-    # the dashboard guides through the setup; the connector is not done yet
-    assert "Einrichtung" in observed["dashboard"]
-    assert '<li class="todo">' in observed["dashboard"]
-    assert 'href="/connector"' in observed["dashboard"]
+    # the overview guides through the setup; the connector is not done yet
+    assert 'aria-label="Setup"' in observed["dashboard"]
+    assert '<a class="r" href="/connector">' in observed["dashboard"]
 
     assert observed["status"] == 200  # shown in the answer to the POST
     assert observed["token"] and len(observed["token"]) >= 32
@@ -52,7 +51,7 @@ def test_rotate_the_token_in_the_web_app(stack):
     try:
         with httpx.Client(base_url=WEB_URL) as http:
             page = http.get("/connector").text
-            assert "Token erzeugen</button>" not in page and MCP_TOKEN not in page
+            assert "Create token</button>" not in page and MCP_TOKEN not in page
             unconfirmed = http.post(
                 "/connector/token",
                 data={"csrf_token": csrf_token(http, "/connector/rotate")},
@@ -82,7 +81,7 @@ def test_rotate_the_token_in_the_web_app(stack):
 
 
 def test_ilias_login_and_login_test_in_the_web_app(indexed):
-    """Saved through the forms, read live by the worker; "Login testen" logs in to the
+    """Saved through the forms, read live by the worker; "Test login" logs in to the
     fake ILIAS. Crawling is switched off first and the worker has taken that up before
     the credentials are saved: a scheduled crawl would go to KIT's real ILIAS."""
     env = indexed["env"]
@@ -98,8 +97,7 @@ def test_ilias_login_and_login_test_in_the_web_app(indexed):
             wait_for_interval(env, "0")
 
             page = http.get("/ilias").text
-            disabled = '<button type="submit" aria-describedby="login-test-hint" disabled>'
-            assert f"{disabled}Login testen</button>" in page
+            assert " disabled>Test login</button>" in page
             saved = http.post(
                 "/ilias",
                 data={
@@ -130,8 +128,8 @@ def test_ilias_login_and_login_test_in_the_web_app(indexed):
             job = wait_for_job(job_id, env)
             assert job["state"] == "done", job
             fragment = http.get(f"/jobs/{job_id}").text
-            assert "Login erfolgreich" in fragment and "data-poll" not in fragment
-            assert "Login erfolgreich" in http.get("/ilias").text
+            assert "Login works" in fragment and "data-poll" not in fragment
+            assert "Login works" in http.get("/ilias").text
     finally:
         save_config({**dict.fromkeys(LOGIN_KEYS), "ATHENA_CRAWL_INTERVAL_MINUTES": "1"}, env)
         wait_for_interval(env, "1")

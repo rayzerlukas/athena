@@ -11,11 +11,8 @@ from athena.modules import add_module
 from athena.search import search
 from athena.submissions import (
     SUBMISSION_PATH_SQL,
-    SubmissionError,
     apply_submissions,
-    ilias_submitted,
     is_submission,
-    mark_submitted,
 )
 
 
@@ -98,61 +95,12 @@ async def test_search_leaves_out_own_submissions(session, tmp_path, pdf):
     assert sheet_hits
 
 
-async def test_manual_mark_holds_until_an_ilias_submission_wins(session, tmp_path, pdf):
-    """Precedence: a manual mark holds; an ILIAS submission found by a crawl wins."""
+async def test_marks_by_hand_from_earlier_versions(session, tmp_path, pdf):
+    """Sheets could once be marked by hand: "submitted" is kept, "not submitted" gives way
+    to a submission found in ILIAS."""
     await setup(session, tmp_path, pdf)
     by_number = await sheets(session)
-    first, second = by_number[1].id, by_number[2].id
-
-    await mark_submitted(session, second, True)
-    assert (await apply_submissions(session)).marked == ["os#1"]  # a crawl
-    assert (await sheets(session))[2].submitted is True  # the manual mark holds
-    await mark_submitted(session, second, False)
-    await apply_submissions(session)
-    assert (await sheets(session))[2].submitted is False  # also "not submitted"
-
-    # sheet 1 has an ILIAS submission: "not submitted" would be undone at the next crawl
-    assert await ilias_submitted(session) == {first}
-    with pytest.raises(SubmissionError, match="in ILIAS eine Abgabe vor"):
-        await mark_submitted(session, first, False)
-    await mark_submitted(session, first, True)  # what it is already: nothing happens
-
-    # a sheet marked "not submitted" by hand gets an ILIAS submission later: it wins
-    folder = tmp_path / "os" / "Übung" / "Submission"
-    (folder / "Blatt02_Tut13.pdf").write_bytes(pdf(["Lösung 2"]))
-    await index_files(session, tmp_path)
-    assert (await apply_submissions(session)).marked == ["os#2"]
-    assert (await sheets(session))[2].submitted is True
-
-    marks = (
-        await session.scalars(
-            select(Event).where(Event.action == "sheet_marked").order_by(Event.id)
-        )
-    ).all()
-    assert [(e.source.value, e.data) for e in marks] == [
-        ("web", {"sheet": "os#2", "submitted": True}),
-        ("web", {"sheet": "os#2", "submitted": False}),
-    ]
-    with pytest.raises(SubmissionError, match="gibt es nicht"):
-        await mark_submitted(session, 99999, True)
-
-
-async def test_mark_submitted_locks_the_sheet(sessions, tmp_path, pdf):
-    """The sheet row is locked before the check (`SELECT … FOR UPDATE`): a crawl writing
-    the same sheet can't slip in between check and mark."""
-    from sqlalchemy.exc import DBAPIError
-
-    async with sessions() as session:
-        await setup(session, tmp_path, pdf)
-        second = (await sheets(session))[2].id
-    async with sessions() as crawl, sessions() as web:
-        await crawl.get(Item, second, with_for_update=True)  # a crawl holds the row
-        await web.execute(text("SET lock_timeout = '50ms'"))
-        # "not submitted" for a sheet that is not submitted writes nothing; it still waits
-        # for the lock (here: until the lock timeout) instead of deciding on stale data
-        with pytest.raises(DBAPIError, match="lock"):
-            await mark_submitted(web, second, False)
-        await web.rollback()
-        await crawl.commit()
-        await web.execute(text("SET lock_timeout = 0"))
-        assert (await mark_submitted(web, second, True)).submitted is True
+    by_number[1].submitted, by_number[2].submitted = False, True
+    await session.commit()
+    assert (await apply_submissions(session)).marked == ["os#1"]
+    assert [s.submitted for s in (await sheets(session)).values()] == [True, True]

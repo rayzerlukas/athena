@@ -58,12 +58,11 @@ def test_http_client_loggers_stay_quiet(caplog):
     assert "SECRET" not in caplog.text
 
 
-def test_open_sheet_max_age_days_is_not_negative(monkeypatch):
-    import pytest
-    from pydantic import ValidationError
-
+def test_a_removed_setting_is_ignored(monkeypatch, tmp_path):
+    """Settings of earlier versions may still be in the environment or the env file."""
     from athena.config import Settings
 
     monkeypatch.setenv("ATHENA_OPEN_SHEET_MAX_AGE_DAYS", "-1")
-    with pytest.raises(ValidationError, match="open_sheet_max_age_days"):
-        Settings(_env_file=None)
+    env = tmp_path / "athena.env"
+    env.write_text("ATHENA_OPEN_SHEET_MAX_AGE_DAYS=14\nATHENA_WEB_PORT=8123\n")
+    assert Settings(_env_file=env).web_port == 8123

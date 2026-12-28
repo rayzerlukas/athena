@@ -10,7 +10,7 @@ material.
 - **Connector:** a read-only MCP server, protected by a bearer token. Claude searches and
   reads your material and lists open exercise sheets, in any Claude app.
 - **Web app:** shows what is due and whether athena is working, and manages the ILIAS
-  login, modules, sheet marks, the connector token and settings.
+  login, modules, the connector token and settings.
 
 ## Install
 

@@ -16,6 +16,7 @@ from starlette.applications import Starlette
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Receive, Scope, Send
 
+from athena.assignments import DEFAULT_MAX_AGE_DAYS
 from athena.connector.server import DEFAULT_TZ, build_server
 from athena.live_config import usable_token
 
@@ -67,9 +68,9 @@ class BearerAuth:
 def create_mcp_app(
     sessions: async_sessionmaker[AsyncSession],
     max_pages: int = 20,
-    open_sheet_max_age_days: int = 14,
     tz: ZoneInfo = DEFAULT_TZ,
     crawl_interval_minutes: int = 180,
+    open_sheet_max_age_days: int = DEFAULT_MAX_AGE_DAYS,
 ) -> Starlette:
     """The MCP endpoint at `MCP_PATH`, without authentication.
 
@@ -79,9 +80,9 @@ def create_mcp_app(
     server = build_server(
         sessions,
         max_pages=max_pages,
-        open_sheet_max_age_days=open_sheet_max_age_days,
         tz=tz,
         crawl_interval_minutes=crawl_interval_minutes,
+        open_sheet_max_age_days=open_sheet_max_age_days,
     )
     return server.streamable_http_app(
         streamable_http_path=MCP_PATH,

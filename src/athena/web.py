@@ -24,6 +24,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from starlette.types import ASGIApp, Receive, Scope, Send
 
+from athena.assignments import DEFAULT_MAX_AGE_DAYS
 from athena.connector.app import MCP_PATH, BearerAuth, TokenProvider, create_mcp_app
 from athena.connector.server import DEFAULT_TZ
 from athena.live_config import MIN_TOKEN_LENGTH, usable_token
@@ -31,11 +32,11 @@ from athena.webapp import create_site
 
 NO_TOKEN = (
     "no connector token (ATHENA_MCP_TOKEN) is set: /mcp refuses every request until one is "
-    "generated in the web app (page Connector) or set in the configuration"
+    "generated in the web app (Settings → Claude) or set in the configuration"
 )
 TOKEN_TOO_SHORT = (
     f"the connector token (ATHENA_MCP_TOKEN) is shorter than {MIN_TOKEN_LENGTH} characters: "
-    "/mcp refuses every request until a new one is generated in the web app (page Connector)"
+    "/mcp refuses every request until a new one is generated in the web app (Settings → Claude)"
 )
 
 
@@ -82,9 +83,9 @@ def create_web_app(
     data_dir: Path,
     token: str | TokenProvider | None = None,
     max_pages: int = 20,
-    open_sheet_max_age_days: int = 14,
     tz: ZoneInfo = DEFAULT_TZ,
     crawl_interval_minutes: int = 180,
+    open_sheet_max_age_days: int = DEFAULT_MAX_AGE_DAYS,
 ) -> WebApp:
     """Build the ASGI app. Every `/mcp*` request needs the token, whatever the listen
     address: a proxy on the same machine (Tailscale Funnel, app_proxy) connects from
@@ -100,9 +101,9 @@ def create_web_app(
         create_mcp_app(
             sessions,
             max_pages=max_pages,
-            open_sheet_max_age_days=open_sheet_max_age_days,
             tz=tz,
             crawl_interval_minutes=crawl_interval_minutes,
+            open_sheet_max_age_days=open_sheet_max_age_days,
         ),
         provider,
     )
@@ -110,7 +111,7 @@ def create_web_app(
         sessions,
         data_dir,
         tz,
-        max_age_days=open_sheet_max_age_days,
         crawl_interval_minutes=crawl_interval_minutes,
+        open_sheet_max_age_days=open_sheet_max_age_days,
     )
     return WebApp(connector, site)

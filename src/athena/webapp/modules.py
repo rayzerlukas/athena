@@ -1,5 +1,5 @@
-"""Modules (`/modules`): list, add, delete with a confirmation. The same functions as
-`athena modules` (`athena.modules`), with events of source `web`."""
+"""Modules (`/modules`): list, add (`/modules/new`), delete with a confirmation. The same
+functions as `athena modules` (`athena.modules`), with events of source `web`."""
 
 import re
 from dataclasses import dataclass, field
@@ -25,7 +25,7 @@ MAX_NAME = 200
 MAX_REFS = 20
 _KEY = re.compile(KEY_PATTERN)
 _REF_IN_URL = re.compile(r"[?&]ref_id=(\d+)")
-_TARGET_IN_URL = re.compile(r"target=[a-z]+_(\d+)")
+_TARGET_IN_URL = re.compile(r"target=[a-z]+_(\d+)|goto\.php/[a-z]+/(\d+)")
 
 
 @dataclass
@@ -42,53 +42,52 @@ class ModuleForm:
             if not part:
                 continue
             match = _REF_IN_URL.search(part) or _TARGET_IN_URL.search(part)
-            number = match.group(1) if match else part
+            number = next(filter(None, match.groups())) if match else part
             if not number.isascii() or not number.isdigit() or int(number) <= 0:
                 self.errors["refs"] = (
-                    f"„{part[:60]}“ ist keine ILIAS-Ref. Erwartet wird die Zahl hinter "
-                    "ref_id= in der Kurs-URL (oder die ganze URL)."
+                    f"“{part[:60]}” is not an ILIAS course link (nor the number after ref_id=)."
                 )
                 return []
             refs.append(int(number))
         if not refs:
-            self.errors["refs"] = "Mindestens eine ILIAS-Ref angeben."
+            self.errors["refs"] = "Enter at least one course link."
         elif len(refs) > MAX_REFS:
-            self.errors["refs"] = f"Höchstens {MAX_REFS} ILIAS-Refs."
+            self.errors["refs"] = f"At most {MAX_REFS} course links."
         return refs
 
     def validate(self) -> list[int]:
         if not self.key:
-            self.errors["key"] = "Bitte einen Schlüssel angeben."
+            self.errors["key"] = "Enter a short name."
         elif not _KEY.fullmatch(self.key):
             self.errors["key"] = (
-                "Nur Kleinbuchstaben, Ziffern, - und _, beginnend mit Buchstabe oder Ziffer, "
-                "höchstens 64 Zeichen (z. B. os oder la-2)."
+                "Only lowercase letters, digits, - and _, starting with a letter or digit, "
+                "at most 64 characters."
             )
         if len(self.name) > MAX_NAME:
-            self.errors["name"] = f"Höchstens {MAX_NAME} Zeichen."
+            self.errors["name"] = f"At most {MAX_NAME} characters."
         return self.parse_refs()
 
 
-async def page(site: Site, request: Request, form: ModuleForm | None = None) -> Response:
+async def modules_page(site: Site, request: Request) -> Response:
     async with site.sessions() as session:
         modules = await list_modules(session)
+    return await site.render(request, "modules.html", {"active": "modules", "modules": modules})
+
+
+async def form_page(site: Site, request: Request, form: ModuleForm | None = None) -> Response:
     form = form or ModuleForm()
-    return site.render(
+    return await site.render(
         request,
-        "modules.html",
-        {"active": "modules", "modules": modules, "form": form},
+        "module_new.html",
+        {"active": "modules", "form": form},
         status_code=400 if form.errors else 200,
     )
-
-
-async def modules_page(site: Site, request: Request) -> Response:
-    return await page(site, request)
 
 
 async def add(site: Site, request: Request) -> Response:
     data = await site.form(request)
     form = ModuleForm(
-        key=str(data.get("key") or "").strip(),
+        key=str(data.get("key") or "").strip().lower(),
         name=" ".join(str(data.get("name") or "").split()),
         refs=str(data.get("refs") or ""),
     )
@@ -100,9 +99,9 @@ async def add(site: Site, request: Request) -> Response:
             except ModuleError as e:
                 form.errors["key"] = str(e)
                 if form.key in {m.key for m in await list_modules(session)}:
-                    form.errors["key"] = f"Ein Modul „{form.key}“ gibt es schon."
+                    form.errors["key"] = f"“{form.key}” exists already."
     if form.errors:
-        return await page(site, request, form)
+        return await form_page(site, request, form)
     return redirect("/modules", done="module_added", key=form.key)
 
 
@@ -127,7 +126,7 @@ async def confirm_delete(site: Site, request: Request) -> Response:
     except ModuleError as e:
         folder, error = "", str(e)
     crawling = worker is not None and worker.data.get("state") == "crawling"
-    return site.render(
+    return await site.render(
         request,
         "module_delete.html",
         {
@@ -152,13 +151,12 @@ async def delete(site: Site, request: Request) -> Response:
         except ModuleError:
             raise not_found() from None
         if form.get("confirm") != key:
-            return site.render(
+            return await site.render(
                 request,
                 "error.html",
                 {
                     "status": 400,
-                    "detail": "Das Löschen wurde nicht bestätigt. Bitte über „Löschen“ "
-                    "auf der Modulseite gehen.",
+                    "detail": "Not confirmed. Delete the module from the Modules page.",
                 },
                 status_code=400,
             )

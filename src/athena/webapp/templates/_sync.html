@@ -1,0 +1,5 @@
+{% if job %}
+{% include "_job.html" %}
+{% else %}
+<p class="st num{% if sync and sync.state == "bad" %} red{% endif %}" id="job" role="status"{% if sync and sync.poll %} data-poll="/sync" data-poll-seconds="{{ poll_seconds }}" aria-busy="true"{% endif %}>{{ sync.text if sync }}</p>
+{% endif %}

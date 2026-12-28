@@ -44,6 +44,6 @@ class Settings(BaseAppSettings):
     web_port: int = 8080
     mcp_token: SecretStr | None = None
     """Bearer token Claude must send for /mcp. Without one, `athena web` starts but refuses
-    every /mcp request; the web app generates one (page Connector)."""
+    every /mcp request; the web app generates one (Settings → Claude)."""
     mcp_max_pages: int = 20
     """Maximum pages returned by one read_document call."""

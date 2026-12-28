@@ -69,12 +69,12 @@ def test_test_login_against_fake_ilias(indexed):
 
         job = wait_for_job(request_job("test_login", env), env)
         assert job["state"] == "done", job
-        assert job["result"] == {"ok": True, "message": "Anmeldung bei ILIAS erfolgreich."}
+        assert job["result"] == {"ok": True, "message": "athena can log in to ILIAS."}
 
         save_config({"ATHENA_ILIAS_PASSWORD": "wrong-e2e-password"}, env)
         job = wait_for_job(request_job("test_login", env), env)
         assert job["state"] == "failed", job
-        assert job["error"].startswith("ILIAS hat die Anmeldung abgelehnt"), job
+        assert job["error"].startswith("ILIAS rejected the login"), job
     finally:
         save_config({**dict.fromkeys(LOGIN_KEYS), "ATHENA_CRAWL_INTERVAL_MINUTES": "1"}, env)
         # the worker picks it up within its poll interval and publishes it in its heartbeat

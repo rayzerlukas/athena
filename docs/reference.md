@@ -15,7 +15,7 @@ marked 🔒; they belong in the env file, never in the database or git.
 | `ATHENA_LOG_LEVEL` | `INFO` | `DEBUG`, `INFO`, `WARNING`, `ERROR` |
 | `ATHENA_LOG_JSON` | `true` | JSON logs; `false` for readable console output |
 | `ATHENA_TIMEZONE` | `Europe/Berlin` | Interprets dates on ILIAS pages; connector and web app show times in it, with UTC offset |
-| `ATHENA_OPEN_SHEET_MAX_AGE_DAYS` | `14` | Sheets without a deadline count as open for this many days after they appeared |
+| `ATHENA_OPEN_SHEET_MAX_AGE_DAYS` | `14` | Sheets without a deadline count as open for this many days after they appeared, then as finished |
 | `ATHENA_HEALTHCHECK_URL` | – | URL the worker requests (GET) after every successful crawl, e.g. a healthchecks.io ping |
 | `ATHENA_ILIAS_USERNAME` | – | KIT account (`uxxxx`); without it the worker only indexes local files |
 | `ATHENA_ILIAS_PASSWORD` 🔒 | – | KIT password |
@@ -59,7 +59,7 @@ The MCP server at `/mcp` has six tools. All are read-only. Times are local
 | `outline(file_id)` | Chapters with page ranges from the PDF's bookmarks |
 | `list_modules()` | Modules with ILIAS refs, file count, open sheets, plus crawl health |
 | `list_files(module, path_contains?)` | Documents of a module, newest first, at most 200 |
-| `open_assignments(include_overdue?)` | Open exercise sheets with deadline, plus crawl health |
+| `open_assignments()` | Open exercise sheets with deadline, plus crawl health |
 
 `module` is a module key; `search_documents` also accepts part of a module name. Unknown
 modules or file ids return an error that names the valid ones.
@@ -100,7 +100,7 @@ most 64 characters.
 | `/health` | none | `{"status": "ok"}` |
 | `/` and all other paths | none (Umbrel login in front) | Web app; never public |
 
-Web app pages: `/` (Übersicht), `/modules`, `/sheets`, `/ilias`, `/connector`,
-`/settings`. Writes are POST forms with a same-origin check and a signed CSRF token; each
+Web app pages: `/` (overview), `/semester`, `/modules`, `/settings`, and below settings
+`/ilias`, `/connector` and `/unreadable` (documents without readable text). Writes are POST forms with a same-origin check and a signed CSRF token; each
 change is logged in `events` with source `web`. `/files/<id>` serves an indexed file
 from `ATHENA_DATA_DIR`.

@@ -39,10 +39,8 @@ log = get_logger("athena.worker")
 POLL_SECONDS = 5.0
 """How often an idle worker looks for new jobs."""
 
-CRAWL_FAILED = (
-    "Der ILIAS-Download ist fehlgeschlagen (z. B. Anmeldung abgelehnt oder ILIAS nicht erreichbar)."
-)
-JOB_ERROR = "Der Job ist mit einem internen Fehler abgebrochen ({error})."
+CRAWL_FAILED = "ILIAS rejected the login or could not be reached."
+JOB_ERROR = "Internal error ({error})."
 
 Reload = Callable[[Settings], Settings]
 

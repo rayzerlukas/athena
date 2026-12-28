@@ -1,10 +1,11 @@
 import datetime as dt
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import update
+import pytest
+from sqlalchemy import select, update
 
-from athena.assignments import open_sheets
-from athena.db.models import Item, ItemKind
+from athena.assignments import is_finished, open_sheets
+from athena.db.models import Item
 from athena.deadlines import apply_deadlines
 from athena.ilias.exercises import ExerciseDeadline
 from athena.indexer import index_files
@@ -51,24 +52,59 @@ async def test_open_sheets_order_and_submitted(session, tmp_path, add_modules):
 
 
 async def test_open_sheets_rules(session, tmp_path, add_modules):
+    """Finished by submission or deadline, whichever comes first; a sheet with neither
+    counts as open for 14 days after it appeared."""
     await setup(session, tmp_path, add_modules)
-    # la sheet 1 has no deadline and appeared "now" -> open for max_age_days
-    later = NOW + dt.timedelta(days=1)
-    open_now = await open_sheets(session, later, max_age_days=14)
-    assert ("la", 1) in [(s.module, s.number) for s in open_now]
-    assert ("os", 1) not in [(s.module, s.number) for s in open_now]  # deadline passed
+    await session.execute(update(Item).values(created_at=NOW))
+    await session.commit()
 
-    # overdue sheets only on request, and marked
-    with_overdue = await open_sheets(session, later, include_overdue=True)
-    os1 = next(s for s in with_overdue if (s.module, s.number) == ("os", 1))
-    assert os1.overdue
+    async def numbers(now: dt.datetime) -> list[tuple[str, int | None]]:
+        return [(s.module, s.number) for s in await open_sheets(session, now)]
 
-    # sheets without deadline expire after max_age_days
+    deadline = dt.datetime(2025, 10, 22, 23, 59, tzinfo=TZ)
+    assert ("os", 1) in await numbers(deadline)
+    assert ("os", 1) not in await numbers(deadline + dt.timedelta(minutes=1))
+    assert await numbers(NOW + dt.timedelta(days=14)) == [("la", 1)]
+    assert await numbers(NOW + dt.timedelta(days=14, seconds=1)) == []
+
+    # a "not submitted" set by hand in an earlier version doesn't keep a sheet open
+    await session.execute(update(Item).where(Item.number == 1).values(submitted=False))
+    await session.commit()
+    assert await numbers(NOW + dt.timedelta(days=14)) == [("la", 1)]
+
+    # handed in early, before the deadline
+    await session.execute(update(Item).where(Item.number == 2).values(submitted=True))
+    await session.commit()
+    assert await numbers(NOW) == [("os", 1), ("la", 1)]
+
+
+@pytest.mark.parametrize(
+    ("submitted", "due_in_days", "age_days", "finished"),
+    [
+        (None, None, 0, False),
+        (None, None, 14, False),
+        (None, None, 15, True),
+        (False, None, 0, False),
+        (False, None, 15, True),
+        (True, None, 0, True),
+        (None, 1, 15, False),  # with a deadline the age doesn't matter
+        (True, 1, 0, True),
+        (None, -1, 0, True),
+        (False, -1, 0, True),
+        (True, -1, 0, True),
+    ],
+)
+async def test_the_rule_is_the_same_in_python_and_sql(
+    session, tmp_path, add_modules, submitted, due_in_days, age_days, finished
+):
+    await setup(session, tmp_path, add_modules)
+    due = None if due_in_days is None else NOW + dt.timedelta(days=due_in_days)
     await session.execute(
-        update(Item)
-        .where(Item.due_at.is_(None), Item.kind == ItemKind.EXERCISE_SHEET)
-        .values(created_at=NOW - dt.timedelta(days=30))
+        update(Item).values(
+            submitted=submitted, due_at=due, created_at=NOW - dt.timedelta(days=age_days)
+        )
     )
     await session.commit()
-    stale = await open_sheets(session, later, max_age_days=14)
-    assert ("la", 1) not in [(s.module, s.number) for s in stale]
+    items = (await session.scalars(select(Item))).all()
+    assert [is_finished(i, NOW, 14) for i in items] == [finished] * 3
+    assert len(await open_sheets(session, NOW)) == (0 if finished else 3)

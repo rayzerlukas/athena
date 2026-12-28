@@ -11,8 +11,8 @@ from starlette.testclient import TestClient
 from test_athena_web import ACCEPT, INITIALIZE, serving
 from test_athena_webapp import ORIGIN, post, token, web_events
 
-from athena import env_file, jobs, live_config
-from athena.db.models import Job, JobState
+from athena import env_file, health, jobs, live_config
+from athena.db.models import Event, Job, JobState
 from athena.modules import add_module
 from athena.web import create_web_app
 from athena.webapp.connector import PLACEHOLDER_URL
@@ -38,17 +38,15 @@ def new_token_on(page: str) -> str:
 
 async def test_ilias_page_shows_state_not_secrets(sessions, client, env):
     html = client().get("/ilias").text
-    assert 'aria-current="page">ILIAS-Login' in html
-    assert f'name="username" value="{USERNAME}"' in html
-    assert re.search(r'Passwort <span class="state ok">gesetzt</span>', html)
-    assert re.search(r'TOTP-Secret <span class="state muted">nicht gesetzt</span>', html)
+    assert 'aria-current="page">Settings' in html
+    assert f'name="username" type="text" value="{USERNAME}"' in html
+    assert re.search(r'name="password"[^>]* placeholder="Saved"', html)
+    assert re.search(r'name="totp"[^>]* placeholder=""', html)
     assert 'name="password" type="password"' in html and 'name="totp" type="password"' in html
     assert "clear_totp" not in html  # nothing to remove
     assert SECRET not in html
-    assert "neuen TOTP-Token" in html and "unabhängig von dem auf deinem Handy" in html
-    assert re.search(r'<button type="submit">Login testen</button>', html)
-    # the card is named for what it checks; only its button says "Login testen"
-    assert '<h2 id="h-test">Verbindung prüfen</h2>' in html and ">Login testen</h2>" not in html
+    assert "add a new TOTP token" in html and "separate from the one on your phone" in html
+    assert '<button class="b" type="submit">Test login</button>' in html
 
 
 async def test_ilias_save_and_keep_empty_fields(sessions, client, env):
@@ -70,8 +68,8 @@ async def test_ilias_save_and_keep_empty_fields(sessions, client, env):
     }
 
     html = http.get("/ilias?done=login_saved").text
-    assert "ILIAS-Login gespeichert" in html
-    assert re.search(r'TOTP-Secret <span class="state ok">gesetzt</span>', html)
+    assert "Login saved" in html
+    assert re.search(r'name="totp"[^>]* placeholder="Saved"', html)
     assert "neues $pass" not in html and TOTP_SECRET not in html
     assert "clear_totp" in html
 
@@ -94,15 +92,15 @@ async def test_ilias_save_and_keep_empty_fields(sessions, client, env):
 @pytest.mark.parametrize(
     ("form", "field", "text"),
     [
-        ({"totp": "123456"}, "totp", "Einmal-Code, nicht das Secret"),
-        ({"totp": TOTP_SECRET[:-1] + "1"}, "totp", "Buchstaben A bis Z und die Ziffern 2 bis 7"),
-        ({"totp": "Ä" + TOTP_SECRET[1:]}, "totp", "Kein gültiges TOTP-Secret"),
-        ({"totp": TOTP_SECRET[:22]}, "totp", "Zu kurz"),
-        ({"totp": TOTP_SECRET + "JBS"}, "totp", "die Länge passt nicht"),
-        ({"totp": TOTP_SECRET, "clear_totp": "on"}, "totp", "Entweder ein neues Secret"),
-        ({"username": "u abc"}, "username", "Leerzeichen"),
-        ({"password": "a${HOME}b"}, "password", "kann athena nicht speichern"),
-        ({"username": "u${HOME}"}, "username", "Einen Benutzernamen mit „${“"),
+        ({"totp": "123456"}, "totp", "one-time code, not the secret"),
+        ({"totp": TOTP_SECRET[:-1] + "1"}, "totp", "letters A to Z and the digits 2 to 7"),
+        ({"totp": "Ä" + TOTP_SECRET[1:]}, "totp", "Not a TOTP secret"),
+        ({"totp": TOTP_SECRET[:22]}, "totp", "Too short"),
+        ({"totp": TOTP_SECRET + "JBS"}, "totp", "a part is missing"),
+        ({"totp": TOTP_SECRET, "clear_totp": "on"}, "totp", "Either enter a new secret"),
+        ({"username": "u abc"}, "username", "no spaces"),
+        ({"password": "a${HOME}b"}, "password", "save a password with"),
+        ({"username": "u${HOME}"}, "username", "save a username with"),
     ],
 )
 async def test_ilias_validation(sessions, client, env, form, field, text):
@@ -137,7 +135,7 @@ async def test_ilias_keys_fixed_in_compose(sessions, client, env, monkeypatch):
     monkeypatch.setenv("ATHENA_ILIAS_PASSWORD", "compose-passwort")
     http = client()
     html = http.get("/ilias").text
-    assert "In Compose festgelegt" in html and "ILIAS-Passwort <code" in html
+    assert "Set in the Compose file" in html and "<dt>Password<br><code" in html
     assert "compose-passwort" not in html
     assert re.search(r'name="password"[^>]* disabled>', html)
     assert not re.search(r'name="username"[^>]* disabled>', html)
@@ -149,7 +147,7 @@ async def test_ilias_keys_fixed_in_compose(sessions, client, env, monkeypatch):
     monkeypatch.setenv("ATHENA_ILIAS_USERNAME", "ucompose")
     monkeypatch.setenv("ATHENA_ILIAS_TOTP_SECRET", TOTP_SECRET)
     html = http.get("/ilias").text
-    assert re.search(r'<button type="submit" disabled>Speichern</button>', html)
+    assert re.search(r'form="login" disabled>Save</button>', html)
     assert "clear_totp" not in html and TOTP_SECRET not in html
 
 
@@ -157,9 +155,9 @@ async def test_ilias_save_errors(sessions, client, env, monkeypatch):
     monkeypatch.delenv("ATHENA_ENV_FILE")
     http = client()
     html = http.get("/ilias").text
-    assert "keine Einstellungsdatei eingerichtet" in html
+    assert "There is no settings file" in html
     response = post(http, "/ilias", {"password": "x"}, page="/ilias")
-    assert response.status_code == 400 and "Konnte nicht speichern" in response.text
+    assert response.status_code == 400 and "Not saved" in response.text
     monkeypatch.setenv("ATHENA_ENV_FILE", str(env))
 
     def refuse(*_args, **_kwargs):
@@ -168,15 +166,15 @@ async def test_ilias_save_errors(sessions, client, env, monkeypatch):
     monkeypatch.setattr(live_config, "save", refuse)
     response = post(http, "/ilias", {"username": "uxyz"}, page="/ilias")
     assert response.status_code == 400
-    assert "Konnte nicht speichern: ATHENA_ILIAS_USERNAME: invalid value" in response.text
+    assert "Not saved: ATHENA_ILIAS_USERNAME: invalid value" in response.text
 
     def broken():
         raise ValueError(SECRET)
 
     http = client(load_settings=broken)
     page = http.get("/ilias")
-    assert page.status_code == 200 and "lassen sich nicht lesen" in page.text
-    response = post(http, "/ilias", {"username": "uxyz"}, page="/")
+    assert page.status_code == 200 and "can&#39;t be read" in page.text
+    response = post(http, "/ilias", {"username": "uxyz"}, page="/settings")
     assert response.status_code == 400 and SECRET not in response.text
 
 
@@ -184,17 +182,16 @@ async def test_login_test_job(sessions, client, env):
     http = client()
     response = post(http, "/ilias/test", page="/ilias")
     assert response.status_code == 303
-    assert response.headers["location"] == "/ilias?done=login_test_requested"
+    assert response.headers["location"] == "/ilias"
     async with sessions() as session:
         (job,) = await jobs.latest_jobs(session)
     assert job.kind == "test_login" and job.state == JobState.QUEUED
 
-    html = http.get("/ilias?done=login_test_requested").text
-    assert "Login-Test angefordert." in html
+    html = http.get("/ilias").text
     assert f'data-poll="/jobs/{job.id}"' in html
-    assert '<button type="submit" disabled>Login testen</button>' in html
+    assert '<button class="b" type="submit" disabled>Test login</button>' in html
     assert '<noscript><meta http-equiv="refresh" content="4; url=/ilias">' in html
-    assert 'id="job"' not in http.get("/").text  # the dashboard shows crawl jobs only
+    assert 'id="job"' not in http.get("/").text  # the overview shows crawl jobs only
 
     async def set_job(**values) -> str:
         if values:
@@ -205,41 +202,46 @@ async def test_login_test_job(sessions, client, env):
         assert fragment.status_code == 200
         return fragment.text
 
-    assert "Login-Test angefordert</strong>: wartet auf den Worker" in await set_job()
+    assert "Login test requested: waiting for the worker" in await set_job()
     stuck = await set_job(requested_at=dt.datetime.now(dt.UTC) - dt.timedelta(minutes=11))
-    assert "Er startet den Login-Test, sobald er wieder läuft" in stuck
+    assert "The worker does not respond" in stuck
     assert "data-poll" not in stuck
+    async with sessions() as session:
+        await health.beat(session, "worker", {"state": "idle"})
     running = await set_job(state=JobState.RUNNING, progress="login")
-    assert "Login-Test läuft</strong>: Anmeldung bei ILIAS" in running and "data-poll" in running
+    assert "Testing: logging in to ILIAS" in running and "data-poll" in running
     done = await set_job(
         state=JobState.DONE,
         progress=None,
         finished_at=dt.datetime.now(dt.UTC),
-        result={"ok": True, "message": "Anmeldung bei ILIAS erfolgreich."},
+        result={"ok": True, "message": "athena can log in to ILIAS."},
     )
-    assert "Login erfolgreich" in done and "Anmeldung bei ILIAS erfolgreich." in done
+    assert "Login works" in done
     assert "data-poll" not in done
     failed = await set_job(
-        state=JobState.FAILED, error="ILIAS hat die Anmeldung abgelehnt: Benutzername …"
+        state=JobState.FAILED, error="ILIAS rejected the login: wrong username …"
     )
-    assert "Login fehlgeschlagen" in failed and "Anmeldung abgelehnt" in failed
-    assert "Login fehlgeschlagen" in http.get("/ilias").text
+    assert "Login failed: ILIAS rejected the login" in failed
+    assert "Login failed" in http.get("/ilias").text
+    # another setting changes nothing; after a new password the result is out of date
+    assert post(http, "/settings", {"interval": "60"}, page="/settings").status_code == 303
+    assert "Login failed" in http.get("/ilias").text
+    assert post(http, "/ilias", {"password": "neu"}, page="/ilias").status_code == 303
+    assert "Login failed" not in http.get("/ilias").text
 
 
 async def test_login_test_needs_credentials_and_a_queue(sessions, client, env, monkeypatch):
     remove(env, "ATHENA_ILIAS_PASSWORD")
     http = client()
     html = http.get("/ilias").text
-    disabled = '<button type="submit" aria-describedby="login-test-hint" disabled>'
-    assert f"{disabled}Login testen</button>" in html
-    assert '<p id="login-test-hint" class="muted">Erst Benutzername und Passwort' in html
+    assert 'title="Save username and password first" disabled>Test login</button>' in html
 
     async def refuse(*_args, **_kwargs):
         raise jobs.JobError("could not queue")
 
     monkeypatch.setattr(jobs, "request_job", refuse)
     response = post(http, "/ilias/test", page="/ilias")
-    assert response.status_code == 503 and "Login-Test ließ sich gerade nicht" in response.text
+    assert response.status_code == 503 and "login test could not be requested" in response.text
 
 
 # --- connector token ------------------------------------------------------------------
@@ -249,47 +251,46 @@ async def test_generate_the_first_token_shown_once(sessions, client, env):
     remove(env, "ATHENA_MCP_TOKEN")
     http = client()
     html = http.get("/connector").text
-    assert "Noch kein Token gesetzt" in html and ">Token erzeugen</button>" in html
+    assert ">Create token</button>" in html
     assert PLACEHOLDER_URL.replace("<", "&lt;").replace(">", "&gt;") in html
     assert "Settings → Connectors → Add custom connector" in html
-    assert "Authorization: Bearer &lt;Token&gt;" in html
 
     response = post(http, "/connector/token", page="/connector")
     assert response.status_code == 200  # shown in this answer, no redirect
     created = new_token_on(response.text)
     assert len(created) >= live_config.MIN_TOKEN_LENGTH
-    assert "nur dieses eine Mal" in response.text
-    # the token card says what every later page says: set, ending in …
-    assert f"(endet auf <code>…{created[-4:]}</code>)" in response.text
+    assert "shown only once" in response.text
+    assert f"Authorization: Bearer {created}</code>" in response.text
     assert response.headers["cache-control"] == "no-store"
     assert env_file.read(env)["ATHENA_MCP_TOKEN"] == created
     assert live_config.current_token() == created  # the web process uses it at once
     (event,) = await web_events(sessions)
     assert event.data == {"keys": ["ATHENA_MCP_TOKEN"], "values": {}}
 
-    # afterwards only "gesetzt" and the last four characters, on every page
+    # afterwards only the last four characters, on every page
     for path in ("/connector", "/connector/rotate", "/", "/ilias", "/settings"):
         page = http.get(path).text
         assert created not in page, path
     page = http.get("/connector").text
-    assert "Der Token ist <span" in page and f"…{created[-4:]}" in page
+    assert f"••••{created[-4:]}</code>" in page
+    assert "Authorization: Bearer &lt;token&gt;" in page
     assert 'id="new-token"' not in page
 
 
 async def test_rotation_needs_confirmation(sessions, client, env):
     http = client()
     page = http.get("/connector").text
-    assert 'href="/connector/rotate"' in page and ">Token erzeugen</button>" not in page
-    assert TOKEN not in page and f"…{TOKEN[-4:]}" in page
+    assert 'href="/connector/rotate"' in page and ">Create token</button>" not in page
+    assert TOKEN not in page and f"••••{TOKEN[-4:]}</code>" in page
 
     for data in ({}, {"confirm": ""}, {"confirm": "ja"}):
         refused = post(http, "/connector/token", data, page="/connector/rotate")
-        assert refused.status_code == 400 and "Nicht bestätigt" in refused.text
+        assert refused.status_code == 400 and "Not confirmed" in refused.text
         assert TOKEN not in refused.text and 'id="new-token"' not in refused.text
     assert env_file.read(env)["ATHENA_MCP_TOKEN"] == TOKEN
 
     confirm = http.get("/connector/rotate")
-    assert confirm.status_code == 200 and "sofort ungültig" in confirm.text
+    assert confirm.status_code == 200 and "Claude loses access" in confirm.text
     assert TOKEN not in confirm.text
     form = {FIELD: token(http, "/connector/rotate"), "confirm": confirm_value(http)}
     rotated = http.post("/connector/token", data=form, headers={"Origin": ORIGIN})
@@ -302,7 +303,7 @@ async def test_rotation_needs_confirmation(sessions, client, env):
     # reloading the page with the new token re-sends the same form: refused, no new
     # rotation, the token shown stays valid
     again = http.post("/connector/token", data=form, headers={"Origin": ORIGIN})
-    assert again.status_code == 400 and "Nicht bestätigt" in again.text
+    assert again.status_code == 400 and "Not confirmed" in again.text
     assert 'id="new-token"' not in again.text and created not in again.text
     assert env_file.read(env)["ATHENA_MCP_TOKEN"] == created
     assert live_config.current_token() == created
@@ -324,13 +325,13 @@ async def test_short_or_blank_token_counts_as_none(sessions, client, env, monkey
         await add_module(session, "os", [1])
     http = client()
     short = "kurz-" + "x" * (live_config.MIN_TOKEN_LENGTH - 6)
-    for value, hint in (("   ", "Noch kein Token gesetzt"), (short, "Token zu kurz")):
+    for value, hint in (("   ", "Create token"), (short, "The token is too short")):
         env_file.update({"ATHENA_MCP_TOKEN": value}, env, allowed={"ATHENA_MCP_TOKEN"})
         page = http.get("/connector").text
-        assert hint in page and ">Token erzeugen</button>" in page, value
-        assert short not in page and "endet auf" not in page
+        assert hint in page and ">Create token</button>" in page, value
+        assert short not in page and "••••" not in page
         assert http.get("/connector/rotate").headers["location"] == "/connector"
-        assert ("/connector", "todo") in checklist(http), value
+        assert ("/connector", "To do") in checklist(http), value
     # replaced without a confirmation: there is nothing usable to lose
     response = post(http, "/connector/token", page="/connector")
     assert response.status_code == 200 and new_token_on(response.text)
@@ -338,33 +339,34 @@ async def test_short_or_blank_token_counts_as_none(sessions, client, env, monkey
 
     monkeypatch.setenv("ATHENA_MCP_TOKEN", short)
     page = http.get("/connector").text
-    assert "Token zu kurz." in page and "environment:" in page and short not in page
+    assert (
+        "The token is too short" in page and "set in the Compose file" in page and short not in page
+    )
 
 
 def checklist(http: TestClient) -> list[tuple[str, str]]:
     html = http.get("/").text
-    if "Einrichtung" not in html:
-        return []
-    found = re.findall(r'<li class="(done|todo)">.*?<a href="([^"]+)">', html, re.S)
-    return [(href, state) for state, href in found]
+    return re.findall(r'<li><a class="r" href="([^"]+)">.*?>(Done|To do)</span>', html, re.S)
 
 
 async def test_connector_page_states(sessions, client, env, monkeypatch):
     http = client()
     # a Tailscale name gives the public URL (Funnel serves /mcp on 443)
     page = http.get("/connector", headers={"Host": "umbrel.tail1234.ts.net:8443"}).text
-    assert "https://umbrel.tail1234.ts.net/mcp" in page and "Abgeleitet aus der Adresse" in page
+    assert (
+        "https://umbrel.tail1234.ts.net/mcp" in page and "Tailscale name of your device" not in page
+    )
     proxied = http.get("/connector", headers={"X-Forwarded-Host": "Box.Tail-9.TS.NET"}).text
     assert "https://box.tail-9.ts.net/mcp" in proxied
     for host in ("umbrel.local:8471", "evil.ts.net.example", "ts.net", "a..ts.net"):
-        assert "https://&lt;dein-gerät&gt;" in http.get("/connector", headers={"Host": host}).text
+        assert "https://&lt;your-device&gt;" in http.get("/connector", headers={"Host": host}).text
 
     monkeypatch.setenv("ATHENA_MCP_TOKEN", "compose-token-0123456789abcdefghijkl")
     page = http.get("/connector").text
-    assert "steht im <code>environment:</code>" in page and "compose-token" not in page
+    assert "Set in the Compose file" in page and "compose-token" not in page
     assert 'href="/connector/rotate"' not in page
     refused = post(http, "/connector/token", {"confirm": "rotate"})
-    assert refused.status_code == 400 and "Nicht bestätigt" in refused.text
+    assert refused.status_code == 400 and "Not confirmed" in refused.text
     confirmed = post(
         http, "/connector/token", {"confirm": confirm_value(http)}, page="/connector/rotate"
     )
@@ -375,51 +377,64 @@ async def test_connector_page_states(sessions, client, env, monkeypatch):
     assert http.get("/connector/rotate").headers["location"] == "/connector"  # nothing to rotate
     monkeypatch.delenv("ATHENA_ENV_FILE")
     page = http.get("/connector").text
-    assert "kein Token speichern" in page and '<button type="submit" disabled>' in page
+    assert "no token can be saved" in page and 'type="submit" disabled>Create' in page
     failed = post(http, "/connector/token", page="/connector")
-    assert failed.status_code == 400 and "Konnte nicht speichern" in failed.text
+    assert failed.status_code == 400 and "Not saved" in failed.text
     assert 'id="new-token"' not in failed.text
 
     def broken():
         raise ValueError(SECRET)
 
     http = client(load_settings=broken)
-    assert "lassen sich nicht lesen" in http.get("/connector").text
-    response = post(http, "/connector/token", page="/")
+    assert "can&#39;t be read" in http.get("/connector").text
+    response = post(http, "/connector/token", page="/settings")
     assert response.status_code == 400 and SECRET not in response.text
 
 
 # --- setup checklist ---------------------------------------------------------------------
 
 
-async def test_setup_checklist(sessions, client, env):
+async def test_setup_steps(sessions, client, env):
     remove(env, "ATHENA_ILIAS_USERNAME", "ATHENA_ILIAS_PASSWORD", "ATHENA_MCP_TOKEN")
     http = client()
 
-    def steps() -> list[tuple[str, str]]:
-        html = http.get("/").text
-        if "Einrichtung" not in html:
-            return []
-        found = re.findall(r'<li class="(done|todo)">.*?<a href="([^"]+)">', html, re.S)
-        return [(href, state) for state, href in found]
+    def first_button() -> str:
+        found = re.search(r'<a class="b go" href="([^"]+)">', http.get("/").text)
+        return found.group(1) if found else ""
 
-    assert steps() == [("/ilias", "todo"), ("/modules", "todo"), ("/connector", "todo")]
-    assert "Alles in Ordnung" not in http.get("/").text
+    assert checklist(http) == [("/ilias", "To do"), ("/modules", "To do"), ("/connector", "To do")]
+    assert "<h1>Three steps to go</h1>" in http.get("/").text and first_button() == "/ilias"
     assert post(http, "/ilias", {"username": "u1", "password": "pw"}, page="/ilias").status_code
-    assert steps() == [("/ilias", "done"), ("/modules", "todo"), ("/connector", "todo")]
+    assert checklist(http)[0] == ("/ilias", "Done") and first_button() == "/modules"
     async with sessions() as session:
         await add_module(session, "os", [1])
-    assert steps()[1] == ("/modules", "done")
+    assert "<h1>One step to go</h1>" in http.get("/").text and first_button() == "/connector"
     assert post(http, "/connector/token", page="/connector").status_code == 200
-    assert steps() == []  # all done: no checklist
+    assert checklist(http) == [] and "<h1>Ready to go</h1>" in http.get("/").text
 
 
-async def test_no_checklist_when_settings_are_unreadable(sessions, client):
+async def test_open_steps_after_the_first_crawl(sessions, client, env):
+    """athena already works: the overview shows its data, and only the steps left."""
+    remove(env, "ATHENA_MCP_TOKEN")
+    async with sessions() as session:
+        await add_module(session, "os", [1], "Betriebssysteme")
+        session.add(
+            Event(source="crawler", action="crawl", data={"status": "ok", "download_ok": True})
+        )
+        await session.commit()
+    http = client()
+    html = http.get("/").text
+    assert "<h1>Nothing open</h1>" in html and "Betriebssysteme" in html
+    assert checklist(http) == [("/connector", "To do")]
+
+
+async def test_no_steps_when_settings_are_unreadable(sessions, client):
     def broken():
         raise ValueError(SECRET)
 
-    html = client(load_settings=broken).get("/").text
-    assert "Einrichtung" not in html and SECRET not in html
+    http = client(load_settings=broken)
+    html = http.get("/").text
+    assert checklist(http) == [] and "to go</h1>" not in html and SECRET not in html
 
 
 async def test_no_secret_on_the_new_pages(sessions, client, env):

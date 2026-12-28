@@ -19,15 +19,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from athena.db.models import Event, Job, JobKind, JobState, Source
 
 PROGRESS = {
-    "download": "Download aus ILIAS",
-    "index": "Dateien erfassen",
-    "extract": "Text extrahieren",
-    "deadlines": "Abgabetermine übernehmen",
-    "login": "Anmeldung bei ILIAS",
+    "download": "downloading",
+    "index": "indexing files",
+    "extract": "reading text",
+    "deadlines": "reading deadlines",
+    "login": "logging in to ILIAS",
 }
 """Steps a running job reports in `jobs.progress`, with a label for the web app."""
 
-STALE_ERROR = "Der Worker wurde während des Jobs beendet (Neustart oder Absturz)."
+STALE_ERROR = "The worker stopped during this job (restart or crash)."
 
 
 class JobError(ValueError):

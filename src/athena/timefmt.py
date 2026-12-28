@@ -1,29 +1,35 @@
-"""Local times: German date formatting for the web app, local datetimes for the connector."""
+"""Local times: dates as the web app shows them, local datetimes for the connector."""
 
 import datetime as dt
 from typing import overload
 from zoneinfo import ZoneInfo
 
-WEEKDAYS = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"]
+WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+"""Fixed names: `strftime` would use the locale of the container."""
+YEAR_AFTER = dt.timedelta(days=180)
+"""A date further away than this is shown with its year."""
 
 
-def fmt_date(value: dt.date | dt.datetime, tz: ZoneInfo, with_time: bool = True) -> str:
-    if isinstance(value, dt.datetime):
-        local = value.astimezone(tz)
-        text = f"{WEEKDAYS[local.weekday()]} {local:%d.%m.}"
-        return f"{text} {local:%H:%M}" if with_time else text
-    return f"{WEEKDAYS[value.weekday()]} {value:%d.%m.}"
+def fmt_day(value: dt.datetime, now: dt.datetime, tz: ZoneInfo) -> str:
+    """`Today`, `Tomorrow`, `Yesterday`, else `Thu 14 Jan`."""
+    day, today = value.astimezone(tz).date(), now.astimezone(tz).date()
+    names = {0: "Today", 1: "Tomorrow", -1: "Yesterday"}
+    if name := names.get((day - today).days):
+        return name
+    text = f"{WEEKDAYS[day.weekday()]} {day.day} {MONTHS[day.month - 1]}"
+    return f"{text} {day.year}" if abs(day - today) > YEAR_AFTER else text
 
 
-def relative_days(when: dt.datetime, now: dt.datetime, tz: ZoneInfo) -> str:
-    days = (when.astimezone(tz).date() - now.astimezone(tz).date()).days
-    if days == 0:
-        return "heute"
-    if days == 1:
-        return "morgen"
-    if days == -1:
-        return "gestern"
-    return f"in {days} Tagen" if days > 0 else f"vor {-days} Tagen"
+def fmt_when(value: dt.datetime, now: dt.datetime, tz: ZoneInfo) -> str:
+    """`Tomorrow, 12:00`."""
+    return f"{fmt_day(value, now, tz)}, {value.astimezone(tz):%H:%M}"
+
+
+def fmt_past(value: dt.datetime, now: dt.datetime, tz: ZoneInfo) -> str:
+    """`09:12` for a time today, else like `fmt_when`."""
+    text = fmt_when(value, now, tz)
+    return text.removeprefix("Today, ")
 
 
 @overload

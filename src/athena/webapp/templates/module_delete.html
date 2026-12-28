@@ -1,30 +1,25 @@
-{% extends "base.html" %}
-{% block title %}Modul löschen · athena{% endblock %}
-{% block content %}
-<h1>Modul {{ module.key }} löschen?</h1>
-<section>
-  {% if error %}
-  <p class="error" role="alert">Das Modul lässt sich hier nicht löschen: {{ error }}</p>
-  <p><a href="/modules">Zurück zu den Modulen</a></p>
-  {% else %}
-  <p><b>{{ module.name }}</b> <code>{{ module.key }}</code> (ILIAS {{ module.ilias_refs|join(", ") }}) wird gelöscht, mit:</p>
-  <ul>
-    <li><b>{{ module.files }}</b> Dateien mit ihren Texten und Inhaltsverzeichnissen</li>
-    <li><b>{{ module.sheets }}</b> Blättern mit Abgabeterminen und Abgabe-Markierungen</li>
-    <li>dem Download-Ordner <code>{{ folder }}</code> und allem darin</li>
-  </ul>
-  <p class="muted">Das Ereignisprotokoll bleibt. Wird das Modul später wieder angelegt, lädt der nächste Crawl alles neu herunter; manuelle Abgabe-Markierungen sind dann weg.</p>
+{% extends "_page.html" %}
+{% block title %}Delete module · athena{% endblock %}
+{% block width %}slim{% endblock %}
+{% block back %}<a class="b sq" href="/modules" aria-label="Back">{{ ui.icon("back") }}</a>{% endblock %}
+{% block heading %}Delete {{ module.name }}?{% endblock %}
+{% block body %}
+{% if error %}
+<p class="red" role="alert">This module can't be deleted here: {{ error }}</p>
+{% else %}
+<div class="f">
+  <p class="dim">Removes {{ module.files }} file{{ "s" if module.files != 1 }}, {{ module.sheets }} sheet{{ "s" if module.sheets != 1 }} and the download folder <code>{{ folder }}</code></p>
   {% if crawling %}
-  <p class="warn">Der Worker crawlt gerade. Besser warten, bis er fertig ist, sonst legt er gleich wieder Dateien an.</p>
+  <p class="red">athena is syncing. Wait until it is done, or files may come back.</p>
   {% endif %}
-  <div class="actions">
+  <div class="acts">
+    <a class="b" href="/modules">Cancel</a>
     <form method="post" action="/modules/{{ module.key }}/delete">
       <input type="hidden" name="{{ csrf_field }}" value="{{ csrf_token }}">
       <input type="hidden" name="confirm" value="{{ module.key }}">
-      <button type="submit" class="danger">Endgültig löschen</button>
+      <button class="b del" type="submit">Delete</button>
     </form>
-    <a class="button secondary" href="/modules">Abbrechen</a>
   </div>
-  {% endif %}
-</section>
+</div>
+{% endif %}
 {% endblock %}

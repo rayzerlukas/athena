@@ -1,9 +1,10 @@
+{% import "_icons.html" as ui %}
 <!doctype html>
-<html lang="de">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="color-scheme" content="light dark">
+<meta name="color-scheme" content="dark">
 <title>{% block title %}athena{% endblock %}</title>
 <link rel="icon" href="/static/favicon.svg?v={{ version }}" type="image/svg+xml">
 <link rel="stylesheet" href="/static/app.css?v={{ version }}">
@@ -12,23 +13,27 @@
 {% endif %}
 </head>
 <body>
-<header class="top">
-  <div class="bar">
-    <a class="brand" href="/">athena</a>
-    <nav aria-label="Hauptnavigation">
-      {% for href, label, key in nav %}
-      <a href="{{ href }}"{% if key == active %} aria-current="page"{% endif %}>{{ label }}</a>
-      {% endfor %}
-    </nav>
-  </div>
+<header class="in top">
+  <a class="logo" href="/">{{ ui.owl("mark", "mark") }}athena</a>
+  <nav aria-label="Main">
+    {% for href, label, key in nav %}
+    <a href="{{ href }}"{% if key == active %} aria-current="page"{% endif %}>{{ label }}</a>
+    {% endfor %}
+  </nav>
+  {% if sync_header %}
+  {% set busy = sync_header.state == "run" or sync_header.job %}
+  <form class="sync-form" method="post" action="/crawl">
+    <input type="hidden" name="{{ csrf_field }}" value="{{ csrf_token }}">
+    <button class="sync num{% if sync_header.state == 'bad' %} red{% endif %}" type="submit" title="Sync now" aria-label="{{ sync_header.short }}{% if not busy %}, sync now{% endif %}"{% if busy %} disabled{% endif %}>{{ sync_header.short }}{{ ui.icon("sync", "spin" if sync_header.state == "run" else "") }}</button>
+  </form>
+  {% endif %}
 </header>
 <main>
-{% if message %}
-<p class="message {{ message[0] }}" role="status">{{ message[1] }}</p>
-{% endif %}
 {% block content %}{% endblock %}
 </main>
-<footer>athena · Version {{ version }}</footer>
+{% if message %}
+<p class="toast {{ message[0] }}" role="status">{{ message[1] }}</p>
+{% endif %}
 <script src="/static/app.js?v={{ version }}" defer></script>
 </body>
 </html>

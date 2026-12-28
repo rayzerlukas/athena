@@ -1,3 +1,4 @@
+import pytest
 from pydantic_settings import SettingsConfigDict
 
 from athena.common.config import BaseAppSettings
@@ -59,7 +60,6 @@ def test_http_client_loggers_stay_quiet(caplog):
 
 
 def test_open_sheet_max_age_days_is_not_negative(monkeypatch):
-    import pytest
     from pydantic import ValidationError
 
     from athena.config import Settings

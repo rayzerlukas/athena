@@ -61,7 +61,7 @@ async def test_token_guards_the_connector_only(sessions, tmp_path):
     async with serving(web_app(sessions, tmp_path)) as http:
         assert (await http.get("/health")).json() == {"status": "ok"}
         page = await http.get("/")
-        assert page.status_code == 200 and 'class="brand"' in page.text
+        assert page.status_code == 200 and 'class="logo"' in page.text
         assert (await http.get("/files/1")).status_code == 404  # page route, not 401
 
         for path in ("/mcp", "/mcp/", "/mcp/x", "/mcpx"):

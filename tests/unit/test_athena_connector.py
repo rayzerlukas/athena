@@ -138,7 +138,6 @@ async def test_modules_files_and_assignments(sessions, tmp_path, pdf, add_module
         assert all(f["downloaded_at"][-6:] in ("+01:00", "+02:00") for f in files)
 
         open_items = structured(await client.call_tool("open_assignments", {}))["assignments"]
-        assert all(not a["overdue"] for a in open_items)
         assert [(a["module"], a["kind"], a["number"]) for a in open_items] == [
             ("os", "exercise_sheet", 2),  # sheet 1 is submitted
             ("os", "exercise_sheet", 3),  # no deadline in ILIAS: deadline unknown, last
@@ -218,3 +217,17 @@ async def test_crawl_health_worker_down(sessions):
     async with Client(build_server(sessions, crawl_interval_minutes=60)) as client:
         crawl = await crawl_of(client, "open_assignments")  # no heartbeat at all
     assert crawl["stale"] is True and crawl["last_error"].startswith("worker not running")
+
+
+async def test_a_passed_deadline_finishes_a_sheet(sessions, tmp_path, pdf, add_modules):
+    """The same rule in both tools: list_modules used to count every sheet not submitted."""
+    await populate(sessions, tmp_path, pdf, add_modules)
+    async with sessions() as session:
+        sheet = await session.scalar(select(Item).where(Item.number == 2))
+        sheet.due_at = dt.datetime.now(dt.UTC) - dt.timedelta(minutes=1)
+        await session.commit()
+    async with Client(build_server(sessions)) as client:
+        modules = structured(await client.call_tool("list_modules", {}))["modules"]
+        assert {m["id"]: m["open_sheets"] for m in modules} == {"os": 1, "la": 0}
+        found = structured(await client.call_tool("open_assignments", {}))["assignments"]
+    assert [a["number"] for a in found] == [3]

@@ -1,0 +1,11 @@
+{% if fixed %}
+<section class="fixed" aria-labelledby="h-fixed">
+  <h2 id="h-fixed">Set in the Compose file</h2>
+  <p class="dim">These can only be changed there. Restart athena afterwards.</p>
+  <dl class="box kv">
+    {% for f in fixed %}
+    <div><dt>{{ f.label }}<br><code>{{ f.key }}</code></dt><dd>{{ f.value }}</dd></div>
+    {% endfor %}
+  </dl>
+</section>
+{% endif %}

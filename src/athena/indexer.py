@@ -5,7 +5,8 @@ links it to the module. New and changed files are logged as events. Files that
 belong to an exercise sheet are attached to an `exercise_sheet` item with that
 number, which is created if needed (see `sheet_number` for the rules). Hidden
 files (PFERD's state) are ignored; files that disappear on disk stay in the
-database.
+database. Uploads (`<data_dir>/_uploads/<module>/**`, see `athena.uploads`) are indexed
+the same way, but are never exercise sheets.
 """
 
 import hashlib
@@ -19,6 +20,9 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from athena.db.models import Event, File, Item, ItemKind, Module, Source
+
+UPLOADS_DIR = "_uploads"
+"""Folder of the files the user uploaded (`athena.uploads`), next to the modules' folders."""
 
 _NUMBER = r"[\s_\-.]*(?:nr\.?|no\.?)?[\s_\-]*0*(\d{1,2})(?!\d)"
 _NOT_IN_WORD = r"(?<![a-zäöüß])"
@@ -185,7 +189,7 @@ async def index_files(session: AsyncSession, data_dir: Path) -> IndexReport:
 
     if data_dir.is_dir():
         for mod_dir in sorted(p for p in data_dir.iterdir() if p.is_dir()):
-            if mod_dir.name.startswith("."):
+            if mod_dir.name.startswith(".") or mod_dir.name == UPLOADS_DIR:
                 continue
             module = modules.get(mod_dir.name)
             if module is None:
@@ -193,6 +197,10 @@ async def index_files(session: AsyncSession, data_dir: Path) -> IndexReport:
                 continue
             for path in _visible_files(mod_dir):
                 await _index_file(ctx, path, mod_dir, module)
+        # uploads of a deleted module stay on disk and wait until it is added again
+        for key, module in sorted(modules.items()):
+            for path in _visible_files(data_dir / UPLOADS_DIR / key):
+                await _index_file(ctx, path, None, module)
 
     await _remove_orphaned_sheets(ctx, modules)
     if report.changed_anything:
@@ -213,14 +221,18 @@ async def index_files(session: AsyncSession, data_dir: Path) -> IndexReport:
     return report
 
 
-async def _index_file(ctx: _Context, path: Path, mod_dir: Path, module: Module) -> None:
+async def _index_file(ctx: _Context, path: Path, mod_dir: Path | None, module: Module) -> None:
+    """`mod_dir` is the folder the sheet rules look below; None: never a sheet."""
     rel = path.relative_to(ctx.data_dir).as_posix()
-    digest = sha256_of(path)
+    try:
+        digest, size = sha256_of(path), path.stat().st_size
+    except FileNotFoundError:  # deleted in the web app since the folder was listed
+        return
     existing = ctx.known.get(rel)
 
     # The sheet is re-evaluated for unchanged files too, so improved detection rules
     # also fix files that were indexed before.
-    number = sheet_number(path.relative_to(mod_dir).as_posix())
+    number = sheet_number(path.relative_to(mod_dir).as_posix()) if mod_dir else None
     current = ctx.sheet_numbers.get(existing.item_id) if existing and existing.item_id else None
     if existing is not None and existing.sha256 == digest and number == current:
         return
@@ -235,7 +247,7 @@ async def _index_file(ctx: _Context, path: Path, mod_dir: Path, module: Module) 
             item_id=item_id,
             path=rel,
             sha256=digest,
-            size_bytes=path.stat().st_size,
+            size_bytes=size,
             mime_type=mimetypes.guess_type(path.name)[0],
         )
         ctx.session.add(file)
@@ -251,7 +263,7 @@ async def _index_file(ctx: _Context, path: Path, mod_dir: Path, module: Module) 
             ctx.report.reassigned.append(rel)
     if existing.sha256 != digest:
         existing.sha256 = digest
-        existing.size_bytes = path.stat().st_size
+        existing.size_bytes = size
         ctx.report.changed.append(rel)
 
 

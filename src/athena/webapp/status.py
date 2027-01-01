@@ -55,6 +55,7 @@ class JobView:
 
 TITLES = {
     JobKind.CRAWL: ("Sync requested", "Syncing", "Sync finished", "Sync failed"),
+    JobKind.INDEX: ("Waiting to be read", "Reading files", "Files read", "Reading failed"),
     JobKind.TEST_LOGIN: ("Login test requested", "Testing", "Login works", "Login failed"),
 }
 """Per job kind: queued, running, done, failed."""

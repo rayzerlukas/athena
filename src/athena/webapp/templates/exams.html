@@ -1,0 +1,40 @@
+{% extends "_page.html" %}
+{% block title %}Past exams · {{ module.name }} · athena{% endblock %}
+{% block width %}slim{% endblock %}
+{% block back %}<a class="b sq" href="/modules" aria-label="Back">{{ ui.icon("back") }}</a>{% endblock %}
+{% block heading %}Past exams{% endblock %}
+{% block body %}
+<p class="dim note">{{ module.name }}: exams that are not in ILIAS. Syncing never changes them, and they stay when the module is deleted.</p>
+{% if problems %}
+<div class="note" role="alert">
+  {% if stored %}<p>{{ stored }} file{{ "s" if stored != 1 }} uploaded, but not these:</p>{% endif %}
+  <ul>
+    {% for name, reason in problems %}
+    <li class="red">{{ name }}: {{ reason }}</li>
+    {% endfor %}
+  </ul>
+</div>
+{% endif %}
+<form class="f" method="post" action="/modules/{{ module.key }}/exams" enctype="multipart/form-data">
+  <input type="hidden" name="{{ csrf_field }}" value="{{ csrf_token }}">
+  <label for="files">PDF files
+    <input id="files" name="files" type="file" accept=".pdf,application/pdf" multiple required>
+  </label>
+  <p class="dim">Claude sees the file names, so name them clearly, e.g. <code>OS_WS2526_Hauptklausur_Loesung.pdf</code>. At most {{ max_files }} files at once, {{ max_mb }} MB each and {{ max_request_mb }} MB together.</p>
+  <div class="acts"><button class="b go" type="submit">Upload</button></div>
+</form>
+{% if job %}{% include "_job.html" %}{% endif %}
+<section class="files">
+  <h2>{% if exams %}{{ exams|length }} uploaded{% else %}Nothing uploaded yet{% endif %}</h2>
+  {% if exams %}
+  <ul class="box">
+    {% for e in exams %}
+    <li class="r">
+      <div class="g"><p>{% if e.id %}<a class="link" href="/files/{{ e.id }}">{{ e.name }}</a>{% else %}{{ e.name }}{% endif %}</p><p class="num">{{ e.note }}</p></div>
+      {% if e.id %}<a class="b sq" href="/modules/{{ module.key }}/exams/{{ e.id }}/delete" aria-label="Delete {{ e.name }}" title="Delete">{{ ui.icon("bin") }}</a>{% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+</section>
+{% endblock %}

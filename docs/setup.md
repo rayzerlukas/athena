@@ -97,8 +97,8 @@ The `backup` service runs `pg_dump` at start and then every 24 hours. All data l
 | Folder | Content |
 |---|---|
 | `postgres/` | database |
-| `files/` | downloads from ILIAS (can be crawled again) |
-| `backups/` | `athena-YYYY-MM-DD.dump`; kept: 7 daily, Sunday backups for 5 weeks |
+| `files/` | downloads from ILIAS (can be crawled again) and, in `_uploads/`, the exams you uploaded |
+| `backups/` | `athena-YYYY-MM-DD.dump`; kept: 7 daily, Sunday backups for 5 weeks. `uploads/`: a copy of the uploaded exams, also of ones deleted in athena |
 | `config/` | `athena.env`: ILIAS login, connector token, live settings (mode 600) |
 
 The web app warns when a backup failed or the last one is older than 26 hours. Copy
@@ -112,6 +112,8 @@ sudo docker exec olymp-athena_backup_1 pg_restore --clean --if-exists --no-owner
   --dbname=athena /backups/athena-YYYY-MM-DD.dump
 sudo docker start olymp-athena_worker_1 olymp-athena_web_1
 ```
+
+If uploaded exams are lost, copy `backups/uploads/` back to `files/_uploads/` (owner uid 1000).
 
 ## Modules on the command line
 
@@ -142,6 +144,6 @@ Logs: `sudo docker logs olymp-athena_worker_1` (and `_web_1`).
 | `Worker not running` | No heartbeat for 5 minutes: check the worker logs, restart the app |
 | Connector returns 401 | Missing or wrong `Authorization: Bearer` header, or no token generated yet |
 | `Backup` warning | Check the backup logs (`olymp-athena_backup_1`) and the free disk space |
-| `no text found (scanned document?)`, or files under **Settings → Unreadable files** | Scans contain only images and athena does no OCR; files listed with an error could not be opened |
+| `no text found (scanned document?)`, or files under **Settings → Unreadable files** | Scans contain only images and athena does no OCR: search can't find them, but Claude can look at their pages; files listed with an error could not be opened |
 | `directory does not belong to a module` | A folder in `files/` has no module: delete it, or add the module |
 | Open sheets have no deadline | ILIAS has none (e.g. the sheet is handed in elsewhere) and the sheet itself prints none that athena can read for certain. Such a sheet counts as open for two weeks (`ATHENA_OPEN_SHEET_MAX_AGE_DAYS`), then as finished |

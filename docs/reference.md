@@ -11,7 +11,7 @@ marked 🔒; they belong in the env file, never in the database or git.
 |---|---|---|
 | `ATHENA_ENV_FILE` | – | Env file the web app writes live settings and secrets into (Umbrel: `/data/config/athena.env`) |
 | `ATHENA_DATABASE_URL` | `postgresql+asyncpg://athena:athena@localhost:5432/athena` | Postgres connection (driver `asyncpg`) |
-| `ATHENA_DATA_DIR` | `/data/files` | Downloads: `<data_dir>/<module>/…` |
+| `ATHENA_DATA_DIR` | `/data/files` | Downloads: `<data_dir>/<module>/…`; uploads: `<data_dir>/_uploads/<module>/…` |
 | `ATHENA_LOG_LEVEL` | `INFO` | `DEBUG`, `INFO`, `WARNING`, `ERROR` |
 | `ATHENA_LOG_JSON` | `true` | JSON logs; `false` for readable console output |
 | `ATHENA_TIMEZONE` | `Europe/Berlin` | Interprets dates on ILIAS pages; connector and web app show times in it, with UTC offset |
@@ -49,16 +49,17 @@ without a restart:
 
 ## Connector tools
 
-The MCP server at `/mcp` has six tools. All are read-only. Times are local
+The MCP server at `/mcp` has seven tools. All are read-only. Times are local
 (`ATHENA_TIMEZONE`) with their UTC offset.
 
 | Tool | Does |
 |---|---|
 | `search_documents(query, module?, limit?, include_submissions?)` | Full-text search; returns pages with snippet, `chapter` and further matching pages of the same file |
 | `read_document(file_id, first_page?, last_page?)` | Page texts, at most `ATHENA_MCP_MAX_PAGES` per call, with a note on how to continue |
+| `view_page(file_id, page)` | One PDF page as an image, for what the text misses: diagrams, negation bars, handwriting, scans |
 | `outline(file_id)` | Chapters with page ranges from the PDF's bookmarks |
 | `list_modules()` | Modules with ILIAS refs, file count, open sheets, plus crawl health |
-| `list_files(module, path_contains?)` | Documents of a module, newest first, at most 200 |
+| `list_files(module, path_contains?)` | Documents of a module, newest first, at most 500 |
 | `open_assignments()` | Open exercise sheets with deadline, plus crawl health |
 
 `module` is a module key; `search_documents` also accepts part of a module name. Unknown
@@ -100,7 +101,7 @@ most 64 characters.
 | `/health` | none | `{"status": "ok"}` |
 | `/` and all other paths | none (Umbrel login in front) | Web app; never public |
 
-Web app pages: `/` (overview), `/semester`, `/modules`, `/settings`, and below settings
+Web app pages: `/` (overview), `/semester`, `/modules` (with `/modules/<key>/exams` for uploaded past exams), `/settings`, and below settings
 `/ilias`, `/connector` and `/unreadable` (documents without readable text). Writes are POST forms with a same-origin check and a signed CSRF token; each
 change is logged in `events` with source `web`. `/files/<id>` serves an indexed file
 from `ATHENA_DATA_DIR`.

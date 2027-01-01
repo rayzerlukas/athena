@@ -90,6 +90,7 @@ progress::-webkit-progress-bar{background:#2c3548}progress::-webkit-progress-val
 .f{display:grid;gap:18px}
 .f label:not(.check),.lab{display:grid;gap:7px;font-size:15px;color:var(--dim)}
 .f label:not(.check) input,.copy{width:100%;min-height:50px;border-radius:14px;border:1px solid #2c3548;background:var(--up);padding:0 16px;font:400 16px/1.2 var(--font);color:var(--ink)}
+.f label:not(.check) input[type=file]{padding:9px 10px}.f input::file-selector-button{min-height:30px;margin-right:12px;padding:0 14px;border:0;border-radius:10px;font:500 15px/1 var(--font);color:var(--ink);background:var(--up2);cursor:pointer}
 .f input::placeholder{color:#7f8ba5}.f input[aria-invalid]{border-color:var(--red)}.f small{font-size:14px;color:var(--red)}
 .lab{margin-bottom:7px!important}
 .copy{display:flex;align-items:center;gap:8px;padding-right:3px}.copy code{flex:1;user-select:all}.copy .token{overflow-wrap:anywhere;padding-block:10px}

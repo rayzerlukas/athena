@@ -19,6 +19,7 @@ from athena.config import Settings
 from athena.db.models import File, Item, ItemKind, JobKind, Module
 from athena.health import heartbeats, last_crawls, last_download_at, worker_interval
 from athena.live_config import usable_token
+from athena.paths import stored_path
 from athena.timefmt import fmt_when
 from athena.webapp.site import Site, not_found, path_id, redirect
 from athena.webapp.status import POLL_SECONDS, Alert, alerts, job_view, load_sync, sync_state
@@ -235,9 +236,8 @@ async def document(site: Site, request: Request) -> Response:
         file = await session.get(File, file_id)
     if file is None:
         raise not_found()
-    root = site.data_dir.resolve()
-    path = (root / file.path).resolve()
-    if not path.is_relative_to(root) or not path.is_file():
+    path = stored_path(site.data_dir, file.path)
+    if path is None:
         raise not_found()
     # PDFs inline, so the browser's viewer opens them and honours #page=N; everything
     # else (e.g. downloaded HTML) as a download, so nothing from ILIAS runs on this site

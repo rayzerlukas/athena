@@ -104,6 +104,7 @@ def create_web_app(
             tz=tz,
             crawl_interval_minutes=crawl_interval_minutes,
             open_sheet_max_age_days=open_sheet_max_age_days,
+            data_dir=data_dir,
         ),
         provider,
     )

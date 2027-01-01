@@ -36,7 +36,8 @@ Each crawl (scheduled or as a job) runs these steps:
    sheets.
 5. **Submissions.** Own ILIAS submissions mark their sheets as submitted.
 
-The outcome is logged as a `crawl` event. The connector reads the database only.
+The outcome is logged as a `crawl` event. The connector reads the database; only
+`view_page` opens the PDF itself and renders the page with PDFium.
 
 ## Crawler
 
@@ -52,6 +53,19 @@ crawler handles the KIT Shibboleth login, course structure and downloads.
   `<data_dir>/<module>/<ref>/…`.
 - The login test (`test_login` job) logs in once in a fresh session and checks for a
   logged-in page. Nothing is downloaded.
+
+## Uploaded exams
+
+Past exams that are not in ILIAS are uploaded in the web app (**Modules → Exams**) and
+stored in `<data_dir>/_uploads/<module>/Altklausuren/`. Module keys can't start with `_`, so
+crawls never touch this folder, and deleting a module keeps it: the files are indexed again
+once the module is back.
+
+- PDFs only, up to 50 MB each, 50 files and 200 MB per upload. Damaged and password-protected
+  files are refused, as is a file the module already has (same SHA-256) or a name already taken.
+- The web process stores the files and queues an `index` job, which reads their text. They are
+  searched like downloads, but never count as exercise sheets.
+- The backup service copies them, since they can't be crawled again.
 
 ## Exercise sheets
 
@@ -88,7 +102,7 @@ by hand; those marked as submitted in an earlier version stay finished.
 
 - PDFs are extracted page by page with pypdf; text files (`.txt`, `.md`, `.tex`, `.csv`,
   source code) as one page. Other files are skipped. Scans without text stay empty;
-  there is no OCR.
+  there is no OCR, but Claude can look at such pages with `view_page`.
 - A file is extracted again when its hash changes; `athena extract --force` redoes all.
 - Text is normalised: separated LaTeX umlauts (`f ¨ur`) are recombined, ligatures are
   replaced (Unicode NFKC).
@@ -109,6 +123,7 @@ polls every 5 seconds and claims it with `SELECT … FOR UPDATE SKIP LOCKED`.
 | Kind | Does |
 |---|---|
 | `crawl` | A full crawl, recorded like a scheduled one |
+| `index` | Indexes files already on disk, after an upload; not recorded as a crawl |
 | `test_login` | One ILIAS login with the current credentials |
 
 - Jobs and crawls never run in parallel; queued jobs go first, oldest first.
@@ -123,7 +138,7 @@ polls every 5 seconds and claims it with `SELECT … FOR UPDATE SKIP LOCKED`.
 |---|---|
 | `modules` | key, name, ILIAS course refs |
 | `items` | exercise sheets: number, deadline and its source, submitted |
-| `files` | downloaded documents: path, hash, extraction state |
+| `files` | downloaded and uploaded documents: path, hash, extraction state |
 | `document_pages` | text per page with a full-text index |
 | `outline_entries` | PDF bookmarks with page ranges |
 | `jobs` | requests from the web process to the worker |

@@ -11,6 +11,8 @@ script in `static/`, no build step). English texts.
 | `GET /semester` | every sheet by week and module (`/sheets` redirects here) |
 | `GET /modules`, `GET /modules/new`, `POST /modules` | list and add modules |
 | `GET/POST /modules/<key>/delete` | confirmation, then delete |
+| `GET/POST /modules/<key>/exams` | past exams the user uploaded: list, upload |
+| `GET/POST /modules/<key>/exams/<id>/delete` | confirmation, then delete |
 | `GET /ilias`, `POST /ilias` | ILIAS login: username, password, TOTP secret (`live_config.save`) |
 | `POST /ilias/test` | queue a `test_login` job; the page polls it like the overview |
 | `GET /connector` | connector token state, URL, how to add it in Claude |
@@ -41,7 +43,16 @@ from starlette.staticfiles import StaticFiles
 
 from athena.assignments import DEFAULT_MAX_AGE_DAYS
 from athena.config import Settings
-from athena.webapp import connector, dashboard, documents, ilias, modules, semester, settings
+from athena.webapp import (
+    connector,
+    dashboard,
+    documents,
+    ilias,
+    modules,
+    semester,
+    settings,
+    uploads,
+)
 from athena.webapp.csrf import Csrf
 from athena.webapp.site import STATIC, Forbidden, Site
 
@@ -106,6 +117,10 @@ def create_site(
             route("/modules/new", modules.form_page),
             route("/modules/{key}/delete", modules.confirm_delete),
             route("/modules/{key}/delete", modules.delete, ["POST"]),
+            route("/modules/{key}/exams", uploads.exams_page),
+            route("/modules/{key}/exams", uploads.upload, ["POST"]),
+            route("/modules/{key}/exams/{file_id:int}/delete", uploads.confirm_delete),
+            route("/modules/{key}/exams/{file_id:int}/delete", uploads.delete, ["POST"]),
             route("/semester", semester.semester_page),
             Route("/sheets", _old_sheets),
             route("/unreadable", documents.unreadable_page),

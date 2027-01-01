@@ -51,6 +51,7 @@ async def test_tools_are_listed_and_read_only(sessions):
     assert {t.name for t in tools} == {
         "search_documents",
         "read_document",
+        "view_page",
         "outline",
         "list_modules",
         "list_files",

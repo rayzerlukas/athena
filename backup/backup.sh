@@ -10,11 +10,15 @@
 # on the same day replaces that day's file). Kept: every backup of the last 7 days and the
 # Sunday backups of the last 35 days. Each run records its outcome as the heartbeat
 # `backup` in the database, which the status page reads.
+# With $FILES_DIR (athena's data directory) the user's uploads are copied to
+# $BACKUP_DIR/uploads too: unlike downloads, they can't be crawled again. A file deleted
+# in athena stays in the copy.
 # Connection: the usual libpq variables (PGHOST, PGUSER, PGPASSWORD, PGDATABASE).
 # Restore: see docs/setup.md#backups-and-restore.
 set -u
 
 BACKUP_DIR="${BACKUP_DIR:-/backups}"
+FILES_DIR="${FILES_DIR:-}"
 KEEP_DAYS="${BACKUP_KEEP_DAYS:-7}"
 KEEP_WEEKLY_DAYS="${BACKUP_KEEP_WEEKLY_DAYS:-35}"
 
@@ -50,6 +54,11 @@ record() {  # record() ok|failed <detail json fields>
     || log "could not record the result in the database"
 }
 
+copy_uploads() {
+  [ -n "$FILES_DIR" ] && [ -d "$FILES_DIR/_uploads" ] || return 0
+  mkdir -p "$BACKUP_DIR/uploads" && cp -R -p "$FILES_DIR/_uploads/." "$BACKUP_DIR/uploads/"
+}
+
 backup() {  # backup [label]
   TODAY="${BACKUP_TODAY:-$(date +%Y-%m-%d)}"
   mkdir -p "$BACKUP_DIR"
@@ -59,6 +68,11 @@ backup() {  # backup [label]
     mv "$target.tmp" "$target"
     size=$(wc -c < "$target" | tr -d ' ')
     log "wrote $target ($size bytes)"
+    if ! copy_uploads; then
+      log "could not copy the uploads"
+      record failed "{\"error\": \"could not copy the uploaded files\"}"
+      return 1
+    fi
     record ok "{\"file\": \"$(basename "$target")\", \"bytes\": $size}"
     rotate
   else

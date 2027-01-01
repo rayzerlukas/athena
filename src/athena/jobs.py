@@ -35,7 +35,7 @@ class JobError(ValueError):
 
 
 async def request_job(session: AsyncSession, kind: JobKind | str) -> Job:
-    """Queue a job of `kind` (`crawl`, `test_login`) for the worker and commit.
+    """Queue a job of `kind` (`crawl`, `index`, `test_login`) for the worker and commit.
 
     If a job of that kind is already waiting, that one is returned instead of a second
     (a double click queues one crawl). Logs a `job_requested` event (source `web`).

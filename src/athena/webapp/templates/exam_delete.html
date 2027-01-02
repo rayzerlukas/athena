@@ -1,0 +1,17 @@
+{% extends "_page.html" %}
+{% block title %}Delete exam · athena{% endblock %}
+{% block width %}slim{% endblock %}
+{% block back %}<a class="b sq" href="/modules/{{ module.key }}/exams" aria-label="Back">{{ ui.icon("back") }}</a>{% endblock %}
+{% block heading %}Delete exam?{% endblock %}
+{% block body %}
+<div class="f">
+  <p class="dim">Removes <code>{{ name }}</code> from athena. It cannot be downloaded again from ILIAS.</p>
+  <div class="acts">
+    <a class="b" href="/modules/{{ module.key }}/exams">Cancel</a>
+    <form method="post" action="/modules/{{ module.key }}/exams/{{ file_id }}/delete">
+      <input type="hidden" name="{{ csrf_field }}" value="{{ csrf_token }}">
+      <button class="b del" type="submit">Delete</button>
+    </form>
+  </div>
+</div>
+{% endblock %}

@@ -8,6 +8,7 @@ the web process (`athena.web`), which puts `BearerAuth` in front of it.
 
 import hmac
 from collections.abc import Callable
+from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from mcp.server.transport_security import TransportSecuritySettings
@@ -17,7 +18,7 @@ from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from athena.assignments import DEFAULT_MAX_AGE_DAYS
-from athena.connector.server import DEFAULT_TZ, build_server
+from athena.connector.server import DEFAULT_DATA_DIR, DEFAULT_TZ, build_server
 from athena.live_config import usable_token
 
 MCP_PATH = "/mcp"
@@ -71,6 +72,7 @@ def create_mcp_app(
     tz: ZoneInfo = DEFAULT_TZ,
     crawl_interval_minutes: int = 180,
     open_sheet_max_age_days: int = DEFAULT_MAX_AGE_DAYS,
+    data_dir: Path = DEFAULT_DATA_DIR,
 ) -> Starlette:
     """The MCP endpoint at `MCP_PATH`, without authentication.
 
@@ -83,6 +85,7 @@ def create_mcp_app(
         tz=tz,
         crawl_interval_minutes=crawl_interval_minutes,
         open_sheet_max_age_days=open_sheet_max_age_days,
+        data_dir=data_dir,
     )
     return server.streamable_http_app(
         streamable_http_path=MCP_PATH,

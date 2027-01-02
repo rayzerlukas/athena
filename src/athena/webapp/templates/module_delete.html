@@ -8,7 +8,7 @@
 <p class="red" role="alert">This module can't be deleted here: {{ error }}</p>
 {% else %}
 <div class="f">
-  <p class="dim">Removes {{ module.files }} file{{ "s" if module.files != 1 }}, {{ module.sheets }} sheet{{ "s" if module.sheets != 1 }} and the download folder <code>{{ folder }}</code></p>
+  <p class="dim">Removes {{ module.files }} file{{ "s" if module.files != 1 }}, {{ module.sheets }} sheet{{ "s" if module.sheets != 1 }} and the download folder <code>{{ folder }}</code>. Exams you uploaded stay on disk and come back if you add <code>{{ module.key }}</code> again.</p>
   {% if crawling %}
   <p class="red">athena is syncing. Wait until it is done, or files may come back.</p>
   {% endif %}

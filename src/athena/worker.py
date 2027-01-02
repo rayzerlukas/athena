@@ -131,6 +131,17 @@ async def run_job(
                 error = JOB_ERROR.format(error=crawl_error)
             elif result.get("download_ok") is None:  # ok, but nothing came from ILIAS
                 result["note"] = "no_modules" if settings.ilias_configured else "no_credentials"
+        elif job.kind == JobKind.INDEX:
+            # no `crawl` event: nothing came from ILIAS, so this must not count as a sync
+            async def progress(step: str) -> None:
+                async with sessions() as session:
+                    await jobs.set_progress(session, job.id, step)
+
+            indexed = await crawl_once(settings, download=False, progress=progress)
+            result = {
+                "added_count": len(indexed.index.added),
+                "extracted_count": len(indexed.extract.extracted),
+            }
         else:  # JobKind.TEST_LOGIN
             async with sessions() as session:
                 await jobs.set_progress(session, job.id, "login")

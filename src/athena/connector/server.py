@@ -1,10 +1,11 @@
 """MCP tools exposed to Claude. All tools are read-only."""
 
+import asyncio
 import datetime as dt
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver import Image, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp_types import ToolAnnotations
 from pydantic import BaseModel, Field
@@ -21,12 +22,15 @@ from athena.db.models import (
 )
 from athena.extract import PDF_SUFFIXES, is_extractable
 from athena.health import load_crawl_health
+from athena.paths import stored_path
+from athena.render import RenderError, render_page
 from athena.search import read_pages, search
 from athena.timefmt import local
 
 INSTRUCTIONS = """\
 athena holds the user's university course material (KIT): lecture slides, exercise
-sheets and other files downloaded from ILIAS, with their text extracted per page.
+sheets and other files downloaded from ILIAS, and past exams the user uploaded
+(_uploads/<module>/), with their text extracted per page.
 
 How to use it:
 - To answer questions about course content, call search_documents first (German and
@@ -52,8 +56,20 @@ How to use it:
   missing: "athena's data is from <last_success_at>" (or, if it is null, "no crawl has
   succeeded yet"), followed by the reason in last_error if it is set.
 - When you use the material, cite it as <file path>, p. <page> (and the chapter if known).
-- Pages can be empty when a PDF has no extractable text (e.g. scanned slides).
+- Extracted text misses whatever is drawn, without a warning: diagrams, automata, circuits,
+  KV maps, plots, handwriting, and the bar over a negated variable, so "a ∧ a = 0" in the
+  text may be "a ∧ ¬a = 0" on the page. Call view_page to see the page itself whenever a
+  task or an answer depends on one of these, when formulas look wrong or garbled, and when
+  a page has no text (scans). Always do so for Boolean algebra and circuits.
 """
+
+
+def _empty_pages_note(file: File, pages: list[tuple[int, str]]) -> str | None:
+    """Names pages without text, or None; only PDF pages can be looked at instead."""
+    empty = [str(p) for p, text in pages if not text.strip()]
+    if not empty or Path(file.path).suffix.lower() not in PDF_SUFFIXES:
+        return None
+    return f"No text on page {', '.join(empty)} (scan or drawing?); use view_page to see it."
 
 
 def _extraction_note(file: File) -> str | None:
@@ -69,6 +85,10 @@ def _extraction_note(file: File) -> str | None:
 
 
 DEFAULT_TZ = ZoneInfo("Europe/Berlin")
+DEFAULT_DATA_DIR = Path("/data/files")
+
+MAX_LISTED_FILES = 500
+"""Files `list_files` returns; a module with a few years of past exams has about 200."""
 
 READ_ONLY = ToolAnnotations(read_only_hint=True, open_world_hint=False)
 
@@ -204,8 +224,10 @@ def build_server(
     tz: ZoneInfo = DEFAULT_TZ,
     crawl_interval_minutes: int = 180,
     open_sheet_max_age_days: int = DEFAULT_MAX_AGE_DAYS,
+    data_dir: Path = DEFAULT_DATA_DIR,
 ) -> MCPServer:
-    """The MCP server; times in results are converted to `tz`.
+    """The MCP server; times in results are converted to `tz`. `view_page` reads the PDFs
+    below `data_dir`, everything else comes from the database.
 
     `crawl_interval_minutes` is the worker's interval, to judge whether data is stale.
     """
@@ -299,6 +321,8 @@ def build_server(
                 f"Pages {last + 1}-{file.page_count} not included; "
                 f"call again with first_page={last + 1}."
             )
+        if empty := _empty_pages_note(file, pages):
+            note = f"{note} {empty}" if note else empty
         return Document(
             file_id=file.id,
             path=file.path,
@@ -306,6 +330,39 @@ def build_server(
             pages=[Page(page=p, text=t) for p, t in pages],
             note=note,
         )
+
+    @server.tool(annotations=READ_ONLY, structured_output=False)
+    async def view_page(file_id: int, page: int) -> list[str | Image]:
+        """See one page of a PDF as an image, exactly as it is printed.
+
+        Use it when the extracted text is not enough: diagrams, automata, circuits, KV
+        maps, plots, tables, formulas (negation bars are missing in the text), handwriting
+        and scans. For plain text, read_document is cheaper.
+
+        Args:
+            file_id: From search_documents or list_files.
+            page: Page number (1-based), as in search_documents and read_document.
+        """
+        async with sessions() as session:
+            file = await session.get(File, file_id)
+        if file is None:
+            raise ToolError(
+                f"No document with file_id {file_id}. "
+                "Get file ids from search_documents or list_files."
+            )
+        if Path(file.path).suffix.lower() not in PDF_SUFFIXES:
+            raise ToolError("Only PDF pages can be viewed. Use read_document for this file.")
+        path = stored_path(data_dir, file.path)
+        if path is None:
+            raise ToolError("The file is no longer on athena's disk; only its text is left.")
+        try:
+            found = await asyncio.to_thread(render_page, path, page)
+        except RenderError as e:
+            raise ToolError(str(e)) from e
+        return [
+            f"{file.path}, p. {page} of {found.page_count}",
+            Image(data=found.data, format=found.format),
+        ]
 
     @server.tool(annotations=READ_ONLY)
     async def outline(file_id: int) -> Outline:
@@ -401,7 +458,7 @@ def build_server(
             .outerjoin(Item, Item.id == File.item_id)
             .where(Module.key == module)
             .order_by(File.downloaded_at.desc(), File.path)
-            .limit(200)
+            .limit(MAX_LISTED_FILES)
         )
         if path_contains:
             stmt = stmt.where(File.path.ilike(f"%{path_contains}%"))

@@ -70,3 +70,40 @@ def test_failed_backup_exits_non_zero(tmp_path):
 
 def test_usage(tmp_path):
     assert run("nonsense", backup_dir=tmp_path, today="2026-11-11").returncode == 2
+
+
+def test_uploads_are_copied(tmp_path):
+    """Added files only; the copy keeps files deleted in athena. pg_dump and psql are stubs."""
+    bin_dir, files, backups = tmp_path / "bin", tmp_path / "files", tmp_path / "b"
+    exams = files / "_uploads" / "os" / "Altklausuren"
+    exams.mkdir(parents=True)
+    bin_dir.mkdir()
+    dump = '#!/bin/sh\nfor a; do case "$a" in --file=*) echo x > "${a#--file=}";; esac; done\n'
+    (bin_dir / "pg_dump").write_text(dump)
+    (bin_dir / "psql").write_text(f'#!/bin/sh\necho "$*" >> {tmp_path}/psql.log\n')
+    for stub in bin_dir.iterdir():
+        stub.chmod(0o755)
+    env = os.environ | {
+        "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+        "BACKUP_DIR": str(backups),
+        "FILES_DIR": str(files),
+    }
+
+    def once() -> int:
+        return subprocess.run(
+            ["sh", str(SCRIPT), "once"], env=env, capture_output=True, check=False
+        ).returncode
+
+    (exams / "a.pdf").write_bytes(b"a")
+    assert once() == 0
+    (exams / "a.pdf").unlink()
+    (exams / "b.pdf").write_bytes(b"b")
+    assert once() == 0
+    copied = backups / "uploads" / "os" / "Altklausuren"
+    assert sorted(p.name for p in copied.iterdir()) == ["a.pdf", "b.pdf"]
+    assert "'ok', true" in (tmp_path / "psql.log").read_text()
+
+    shutil.rmtree(backups / "uploads")
+    (backups / "uploads").write_text("in the way")
+    assert once() == 1
+    assert "could not copy the uploaded files" in (tmp_path / "psql.log").read_text()

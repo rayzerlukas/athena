@@ -11,6 +11,8 @@
   The form's security check failed. Load the page again and retry.
   {% elif status == 404 %}
   This page does not exist.
+  {% elif status == 413 %}
+  The upload is too large. Send fewer or smaller files.
   {% else %}
   This request could not be handled.
   {% endif %}

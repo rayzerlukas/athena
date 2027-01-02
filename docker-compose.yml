@@ -78,9 +78,11 @@ services:
       PGPASSWORD: athena
       PGDATABASE: athena
       BACKUP_DIR: /backups
+      FILES_DIR: /files  # uploads are copied to ./backups/uploads
     volumes:
       - ./backup:/backup:ro
       - ./backups:/backups
+      - ./data:/files:ro
     depends_on:
       postgres:
         condition: service_healthy

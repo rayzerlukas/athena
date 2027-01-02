@@ -9,6 +9,7 @@
   <li class="r">
     <span class="key cut">{{ m.key|upper }}</span>
     <div class="g"><p>{{ m.name }}</p><p class="num">{% if m.files %}{{ m.files }} file{{ "s" if m.files != 1 }}{% else %}Waiting for sync{% endif %}</p></div>
+    <a class="b" href="/modules/{{ m.key }}/exams" aria-label="Past exams of {{ m.name }}">Exams</a>
     <a class="b sq" href="/modules/{{ m.key }}/delete" aria-label="Delete {{ m.name }}" title="Delete">{{ ui.icon("bin") }}</a>
   </li>
   {% endfor %}

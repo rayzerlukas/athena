@@ -23,7 +23,7 @@ from athena.common.version import app_version
 from athena.config import Settings
 from athena.db.models import Item
 from athena.modules import KEY_PATTERN
-from athena.webapp.csrf import FIELD, Csrf
+from athena.webapp.csrf import FIELD, Csrf, same_origin
 from athena.webapp.status import Sync, load_sync
 
 log = get_logger("athena.webapp")
@@ -61,6 +61,8 @@ MESSAGES = {
         "{key} deleted, but some of its download folders could not be removed. The log of the "
         "web process names them; delete them by hand.",
     ),
+    "exams_uploaded": ("ok", "Uploaded"),
+    "exam_deleted": ("ok", "Deleted"),
     "settings_saved": ("ok", "Saved"),
     "settings_unchanged": ("muted", "Nothing changed"),
     "login_saved": ("ok", "Login saved"),
@@ -68,6 +70,8 @@ MESSAGES = {
 """Messages after a redirect (`?done=<code>&key=<module>`): fixed texts, so a link can't
 put words of its own on the page."""
 _KEY = re.compile(KEY_PATTERN)
+MAX_FORM_BYTES = 1024 * 1024
+"""Size of a posted form without files."""
 MAX_ID = 2**31 - 1
 """Largest id in a path: files and items have 32-bit ids, and a larger number would make
 the database driver fail (500) instead of finding nothing."""
@@ -143,10 +147,23 @@ class Site:
             log.error("could not load the state of syncing", error=type(e).__name__)
             return None
 
-    async def form(self, request: Request) -> FormData:
-        """The posted form, after the CSRF checks (`Forbidden` if they fail)."""
-        form = await request.form()
+    async def form(
+        self, request: Request, max_bytes: int = MAX_FORM_BYTES, max_files: int = 0
+    ) -> FormData:
+        """The posted form, after the CSRF checks (`Forbidden` if they fail).
+
+        Origin and size are checked before the body is read, so another site can't make
+        this process store large files. The server enforces the declared length."""
+        if not same_origin(request.headers):
+            raise Forbidden
+        length = request.headers.get("content-length", "")
+        if not length.isascii() or not length.isdigit():
+            raise HTTPException(411)
+        if int(length) > max_bytes:
+            raise HTTPException(413)
+        form = await request.form(max_files=max_files)
         if not self.csrf.valid(request, form.get(FIELD)):
+            await form.close()
             raise Forbidden
         return form
 

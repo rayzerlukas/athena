@@ -220,6 +220,8 @@ class Heartbeat(Base):
 class JobKind(StrEnum):
     CRAWL = "crawl"
     """Crawl now (download, index, extract), like a scheduled crawl."""
+    INDEX = "index"
+    """Index and extract files already on disk (uploads); nothing is downloaded."""
     TEST_LOGIN = "test_login"
     """Log in to ILIAS once with the current credentials; nothing is downloaded."""
 
